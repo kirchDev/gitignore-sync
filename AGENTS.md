@@ -168,7 +168,7 @@ A recursive scan never walks into generated output. The skip list derives from t
 ## Distribution
 
 - **GitHub Action:** `action.yml` is a **composite** action wrapping `npx @kirchdev/gitignore-sync check`, adding only a job summary and a `status` output. Do not bundle it like `kirchDev/coverage-report` ([ADR-0008](docs/99.adr/0008-ship-the-ci-gate-as-a-composite-action.md)). Most repos just add `gitignore-sync check` to their `check` script, which `_ci-check.yml` picks up.
-- **Single executables** for `darwin`/`linux` × `arm64`/`x64`, built by `sea.yml` on pull requests touching the build and called by `release-please.yml` for stable releases ([ADR-0010](docs/99.adr/0010-ship-standalone-binaries-as-node-single-executables.md)). Traps: the entry is CommonJS (`vite.sea.config.ts`) and must stay **one file** (the embedder's `require` loads builtins only); darwin needs `--macho-segment-name NODE_SEA` plus an ad-hoc re-sign; `pnpm build` must run before `pnpm sea:build`. `scripts/sea-build.ts` runs the binary before packaging. Archive names carry no version. No Windows binary, and no `bun build --compile`.
+- **Single executables** for `darwin`/`linux` × `arm64`/`x64`, built by `sea.yml` on pull requests touching the build and called by `release.yml` for stable releases ([ADR-0010](docs/99.adr/0010-ship-standalone-binaries-as-node-single-executables.md)). Traps: the entry is CommonJS (`vite.sea.config.ts`) and must stay **one file** (the embedder's `require` loads builtins only); darwin needs `--macho-segment-name NODE_SEA` plus an ad-hoc re-sign; `pnpm build` must run before `pnpm sea:build`. `scripts/sea-build.ts` runs the binary before packaging. Archive names carry no version. No Windows binary, and no `bun build --compile`.
 
 ## Conventions
 
