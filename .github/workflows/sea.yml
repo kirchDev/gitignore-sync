@@ -2,7 +2,7 @@
 
 # The single executables, built one way for two callers: a pull request that
 # touches the build proves every platform still produces a working binary, and
-# `release-please.yml` calls this with a tag to attach them to the release. One
+# `release.yml` calls this with a tag to attach them to the release. One
 # file, so the check and the release cannot drift apart.
 
 name: Single executable
