@@ -115,6 +115,9 @@ fn package_name(manifest: &str) -> Option<String> {
     toml::from_str::<Manifest>(manifest).ok()?.package?.name
 }
 
+/// The most a Cargo.toml read outside the repository may weigh.
+const MANIFEST_LIMIT: u64 = 1024 * 1024;
+
 /// Ancestors of the binary are anyone's: what is read there must be a small
 /// plain file, read without waiting ([`crate::io::read_plain`]).
 fn read_small(path: &Path, limit: u64) -> Option<String> {
@@ -124,7 +127,7 @@ fn read_small(path: &Path, limit: u64) -> Option<String> {
 /// The nearest directory above the binary whose `Cargo.toml` is this crate.
 fn find_crate_root(start: &Path) -> Option<PathBuf> {
     start.ancestors().find_map(|dir| {
-        let manifest = read_small(&dir.join("Cargo.toml"), 1024 * 1024)?;
+        let manifest = read_small(&dir.join("Cargo.toml"), MANIFEST_LIMIT)?;
         (package_name(&manifest).as_deref() == Some(CRATE_NAME)).then(|| dir.to_path_buf())
     })
 }
@@ -146,7 +149,7 @@ fn detect_build(resolved: Option<&str>) -> Build {
     let crate_root = crate_root.or_else(|| {
         let target = cargo_target_dir(Path::new(resolved?))?;
         let sources = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let manifest = std::fs::read_to_string(sources.join("Cargo.toml")).ok();
+        let manifest = read_small(&sources.join("Cargo.toml"), MANIFEST_LIMIT);
         let root = manifest
             .and_then(|m| (package_name(&m).as_deref() == Some(CRATE_NAME)).then_some(sources))
             // The sources are gone: still a build, never an install to
