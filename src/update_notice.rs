@@ -10,9 +10,6 @@ use crate::install::{Install, Probe};
 use crate::ui;
 use crate::update_check;
 
-/// How often the background refresh may go online.
-const REFRESH_EVERY: u64 = 24 * 60 * 60;
-
 /// The hidden command the refresh runs as.
 pub const REFRESH_COMMAND: &str = "__refresh-update-check";
 
@@ -29,12 +26,16 @@ fn in_ci() -> bool {
             .any(|v| set(v))
 }
 
+/// Switched off by the user or by a CI: what the background refresh checks
+/// again itself, since it has no terminal to look at.
+fn switched_off() -> bool {
+    let off = |name| std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0" && v != "false");
+    off("GITIGNORE_SYNC_NO_UPDATE_CHECK") || off("NO_UPDATE_NOTIFIER") || in_ci()
+}
+
 /// Switched off by the user or by where it runs — before anything is read.
 pub fn disabled() -> bool {
-    let off = |name| std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0" && v != "false");
-    off("GITIGNORE_SYNC_NO_UPDATE_CHECK")
-        || off("NO_UPDATE_NOTIFIER")
-        || in_ci()
+    switched_off()
         // Output that goes to a file or another program is being read by
         // something other than a person.
         || !std::io::stdout().is_terminal()
@@ -50,7 +51,7 @@ pub fn after_run(build_flags: impl FnOnce() -> (bool, bool)) {
         return;
     }
     let cache = update_check::read();
-    let due = refresh_due(cache.as_ref().map(|c| c.checked_at));
+    let due = update_check::due();
     let outdated = cache
         .as_ref()
         .filter(|c| crate::version::is_outdated(crate::VERSION, &c.latest));
@@ -84,24 +85,18 @@ pub fn after_run(build_flags: impl FnOnce() -> (bool, bool)) {
     }
 }
 
-/// Due when neither the last lookup nor the last attempt is a day old: an
-/// attempt that failed offline must not be retried on every run.
-fn refresh_due(checked_at: Option<u64>) -> bool {
-    let now = update_check::now();
-    let last = checked_at
-        .into_iter()
-        .chain(update_check::attempted_at())
-        .max()
-        .unwrap_or(0);
-    now.saturating_sub(last) >= REFRESH_EVERY
-}
-
 /// Start this binary again as the refresh, detached: no stdio, its own
 /// process group so the terminal's Ctrl+C does not reach it, and never
-/// waited for.
+/// waited for. Only under a reservation ([`update_check::reserve`]): two
+/// runs at once start one refresh, and a run that cannot record its
+/// attempt starts none. A refresh that could not be started gives its
+/// reservation back.
 fn spawn_refresh() {
-    update_check::mark_attempt();
+    let Some(reservation) = update_check::reserve() else {
+        return;
+    };
     let Ok(exe) = std::env::current_exe() else {
+        reservation.abandon();
         return;
     };
     let mut command = Command::new(exe);
@@ -115,11 +110,26 @@ fn spawn_refresh() {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let _ = command.spawn();
+    if command.spawn().is_err() {
+        reservation.abandon();
+    }
 }
 
-/// The refresh itself: one lookup, cached. Silent, whatever happens.
-pub fn refresh() {
+/// The refresh itself: one lookup, cached. Silent, whatever happens. The
+/// hidden command can be run by hand too, so it checks again what the run
+/// that started it checked — the opt-outs, a CI, an install this user cannot
+/// update — and runs only for a reservation made moments ago.
+pub fn refresh(build_flags: impl FnOnce() -> (bool, bool)) {
+    if switched_off() || !update_check::claimed() {
+        return;
+    }
+    let (linked, source_build) = build_flags();
+    if Install::detect(&Probe::current(linked, source_build))
+        .blocker()
+        .is_some()
+    {
+        return;
+    }
     if let Ok(latest) = crate::release::latest_version() {
         update_check::write(&latest);
     }

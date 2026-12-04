@@ -257,7 +257,7 @@ fn run() -> ExitCode {
         }),
         Command::Info { dir, machine } => commands::info::run(&dir, machine.format()),
         Command::RefreshUpdateCheck => {
-            gitignore_sync::update_notice::refresh();
+            gitignore_sync::update_notice::refresh(commands::info::build_flags);
             Ok(0)
         }
     };

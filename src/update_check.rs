@@ -3,12 +3,25 @@
 //! `~/.cache/gitignore-sync/update-check.json`.
 //!
 //! Reading it is all an ordinary command does; only `self-update` and the
-//! background refresh write it.
+//! background refresh write it. The directory is trusted only when it is
+//! this user's alone ([`dir`]); a cache that is not is no cache.
 
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+/// How often the background refresh may go online.
+pub const REFRESH_EVERY: u64 = 24 * 60 * 60;
+/// How long after its reservation the background refresh may still run.
+const CLAIM_WINDOW: u64 = 120;
+/// The most the cache file may weigh: a version and a timestamp.
+const READ_LIMIT: u64 = 4096;
+
+const CACHE: &str = "update-check.json";
+const ATTEMPT: &str = "update-check.attempt";
+const LOCK: &str = "update-check.lock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,15 +32,53 @@ pub struct Cache {
     pub latest: String,
 }
 
-/// Where the cache lives, if a home or an XDG cache directory is known.
+/// Where the cache directory goes: an absolute `XDG_CACHE_HOME`, or an
+/// absolute `HOME`'s `.cache`. XDG says a relative `XDG_CACHE_HOME` is
+/// invalid; a relative `HOME` would put the cache under whatever directory
+/// the command runs in.
+fn base() -> Option<PathBuf> {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))
+}
+
+/// Where the cache would be, whether or not it is there.
 pub fn path() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    // XDG says a relative XDG_CACHE_HOME is invalid and must be ignored.
-    let base = var("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| var("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
-    Some(base.join("gitignore-sync").join("update-check.json"))
+    Some(base()?.join("gitignore-sync").join(CACHE))
+}
+
+/// The cache directory, if it is this user's alone: a real directory, not a
+/// link, owned by this user, writable by no one else, below no directory
+/// others could write through ([`crate::install::exposed`]). Anyone who
+/// could write there could show a false version or hide a real one.
+/// `create` makes a missing one, private; reading never creates it.
+fn dir(create: bool) -> Option<PathBuf> {
+    let dir = base()?.join("gitignore-sync");
+    if create && std::fs::symlink_metadata(&dir).is_err() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&dir).ok()?;
+    }
+    let meta = std::fs::symlink_metadata(&dir).ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        if meta.uid() != me || meta.mode() & 0o022 != 0 {
+            return None;
+        }
+    }
+    crate::install::exposed(&dir).is_none().then_some(dir)
 }
 
 pub fn now() -> u64 {
@@ -36,10 +87,11 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// The cached result. Missing, unreadable or malformed reads as none.
+/// The cached result. Missing, unreadable, oversized, not a plain file,
+/// malformed, or in a directory that is not this user's alone: none.
 pub fn read() -> Option<Cache> {
-    let text = std::fs::read_to_string(path()?).ok()?;
-    let cache: Cache = serde_json::from_str(&text).ok()?;
+    let text = crate::io::read_plain(&dir(false)?.join(CACHE), READ_LIMIT)?;
+    let cache: Cache = serde_json::from_slice(&text).ok()?;
     // Written only with a checked version, but the file is not this
     // binary's alone: anything else in it reads as no cache.
     crate::version::release_version(&cache.latest)?;
@@ -49,7 +101,7 @@ pub fn read() -> Option<Cache> {
 /// Record a lookup. Failing to is not worth an error: the cache only saves
 /// a later lookup.
 pub fn write(latest: &str) {
-    let Some(path) = path() else { return };
+    let Some(dir) = dir(true) else { return };
     let cache = Cache {
         checked_at: now(),
         latest: latest.to_owned(),
@@ -57,22 +109,17 @@ pub fn write(latest: &str) {
     let Ok(json) = serde_json::to_string(&cache) else {
         return;
     };
-    let _ = replace(&path, json.as_bytes());
+    let _ = replace(&dir.join(CACHE), json.as_bytes());
 }
 
 /// Replace `path` with `contents`: written to a file of its own beside it,
 /// then renamed over it, so a reader never sees half a file. That file is
 /// created exclusively under a fresh name — an entry already there, a
 /// symlink included, is never written through — and only it is removed
-/// when something fails. A missing directory is made private to this user.
+/// when something fails.
 fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(dir)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -82,7 +129,7 @@ fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
             ".{name}.{}.{nanos}.{attempt}.tmp",
             std::process::id()
         ));
-        let mut options = std::fs::OpenOptions::new();
+        let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
@@ -102,24 +149,83 @@ fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
-/// Beside the cache: touched before each background refresh, so a refresh
-/// that fails offline waits a day like one that succeeded.
-fn attempt_path() -> Option<PathBuf> {
-    Some(path()?.with_file_name("update-check.attempt"))
+/// A time read back from the cache or the attempt marker. One in the
+/// future — a clock that was wrong, or a planted file — says nothing about
+/// when the last lookup happened, so it counts as none.
+fn past(seconds: u64) -> Option<u64> {
+    (seconds <= now()).then_some(seconds)
 }
 
-/// When the last background refresh started, in Unix seconds.
-pub fn attempted_at() -> Option<u64> {
-    let modified = std::fs::metadata(attempt_path()?).ok()?.modified().ok()?;
-    modified
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs())
+/// When the last background refresh was reserved, in Unix seconds: the
+/// marker's mtime, read without following a link.
+fn attempted_at(dir: &Path) -> Option<u64> {
+    let meta = std::fs::symlink_metadata(dir.join(ATTEMPT)).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    past(at.as_secs())
 }
 
-pub fn mark_attempt() {
-    let Some(path) = attempt_path() else { return };
-    let _ = replace(&path, now().to_string().as_bytes());
+/// Whether a background refresh is due: neither the last lookup nor the
+/// last attempt is a day old. An attempt that failed offline waits a day
+/// like one that succeeded.
+pub fn due() -> bool {
+    let checked_at = read().and_then(|c| past(c.checked_at));
+    let attempted = dir(false).and_then(|d| attempted_at(&d));
+    let last = checked_at.into_iter().chain(attempted).max().unwrap_or(0);
+    now().saturating_sub(last) >= REFRESH_EVERY
+}
+
+/// The one background refresh due now, claimed. While a reservation is
+/// held, no other run can take one; once it is taken, none can for a day.
+pub struct Reservation {
+    attempt: PathBuf,
+    _lock: File,
+}
+
+impl Reservation {
+    /// The refresh never started: give the day back, so the next run tries
+    /// again instead of staying silent for a day.
+    pub fn abandon(self) {
+        let _ = std::fs::remove_file(&self.attempt);
+    }
+}
+
+/// Claim the refresh, if one is due and nobody else is claiming it. Under a
+/// lock that is only tried, never waited for, the due check runs again and
+/// the attempt is recorded. Without a private cache directory, a lock or a
+/// recorded attempt there is no reservation, and so no refresh: one that
+/// could not be recorded would be started again by every run.
+pub fn reserve() -> Option<Reservation> {
+    let dir = dir(true)?;
+    let lock = crate::io::open_plain(&dir.join(LOCK), true)?;
+    lock.try_lock().ok()?;
+    if !due() {
+        return None;
+    }
+    let attempt = dir.join(ATTEMPT);
+    replace(&attempt, now().to_string().as_bytes()).ok()?;
+    Some(Reservation {
+        attempt,
+        _lock: lock,
+    })
+}
+
+/// Whether this process was started for a reservation made just now: the
+/// background refresh runs only then, not when someone runs the hidden
+/// command by hand, and not when the cache is fresh after all.
+pub fn claimed() -> bool {
+    let Some(dir) = dir(false) else {
+        return false;
+    };
+    let Some(at) = attempted_at(&dir) else {
+        return false;
+    };
+    let fresh = read()
+        .and_then(|c| past(c.checked_at))
+        .is_some_and(|checked| now().saturating_sub(checked) < REFRESH_EVERY);
+    now().saturating_sub(at) <= CLAIM_WINDOW && !fresh
 }
 
 #[cfg(all(test, unix))]
@@ -147,5 +253,29 @@ mod tests {
         assert!(!path.symlink_metadata().unwrap().file_type().is_symlink());
         // Only the planted links and the cache remain.
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 5);
+    }
+
+    /// A FIFO at a name is opened without waiting for a writer, and
+    /// refused as no plain file; so is a link.
+    #[test]
+    fn opens_only_plain_files_and_never_waits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("fifo");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid path; mkfifo only creates the node.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert!(crate::io::open_plain(&fifo, false).is_none());
+        let file = tmp.path().join("file");
+        std::fs::write(&file, "x").unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(crate::io::open_plain(&link, false).is_none());
+        assert!(crate::io::open_plain(&file, false).is_some());
+    }
+
+    #[test]
+    fn a_time_in_the_future_is_no_time() {
+        assert_eq!(past(now() + 3600), None);
+        assert_eq!(past(5), Some(5));
     }
 }

@@ -1134,6 +1134,177 @@ fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
     );
 }
 
+/// A hook that counts how often the API is asked for the latest release.
+fn count_lookups(sb: &Sandbox) -> Arc<std::sync::atomic::AtomicUsize> {
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = hits.clone();
+    sb.hooks.lock().unwrap().insert(
+        "/api/releases/latest".into(),
+        Box::new(move || {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+    );
+    hits
+}
+
+fn touch_attempt(sb: &Sandbox) {
+    let dir = sb.root.join("cache/gitignore-sync");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("update-check.attempt"), "").unwrap();
+}
+
+/// The hidden refresh command does nothing on its own: run by hand, under
+/// an opt-out or in a CI, it never goes online. Started for a reservation
+/// made moments ago, it looks up and caches.
+#[test]
+fn the_refresh_runs_only_for_a_fresh_reservation() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let hits = count_lookups(&sb);
+    let file = sb.root.join("cache/gitignore-sync/update-check.json");
+    let refresh = |env: &[(&str, &str)]| {
+        let mut cmd = sb.command(&bin);
+        cmd.arg("__refresh-update-check")
+            .env_remove("GITIGNORE_SYNC_NO_UPDATE_CHECK");
+        for (key, value) in env {
+            cmd.env(key, value);
+        }
+        assert_eq!(run(&mut cmd).status.code(), Some(0));
+    };
+    refresh(&[]);
+    assert!(!file.exists(), "ran without a reservation");
+    touch_attempt(&sb);
+    refresh(&[("CI", "true")]);
+    refresh(&[("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")]);
+    assert!(!file.exists(), "ran under an opt-out");
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    refresh(&[]);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("9.9.9"));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// While another run holds the reservation lock, a due run starts no
+/// refresh of its own and records no attempt; it waits for nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_held_reservation_starts_no_second_refresh() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now() - 2 * 24 * 60 * 60);
+    let lock =
+        std::fs::File::create(sb.root.join("cache/gitignore-sync/update-check.lock")).unwrap();
+    lock.lock().unwrap();
+    let Some(screen) = noticed(&sb, &bin, &["list"], &[]) else {
+        return;
+    };
+    assert!(screen.contains("9.9.9 is available"), "{screen}");
+    assert!(
+        !sb.root
+            .join("cache/gitignore-sync/update-check.attempt")
+            .exists()
+    );
+}
+
+/// A cache directory someone else may write is no cache: its version is
+/// not shown, and no refresh is reserved or started there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cache_others_may_write_is_ignored() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now());
+    let dir = sb.root.join("cache/gitignore-sync");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let hits = count_lookups(&sb);
+    let Some(screen) = noticed(&sb, &bin, &["list"], &[]) else {
+        return;
+    };
+    assert!(!screen.contains("is available"), "{screen}");
+    assert!(!dir.join("update-check.attempt").exists());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let o = run(sb.command(&bin).args(["info", "--json"]));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(json["update"].is_null(), "{json}");
+}
+
+/// A FIFO, an oversized file or a link at the cache's name reads as no
+/// cache, at once: the command neither waits nor runs out of memory.
+#[test]
+fn an_odd_cache_file_reads_as_none_without_waiting() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let dir = sb.root.join("cache/gitignore-sync");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("update-check.json");
+    let fifo = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+    // SAFETY: a valid path; mkfifo only creates the node.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let elsewhere = sb.root.join("elsewhere.json");
+    std::fs::write(
+        &elsewhere,
+        format!(r#"{{"checkedAt":{},"latest":"9.9.9"}}"#, now()),
+    )
+    .unwrap();
+    let big = format!(
+        r#"{{"checkedAt":{},"latest":"9.9.9","pad":"{}"}}"#,
+        now(),
+        "x".repeat(8192)
+    );
+    for case in ["fifo", "big", "link"] {
+        if case != "fifo" {
+            let _ = std::fs::remove_file(&file);
+        }
+        match case {
+            "big" => std::fs::write(&file, &big).unwrap(),
+            "link" => std::os::unix::fs::symlink(&elsewhere, &file).unwrap(),
+            _ => {}
+        }
+        let mut child = sb
+            .command(&bin)
+            .args(["info", "--json"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if started.elapsed() > std::time::Duration::from_secs(10) {
+                let _ = child.kill();
+                panic!("{case}: info --json waited on the cache");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(status.success(), "{case}");
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut out).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(json["update"].is_null(), "{case}: {json}");
+    }
+}
+
+/// A lookup stamped in the future — a clock that was wrong — does not hold
+/// the next refresh back.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cache_from_the_future_is_stale() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "1.0.0", now() + 7 * 24 * 60 * 60);
+    if noticed(&sb, &bin, &["list"], &[]).is_none() {
+        return;
+    }
+    assert!(
+        sb.root
+            .join("cache/gitignore-sync/update-check.attempt")
+            .exists(),
+        "a refresh was reserved"
+    );
+}
+
 /// What the API answers is checked as a release tag before anything uses
 /// it: not reported as up to date, not cached, never handed to a manager.
 #[test]

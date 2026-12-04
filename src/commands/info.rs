@@ -115,10 +115,16 @@ fn package_name(manifest: &str) -> Option<String> {
     toml::from_str::<Manifest>(manifest).ok()?.package?.name
 }
 
+/// Ancestors of the binary are anyone's: what is read there must be a small
+/// plain file, read without waiting ([`crate::io::read_plain`]).
+fn read_small(path: &Path, limit: u64) -> Option<String> {
+    String::from_utf8(crate::io::read_plain(path, limit)?).ok()
+}
+
 /// The nearest directory above the binary whose `Cargo.toml` is this crate.
 fn find_crate_root(start: &Path) -> Option<PathBuf> {
     start.ancestors().find_map(|dir| {
-        let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
+        let manifest = read_small(&dir.join("Cargo.toml"), 1024 * 1024)?;
         (package_name(&manifest).as_deref() == Some(CRATE_NAME)).then(|| dir.to_path_buf())
     })
 }
@@ -128,8 +134,8 @@ fn find_crate_root(start: &Path) -> Option<PathBuf> {
 /// one, so an installed binary never sits in one.
 fn cargo_target_dir(binary: &Path) -> Option<&Path> {
     binary.ancestors().skip(1).find(|dir| {
-        std::fs::read_to_string(dir.join("CACHEDIR.TAG"))
-            .is_ok_and(|tag| tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"))
+        read_small(&dir.join("CACHEDIR.TAG"), 4096)
+            .is_some_and(|tag| tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"))
     })
 }
 
