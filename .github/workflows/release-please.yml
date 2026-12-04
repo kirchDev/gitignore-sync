@@ -14,16 +14,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# THE ORDER IS THE POINT. A release goes out in three steps, each waiting for
+# THE ORDER IS THE POINT. release-please cuts a DRAFT release (draft and
+# force-tag-creation in release-please-config.json): nobody sees it, and
+# `releases/latest` still names the previous one. Then, each step waiting for
 # the one before:
 #
 #   1. binaries   build the four archives from the tag
-#   2. assets     sign, checksum, attest and attach them to the GitHub release
-#   3. crate, npm publish to crates.io and npm
+#   2. assets     sign, checksum, attest and attach them to the draft
+#   3. publish    publish the complete release and move `v0` onto it
+#   4. crate, npm publish to crates.io and npm
 #
-# cargo-binstall and the npm packages both rely on the archives being on the
-# release already: a crate whose archive is missing makes binstall quietly
-# build from source, and the npm packages are made from those archives.
+# A release without its signed archives is therefore never public, and a run
+# that stops (the signing key placeholder, a failed build) leaves only a
+# draft. cargo-binstall and the npm packages rely on the archives being on the
+# public release: a crate whose archive is missing makes binstall quietly
+# build from source.
 #
 # There are no npm prereleases any more: they were built from the TypeScript
 # sources, and a binary prerelease would need its own signed archives.
@@ -39,8 +44,9 @@ jobs:
     uses: kirchDev/workflows/.github/workflows/_release-please.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
     with:
       # The action is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
-      # has to keep meaning "the newest v0.x.y".
-      major-alias: true
+      # has to keep meaning "the newest v0.x.y" — but only once the release
+      # is complete: the publish job below moves it, not this call.
+      major-alias: false
     secrets:
       BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
 
@@ -156,14 +162,46 @@ jobs:
           path: dist/release
           if-no-files-found: error
 
-      - name: Attach to the release
+      - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/release/* --clobber --repo "$GITHUB_REPOSITORY"
 
+  publish:
+    name: Publish the release
+    needs: [release-please, assets]
+    runs-on: ubuntu-latest
+    permissions:
+      # Publishing the draft and moving the `v0` tag.
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag-name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish the draft
+        run: gh release edit "$TAG" --draft=false --latest
+
+      # The action is consumed as `kirchDev/gitignore-sync@v0`: it moves only
+      # now that the release it points at is complete and public.
+      - name: Move the major alias
+        run: |
+          set -euo pipefail
+          # The commit the tag names, annotated or not.
+          sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
+          alias="v${TAG#v}"
+          alias="${alias%%.*}"
+          if gh api "repos/$GH_REPO/git/ref/tags/$alias" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$alias" -f "sha=$sha" -F force=true > /dev/null
+            echo "::notice::Moved $alias to $TAG ($sha)."
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$alias" -f "sha=$sha" > /dev/null
+            echo "::notice::Created $alias at $TAG ($sha)."
+          fi
+
   crate:
     name: Publish to crates.io
-    needs: [release-please, assets]
+    needs: [release-please, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -185,7 +223,7 @@ jobs:
 
   npm:
     name: Publish to npm
-    needs: [release-please, assets]
+    needs: [release-please, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: read

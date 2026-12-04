@@ -95,3 +95,17 @@ fn the_npm_job_packs_only_archives_signed_for_this_release() {
     assert!(!workflow.contains("gh release download"));
 }
 
+#[test]
+fn a_release_stays_a_draft_until_it_is_signed() {
+    let config: serde_json::Value =
+        serde_json::from_str(&read("release-please-config.json")).unwrap();
+    assert_eq!(config["draft"], true);
+    assert_eq!(config["force-tag-creation"], true);
+    let workflow = read(".github/workflows/release-please.yml");
+    assert!(workflow.contains("major-alias: false"));
+    let publish = workflow
+        .find("gh release edit \"$TAG\" --draft=false")
+        .unwrap();
+    assert!(workflow.find("name: Sign and checksum").unwrap() < publish);
+    assert!(publish < workflow.find("  crate:").unwrap());
+}
