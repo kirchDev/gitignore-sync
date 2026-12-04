@@ -4,8 +4,9 @@ name = "gitignore-sync"
 # `tests/version.rs` fails when the two disagree.
 version = "0.6.0"
 edition = "2024"
-# Flipped to true once the release pipeline and the signing key are in place.
-publish = false
+# The release workflow publishes only after the archives are on the GitHub
+# release, and refuses to run while the signing key is a placeholder.
+publish = true
 description = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand"
 license = "MIT"
 repository = "https://github.com/kirchDev/gitignore-sync"
