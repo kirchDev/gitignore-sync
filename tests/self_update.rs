@@ -38,6 +38,15 @@ fn serve(routes: Routes) -> String {
                 .get(&path)
                 .cloned()
                 .unwrap_or((404, b"not found".to_vec()));
+            // A redirect's body is where it leads.
+            if (300..400).contains(&status) {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    String::from_utf8_lossy(&body)
+                );
+                continue;
+            }
             let _ = write!(
                 stream,
                 "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -103,6 +112,7 @@ struct Sandbox {
     server: String,
     key: minisign::KeyPair,
     fakebin: PathBuf,
+    routes: Routes,
 }
 
 const TARGET_SCRIPT: &str = "#!/bin/sh\necho {VERSION}\n";
@@ -168,6 +178,7 @@ impl Sandbox {
             server,
             key,
             fakebin,
+            routes,
         }
     }
 
@@ -956,4 +967,57 @@ fn a_tag_that_is_no_release_version_is_refused() {
         assert_eq!(o.status.code(), Some(1), "{tag}");
         assert!(!npm.exists(), "{tag} reached npm");
     }
+}
+
+/// The archive's route, moved to `/elsewhere/` and redirected there with
+/// `location` (where `{server}` is this server).
+fn redirect_archive(sb: &Sandbox, location: &str) {
+    let target = gitignore_sync::release::target().unwrap();
+    let path = format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz");
+    let mut routes = sb.routes.lock().unwrap();
+    let archive = routes.remove(&path).unwrap();
+    routes.insert("/elsewhere/archive".into(), archive);
+    let location = location.replace("{server}", &sb.server);
+    routes.insert(path, (302, location.into_bytes()));
+}
+
+#[test]
+fn follows_a_redirect_to_an_allowed_host() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    redirect_archive(&sb, "/elsewhere/archive");
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
+}
+
+#[test]
+fn refuses_a_redirect_to_another_host() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let other = sb.server.replace("127.0.0.1", "localhost");
+    redirect_archive(&sb, &format!("{other}/elsewhere/archive"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains("is not a host gitignore-sync downloads from"),
+        "{}",
+        err(&o)
+    );
+    assert_eq!(
+        out(&run(Command::new(&bin).arg("--version"))),
+        format!("{VERSION}\n")
+    );
+}
+
+#[test]
+fn refuses_a_mirror_without_https() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb
+        .command(&bin)
+        .env("GITIGNORE_SYNC_API_URL", "http://mirror.example/api")
+        .args(["self-update", "--check"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("is not HTTPS"), "{}", err(&o));
 }

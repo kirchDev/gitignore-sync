@@ -38,9 +38,27 @@ pub fn archive_name(target: &str) -> String {
     format!("gitignore-sync-{target}.tar.gz")
 }
 
+/// The hosts GitHub serves releases from: the API, the release page and the
+/// asset storage its downloads redirect to.
+const GITHUB_HOSTS: &[&str] = &[
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+/// How many redirects one request may follow.
+const MAX_REDIRECTS: usize = 5;
+/// The most an API answer, SHA256SUMS or a signature may weigh.
+const METADATA_LIMIT: u64 = 1024 * 1024;
+/// The most a release archive, and the binary inside it, may weigh.
+const ARCHIVE_LIMIT: u64 = 64 * 1024 * 1024;
+
+const API_VAR: &str = "GITIGNORE_SYNC_API_URL";
+const DOWNLOAD_VAR: &str = "GITIGNORE_SYNC_DOWNLOAD_URL";
+
 /// `GITIGNORE_SYNC_API_URL` / `GITIGNORE_SYNC_DOWNLOAD_URL` point at a mirror
 /// (or a test server). Safe to expose: what comes back must still be signed
-/// by the release key.
+/// by the release key, and the mirror is held to HTTPS like GitHub.
 fn base(var: &str, default: &str) -> String {
     std::env::var(var)
         .ok()
@@ -50,9 +68,76 @@ fn base(var: &str, default: &str) -> String {
         .to_owned()
 }
 
+/// GitHub's hosts plus those of a configured mirror: the only hosts a
+/// request, or a redirect it follows, may reach.
+fn allowed_hosts() -> Vec<String> {
+    let mut hosts: Vec<String> = GITHUB_HOSTS.iter().map(|h| (*h).to_owned()).collect();
+    for var in [API_VAR, DOWNLOAD_VAR] {
+        if let Some(host) = std::env::var(var)
+            .ok()
+            .and_then(|url| url.parse::<ureq::http::Uri>().ok())
+            .and_then(|uri| uri.host().map(str::to_owned))
+        {
+            hosts.push(host);
+        }
+    }
+    hosts
+}
+
+/// Plain HTTP is for the test suite's server on this machine, and only in a
+/// debug build: a release build speaks HTTPS on every hop.
+fn plain_http_allowed(host: &str) -> bool {
+    cfg!(debug_assertions) && matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+/// Whether `url` may be requested: HTTPS (see [`plain_http_allowed`]) to
+/// one of `hosts`.
+fn check_url(url: &str, hosts: &[String]) -> Result<(), Failure> {
+    let uri: ureq::http::Uri = url
+        .parse()
+        .map_err(|_| Failure::Network(format!("{url} is not a URL")))?;
+    let host = uri.host().unwrap_or("");
+    match uri.scheme_str() {
+        Some("https") => {}
+        Some("http") if plain_http_allowed(host) => {}
+        _ => {
+            return Err(Failure::Network(format!(
+                "{url} is not HTTPS, and gitignore-sync downloads over HTTPS only"
+            )));
+        }
+    }
+    if !hosts.iter().any(|h| h == host) {
+        return Err(Failure::Network(format!(
+            "{url} is not a host gitignore-sync downloads from"
+        )));
+    }
+    Ok(())
+}
+
+/// Where a redirect from `from` to `location` leads.
+fn redirect(from: &str, location: &str) -> String {
+    if location.contains("://") {
+        return location.to_owned();
+    }
+    let (scheme, rest) = from.split_once("://").unwrap_or(("https", from));
+    if let Some(net) = location.strip_prefix("//") {
+        return format!("{scheme}://{net}");
+    }
+    let authority = rest.split('/').next().unwrap_or(rest);
+    if location.starts_with('/') {
+        return format!("{scheme}://{authority}{location}");
+    }
+    let dir = from.rsplit_once('/').map_or(from, |(dir, _)| dir);
+    format!("{dir}/{location}")
+}
+
+/// Redirects are followed by hand, each hop checked by [`check_url`].
 fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
+        .https_only(!cfg!(debug_assertions))
+        .max_redirects(0)
+        .http_status_as_error(false)
         .user_agent(format!("gitignore-sync/{}", crate::VERSION))
         .build()
         .into()
@@ -100,28 +185,44 @@ impl std::fmt::Display for Failure {
     }
 }
 
-fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Failure> {
-    let response = agent.get(url).header("Accept", accept).call();
-    let mut response = match response {
-        Ok(r) => r,
-        Err(ureq::Error::StatusCode(404)) => {
-            let file = url.rsplit('/').next().unwrap_or(url).to_owned();
-            return Err(Failure::Missing(file));
+/// `url`'s body, at most `limit` bytes, following up to [`MAX_REDIRECTS`]
+/// redirects that each pass [`check_url`].
+fn get(agent: &ureq::Agent, url: &str, accept: &str, limit: u64) -> Result<Vec<u8>, Failure> {
+    let hosts = allowed_hosts();
+    let mut at = url.to_owned();
+    for _ in 0..=MAX_REDIRECTS {
+        check_url(&at, &hosts)?;
+        let mut response = match agent.get(&at).header("Accept", accept).call() {
+            Ok(r) => r,
+            Err(ureq::Error::Timeout(_)) => {
+                return Err(Failure::Network(format!("{at} did not answer in time")));
+            }
+            Err(e) => return Err(Failure::Network(format!("{at}: {e}"))),
+        };
+        let status = response.status().as_u16();
+        if (300..400).contains(&status) {
+            let location = response
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| Failure::Network(format!("{at} redirected nowhere")))?;
+            at = redirect(&at, location);
+            continue;
         }
-        Err(ureq::Error::StatusCode(code)) => {
-            return Err(Failure::Network(format!("{url} answered {code}")));
-        }
-        Err(ureq::Error::Timeout(_)) => {
-            return Err(Failure::Network(format!("{url} did not answer in time")));
-        }
-        Err(e) => return Err(Failure::Network(format!("{url}: {e}"))),
-    };
-    response
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|e| Failure::Network(format!("{url}: {e}")))
+        return match status {
+            200..=299 => response
+                .body_mut()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map_err(|e| Failure::Network(format!("{at}: {e}"))),
+            404 => Err(Failure::Missing(
+                url.rsplit('/').next().unwrap_or(url).to_owned(),
+            )),
+            code => Err(Failure::Network(format!("{at} answered {code}"))),
+        };
+    }
+    Err(Failure::Network(format!("{url} redirected too often")))
 }
 
 /// The latest release's version, without a `v`: the tag checked as exactly
@@ -129,8 +230,13 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Failure>
 /// nothing else the API might answer reaches a URL, a package manager or
 /// the cache.
 pub fn latest_version() -> Result<String, Failure> {
-    let url = format!("{}/releases/latest", base("GITIGNORE_SYNC_API_URL", API));
-    let body = get(&agent(LOOKUP_TIMEOUT), &url, "application/vnd.github+json")?;
+    let url = format!("{}/releases/latest", base(API_VAR, API));
+    let body = get(
+        &agent(LOOKUP_TIMEOUT),
+        &url,
+        "application/vnd.github+json",
+        METADATA_LIMIT,
+    )?;
     let json: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|e| Failure::Network(format!("{url} sent no JSON: {e}")))?;
     let tag = json["tag_name"]
@@ -227,10 +333,30 @@ pub fn unpack(archive: &[u8]) -> Result<Vec<u8>, Failure> {
         if path.file_name().is_some_and(|n| n == "gitignore-sync")
             && entry.header().entry_type().is_file()
         {
+            let too_big = || {
+                Failure::Archive(format!(
+                    "gitignore-sync inside is over {ARCHIVE_LIMIT} bytes"
+                ))
+            };
+            if entry
+                .header()
+                .size()
+                .map_err(|e| Failure::Archive(e.to_string()))?
+                > ARCHIVE_LIMIT
+            {
+                return Err(too_big());
+            }
+            // The header's size is the archive's word; what is read is capped
+            // on its own.
             let mut bytes = Vec::new();
             entry
+                .by_ref()
+                .take(ARCHIVE_LIMIT + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|e| Failure::Archive(e.to_string()))?;
+            if bytes.len() as u64 > ARCHIVE_LIMIT {
+                return Err(too_big());
+            }
             return Ok(bytes);
         }
     }
@@ -249,18 +375,26 @@ pub struct Fetched {
 /// archive's signature. Checks nothing: see [`verify`].
 pub fn fetch(version: &str, target: &str) -> Result<Fetched, Failure> {
     let name = archive_name(target);
-    let base = format!(
-        "{}/v{version}",
-        base("GITIGNORE_SYNC_DOWNLOAD_URL", DOWNLOADS)
-    );
+    let base = format!("{}/v{version}", base(DOWNLOAD_VAR, DOWNLOADS));
     let agent = agent(DOWNLOAD_TIMEOUT);
     let archive = get(
         &agent,
         &format!("{base}/{name}"),
         "application/octet-stream",
+        ARCHIVE_LIMIT,
     )?;
-    let sums = get(&agent, &format!("{base}/SHA256SUMS"), "text/plain")?;
-    let signature = get(&agent, &format!("{base}/{name}.sig"), "text/plain")?;
+    let sums = get(
+        &agent,
+        &format!("{base}/SHA256SUMS"),
+        "text/plain",
+        METADATA_LIMIT,
+    )?;
+    let signature = get(
+        &agent,
+        &format!("{base}/{name}.sig"),
+        "text/plain",
+        METADATA_LIMIT,
+    )?;
     Ok(Fetched {
         name,
         archive,
@@ -303,6 +437,68 @@ pub fn megabytes(bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_only_https_to_github_or_the_mirror() {
+        let hosts: Vec<String> = GITHUB_HOSTS
+            .iter()
+            .map(|h| (*h).to_owned())
+            .chain(["mirror.example".to_owned(), "127.0.0.1".to_owned()])
+            .collect();
+        for ok in [
+            "https://api.github.com/repos/kirchDev/gitignore-sync/releases/latest",
+            "https://github.com/kirchDev/gitignore-sync/releases/download/v1.0.0/x",
+            "https://release-assets.githubusercontent.com/x?sig=1",
+            "https://mirror.example/v1.0.0/x",
+            "http://127.0.0.1:8080/dl/x",
+        ] {
+            assert_eq!(check_url(ok, &hosts), Ok(()), "{ok}");
+        }
+        for bad in [
+            "http://github.com/x",
+            "http://mirror.example/x",
+            "https://evil.example/x",
+            "https://github.com.evil.example/x",
+            "ftp://github.com/x",
+            "file:///etc/passwd",
+            "not a url",
+        ] {
+            assert!(check_url(bad, &hosts).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn resolves_redirects_like_a_browser() {
+        let from = "https://github.com/o/r/releases/download/v1/a.tar.gz";
+        assert_eq!(redirect(from, "https://x.example/y"), "https://x.example/y");
+        assert_eq!(redirect(from, "//x.example/y"), "https://x.example/y");
+        assert_eq!(redirect(from, "/y"), "https://github.com/y");
+        assert_eq!(
+            redirect(from, "b.tar.gz"),
+            "https://github.com/o/r/releases/download/v1/b.tar.gz"
+        );
+    }
+
+    #[test]
+    fn unpacks_no_binary_over_the_limit() {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut header = tar::Header::new_gnu();
+        header.set_size(ARCHIVE_LIMIT + 1);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder
+            .append_data(
+                &mut header,
+                "gitignore-sync",
+                std::io::repeat(0).take(ARCHIVE_LIMIT + 1),
+            )
+            .unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+        assert!(matches!(unpack(&archive), Err(Failure::Archive(e)) if e.contains("over")));
+    }
 
     fn tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
