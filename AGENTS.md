@@ -6,20 +6,20 @@ The settled decisions and their reasons are in [`docs/99.adr/`](docs/99.adr/inde
 
 ## Commands
 
-| Command                | What it does                                                                                                                       |
-| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`           | The gate CI runs: `cargo fmt --check`, clippy `-D warnings`, `cargo test`, oxlint, oxfmt, `tsc`, `check:policy`, `check:gitignore` |
-| `pnpm install`         | Install the maintenance tooling; `prepare` wires the husky hooks                                                                   |
-| `pnpm build`           | `cargo build --release --locked` → `target/release/gitignore-sync`                                                                 |
-| `pnpm test`            | `cargo test --locked --all-targets`                                                                                                |
-| `pnpm format`          | `oxfmt --check .` — the **check**, not the fix; `pnpm format:rust` is `cargo fmt --check`                                          |
-| `pnpm check:fix`       | Fix lint, then format with oxfmt and `cargo fmt`                                                                                   |
-| `pnpm check:gitignore` | The binary built from this tree checks this repo's own `.gitignore`                                                                |
-| `pnpm check:policy`    | Proves the Claude and Codex policy files ban the same commands                                                                     |
-| `pnpm templates:lock`  | Rewrite and format `tests/templates.lock.json` (`examples/templates-lock.rs`)                                                      |
-| `pnpm link`            | Release build, then link it into `~/.local/bin` as `gitignore-sync` and `gis`; `pnpm unlink` removes only those links              |
-| `pnpm skills:update`   | Update project-scoped agent skills via the skills.sh CLI                                                                           |
-| `pnpm taze`            | Interactive upgrade check for the Node tooling                                                                                     |
+| Command                | What it does                                                                                                                                                       |
+| :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`           | The gate CI runs: `cargo fmt --check`, clippy `-D warnings`, `cargo test`, oxlint, oxfmt, `tsc`, `check:policy`, `check:gitignore`                                 |
+| `pnpm install`         | Install the maintenance tooling; `prepare` wires the husky hooks                                                                                                   |
+| `pnpm build`           | `cargo build --release --locked` → `target/release/gitignore-sync`                                                                                                 |
+| `pnpm test`            | `cargo test --locked --all-targets`                                                                                                                                |
+| `pnpm format`          | `oxfmt --check .` — the **check**, not the fix; `pnpm format:rust` is `cargo fmt --check`                                                                          |
+| `pnpm check:fix`       | Fix lint, then format with oxfmt and `cargo fmt`                                                                                                                   |
+| `pnpm check:gitignore` | The binary built from this tree checks this repo's own `.gitignore`                                                                                                |
+| `pnpm check:policy`    | Proves the Claude and Codex policy files ban the same commands                                                                                                     |
+| `pnpm templates:lock`  | Rewrite and format `tests/templates.lock.json` (`examples/templates-lock.rs`)                                                                                      |
+| `pnpm run link`        | Release build, then link it into `~/.local/bin` as `gitignore-sync` and `gis`; `pnpm run unlink` removes only those links (bare `pnpm link` is pnpm's own command) |
+| `pnpm skills:update`   | Update project-scoped agent skills via the skills.sh CLI                                                                                                           |
+| `pnpm taze`            | Interactive upgrade check for the Node tooling                                                                                                                     |
 
 ## The file format
 

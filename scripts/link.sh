@@ -1,10 +1,10 @@
 #!/bin/sh
-# `pnpm link`: build this work tree and register it as the global command.
+# `pnpm run link`: build this work tree and register it as the global command.
 # Links ~/.local/bin/gitignore-sync (or $GITIGNORE_SYNC_INSTALL_DIR) to
 # target/release/gitignore-sync, and gis to that, so `info` reports a linked
 # dev build and `self-update` points at git pull instead of a release.
 #
-# `pnpm unlink` (--remove) takes the links away again — only links that point
+# `pnpm run unlink` (--remove) takes the links away again — only links that point
 # into this work tree, never a real install.
 set -eu
 
