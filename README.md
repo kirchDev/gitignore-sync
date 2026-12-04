@@ -77,7 +77,7 @@ cargo binstall --only-signed gitignore-sync   # the signed release binary; or: c
 pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun add -g all work
 ```
 
-Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary.
+Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer and npm add the short name `gis` beside it.
 
 > [!TIP]
 > The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
@@ -96,9 +96,11 @@ gitignore-sync info             # which build is running, and what it sees
 gitignore-sync audit ../*/      # how much of a whole estate the stacks cover
 gitignore-sync check -r         # every managed region in the tree, not just the root
 gitignore-sync self-update      # update the way it was installed, never with sudo
+gitignore-sync self-update --check   # only say whether a newer release exists
+gitignore-sync self-update --print   # only print the command that would update
 ```
 
-Every command takes `--help` and a directory (`--dir` for `add`/`remove`, positional elsewhere), and every writing command takes `--dry-run`.
+Every command takes `--help`. Every command on a `.gitignore` — all but `self-update` — takes a directory (`--dir` for `add`/`remove`, positional elsewhere), and every one of them that writes takes `--dry-run`.
 
 > [!TIP]
 > `init` shows everything it found — your editor and platform included — and asks once:
