@@ -1,0 +1,353 @@
+//! The GitHub release: which version is the latest, and its archive for this
+//! platform — downloaded, checked and unpacked.
+//!
+//! The only network access the binary has. It happens in `self-update`, and
+//! in the background refresh of the update notice; never in a command that
+//! works on a `.gitignore`. Every request runs under a timeout, over HTTPS
+//! with rustls, and nothing downloaded is used before its SHA-256 matches
+//! SHA256SUMS and its minisign signature verifies against the key built into
+//! this binary.
+
+use std::io::Read;
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+
+/// The release key, as committed in minisign.pub.
+const RELEASE_KEY_FILE: &str = include_str!("../minisign.pub");
+
+const API: &str = "https://api.github.com/repos/kirchDev/gitignore-sync";
+const DOWNLOADS: &str = "https://github.com/kirchDev/gitignore-sync/releases/download";
+/// How long asking for the latest version may take.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the download of one archive may take.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The release archive's target triple for this build, if one is shipped.
+pub fn target() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-musl"),
+        ("linux", "aarch64") => Some("aarch64-unknown-linux-musl"),
+        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        _ => None,
+    }
+}
+
+pub fn archive_name(target: &str) -> String {
+    format!("gitignore-sync-{target}.tar.gz")
+}
+
+/// `GITIGNORE_SYNC_API_URL` / `GITIGNORE_SYNC_DOWNLOAD_URL` point at a mirror
+/// (or a test server). Safe to expose: what comes back must still be signed
+/// by the release key.
+fn base(var: &str, default: &str) -> String {
+    std::env::var(var)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_owned())
+        .trim_end_matches('/')
+        .to_owned()
+}
+
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .user_agent(format!("gitignore-sync/{}", crate::VERSION))
+        .build()
+        .into()
+}
+
+/// Why a lookup or download failed, worded for a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// No answer, a timeout, or an error status.
+    Network(String),
+    /// The release exists but this file is not on it (yet).
+    Missing(String),
+    /// The archive does not match SHA256SUMS.
+    Checksum,
+    /// The signature does not verify against the release key.
+    Signature,
+    /// This build carries no usable release key.
+    NoKey(String),
+    /// The archive could not be unpacked.
+    Archive(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Network(e) => write!(f, "{e}"),
+            Self::Missing(file) => write!(
+                f,
+                "the release has no {file} yet; it may still be being published, try again in a few minutes"
+            ),
+            Self::Checksum => write!(f, "the download does not match the release's SHA256SUMS"),
+            Self::Signature => write!(
+                f,
+                "the download is not signed by the gitignore-sync release key"
+            ),
+            Self::NoKey(e) => write!(f, "{e}"),
+            Self::Archive(e) => write!(f, "the archive could not be unpacked: {e}"),
+        }
+    }
+}
+
+fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Failure> {
+    let response = agent.get(url).header("Accept", accept).call();
+    let mut response = match response {
+        Ok(r) => r,
+        Err(ureq::Error::StatusCode(404)) => {
+            let file = url.rsplit('/').next().unwrap_or(url).to_owned();
+            return Err(Failure::Missing(file));
+        }
+        Err(ureq::Error::StatusCode(code)) => {
+            return Err(Failure::Network(format!("{url} answered {code}")));
+        }
+        Err(ureq::Error::Timeout(_)) => {
+            return Err(Failure::Network(format!("{url} did not answer in time")));
+        }
+        Err(e) => return Err(Failure::Network(format!("{url}: {e}"))),
+    };
+    response
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| Failure::Network(format!("{url}: {e}")))
+}
+
+/// The latest release's version, without a `v`.
+pub fn latest_version() -> Result<String, Failure> {
+    let url = format!("{}/releases/latest", base("GITIGNORE_SYNC_API_URL", API));
+    let body = get(&agent(LOOKUP_TIMEOUT), &url, "application/vnd.github+json")?;
+    let json: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|e| Failure::Network(format!("{url} sent no JSON: {e}")))?;
+    let tag = json["tag_name"]
+        .as_str()
+        .ok_or_else(|| Failure::Network(format!("{url} named no tag")))?;
+    Ok(tag.strip_prefix('v').unwrap_or(tag).to_owned())
+}
+
+/// The release public key: the second line of minisign.pub.
+///
+/// Debug builds — the test suite — may swap it with
+/// `GITIGNORE_SYNC_TEST_PUBKEY`; a release build never reads that variable.
+pub fn release_key() -> Result<minisign_verify::PublicKey, Failure> {
+    #[cfg(debug_assertions)]
+    if let Ok(key) = std::env::var("GITIGNORE_SYNC_TEST_PUBKEY") {
+        return minisign_verify::PublicKey::from_base64(&key)
+            .map_err(|e| Failure::NoKey(format!("GITIGNORE_SYNC_TEST_PUBKEY: {e}")));
+    }
+    let line = RELEASE_KEY_FILE.lines().nth(1).unwrap_or("");
+    if line.contains("PLACEHOLDER") {
+        return Err(Failure::NoKey(
+            "this build carries no release key, so it cannot check a download; install the update yourself".into(),
+        ));
+    }
+    minisign_verify::PublicKey::from_base64(line)
+        .map_err(|e| Failure::NoKey(format!("the built-in release key is unusable: {e}")))
+}
+
+/// Check `archive` against SHA256SUMS and its minisign signature. Pure.
+pub fn verify(
+    archive: &[u8],
+    name: &str,
+    sums: &str,
+    signature: &str,
+    key: &minisign_verify::PublicKey,
+) -> Result<(), Failure> {
+    let digest: String = Sha256::digest(archive)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let listed = sums.lines().find_map(|line| {
+        let (hash, file) = line.split_once(char::is_whitespace)?;
+        let file = file.trim_start();
+        let file = file.strip_prefix('*').unwrap_or(file);
+        (file == name).then(|| hash.to_ascii_lowercase())
+    });
+    if listed.as_deref() != Some(digest.as_str()) {
+        return Err(Failure::Checksum);
+    }
+    let signature =
+        minisign_verify::Signature::decode(signature).map_err(|_| Failure::Signature)?;
+    key.verify(archive, &signature, false)
+        .map_err(|_| Failure::Signature)
+}
+
+/// The `gitignore-sync` executable inside a release archive.
+pub fn unpack(archive: &[u8]) -> Result<Vec<u8>, Failure> {
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    let entries = tar.entries().map_err(|e| Failure::Archive(e.to_string()))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|e| Failure::Archive(e.to_string()))?;
+        let path = entry
+            .path()
+            .map_err(|e| Failure::Archive(e.to_string()))?
+            .into_owned();
+        if path.file_name().is_some_and(|n| n == "gitignore-sync")
+            && entry.header().entry_type().is_file()
+        {
+            let mut bytes = Vec::new();
+            entry
+                .read_to_end(&mut bytes)
+                .map_err(|e| Failure::Archive(e.to_string()))?;
+            return Ok(bytes);
+        }
+    }
+    Err(Failure::Archive("no gitignore-sync inside".into()))
+}
+
+/// A release archive and what vouches for it, not yet checked.
+pub struct Fetched {
+    pub name: String,
+    pub archive: Vec<u8>,
+    pub sums: String,
+    pub signature: String,
+}
+
+/// Download `version`'s archive for `target`, with SHA256SUMS and the
+/// archive's signature. Checks nothing: see [`verify`].
+pub fn fetch(version: &str, target: &str) -> Result<Fetched, Failure> {
+    let name = archive_name(target);
+    let base = format!(
+        "{}/v{version}",
+        base("GITIGNORE_SYNC_DOWNLOAD_URL", DOWNLOADS)
+    );
+    let agent = agent(DOWNLOAD_TIMEOUT);
+    let archive = get(
+        &agent,
+        &format!("{base}/{name}"),
+        "application/octet-stream",
+    )?;
+    let sums = get(&agent, &format!("{base}/SHA256SUMS"), "text/plain")?;
+    let signature = get(&agent, &format!("{base}/{name}.sig"), "text/plain")?;
+    Ok(Fetched {
+        name,
+        archive,
+        sums: String::from_utf8_lossy(&sums).into_owned(),
+        signature: String::from_utf8_lossy(&signature).into_owned(),
+    })
+}
+
+/// Write `bytes` as an executable beside `path`, for a rename over it once
+/// it proved it runs. The caller removes it if it does not.
+pub fn stage(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    let dir = path.parent().unwrap_or(std::path::Path::new("."));
+    let staged = dir.join(format!(".gitignore-sync.{}.new", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::File::create(&staged)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(staged),
+        Err(e) => {
+            let _ = std::fs::remove_file(&staged);
+            Err(e)
+        }
+    }
+}
+
+/// `1.0 MB`, the way a download is announced.
+pub fn megabytes(bytes: usize) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        for (name, bytes) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            builder.append_data(&mut header, name, *bytes).unwrap();
+        }
+        builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn signed(bytes: &[u8]) -> (minisign_verify::PublicKey, String) {
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let signature = minisign::sign(None, &pair.sk, bytes, None, None).unwrap();
+        let key = minisign_verify::PublicKey::from_base64(&pair.pk.to_base64()).unwrap();
+        (key, signature.into_string())
+    }
+
+    fn sums(bytes: &[u8], name: &str) -> String {
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("{digest}  {name}\n")
+    }
+
+    #[test]
+    fn accepts_only_a_matching_checksum_and_signature() {
+        let name = "gitignore-sync-x86_64-unknown-linux-musl.tar.gz";
+        let archive = tar_gz(&[("gitignore-sync", b"binary")]);
+        let (key, signature) = signed(&archive);
+        let good_sums = sums(&archive, name);
+        assert_eq!(verify(&archive, name, &good_sums, &signature, &key), Ok(()));
+
+        let mut tampered = archive.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            verify(&tampered, name, &good_sums, &signature, &key),
+            Err(Failure::Checksum)
+        );
+        // Archive and SHA256SUMS swapped together: only the signature notices.
+        assert_eq!(
+            verify(&tampered, name, &sums(&tampered, name), &signature, &key),
+            Err(Failure::Signature)
+        );
+        let (other_key, _) = signed(b"other");
+        assert_eq!(
+            verify(&archive, name, &good_sums, &signature, &other_key),
+            Err(Failure::Signature)
+        );
+        assert_eq!(
+            verify(&archive, "other.tar.gz", &good_sums, &signature, &key),
+            Err(Failure::Checksum)
+        );
+        assert_eq!(
+            verify(&archive, name, &good_sums, "garbage", &key),
+            Err(Failure::Signature)
+        );
+    }
+
+    #[test]
+    fn unpacks_the_executable_wherever_it_sits() {
+        let archive = tar_gz(&[("README.md", b"read me"), ("dir/gitignore-sync", b"exe")]);
+        assert_eq!(unpack(&archive).unwrap(), b"exe");
+        let empty = tar_gz(&[("README.md", b"read me")]);
+        assert!(matches!(unpack(&empty), Err(Failure::Archive(_))));
+        assert!(matches!(unpack(b"not gzip"), Err(Failure::Archive(_))));
+    }
+
+    #[test]
+    fn the_committed_key_is_read_or_refused() {
+        let line = RELEASE_KEY_FILE.lines().nth(1).unwrap_or("");
+        if line.contains("PLACEHOLDER") {
+            assert!(std::env::var_os("GITIGNORE_SYNC_TEST_PUBKEY").is_none());
+            assert!(matches!(release_key(), Err(Failure::NoKey(_))));
+        } else {
+            assert!(minisign_verify::PublicKey::from_base64(line).is_ok());
+        }
+    }
+}
