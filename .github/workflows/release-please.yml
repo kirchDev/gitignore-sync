@@ -65,7 +65,6 @@ jobs:
       # its record on the repository.
       id-token: write
       attestations: write
-      artifact-metadata: write
     env:
       TAG: ${{ needs.release-please.outputs.tag-name }}
       # TODO: the Bitwarden secret holding the minisign SECRET key of the
@@ -100,11 +99,20 @@ jobs:
           merge-multiple: true
           path: dist/release
 
+      # Installed before the key is read, so no step that runs a package
+      # manager ever sees it.
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      # `set_env: false`: the key is a step output, handed to the signing
+      # step alone, never exported to the rest of the job.
       - name: Read the signing key
+        id: key
         uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
         with:
           access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
           cloud_region: eu
+          set_env: false
           secrets: |
             ${{ env.MINISIGN_SECRET_KEY_BWS_ID }} > MINISIGN_SECRET_KEY
 
@@ -114,9 +122,10 @@ jobs:
       # a key that does not match the public one fails here, not on a user.
       - name: Sign and checksum
         working-directory: dist/release
+        env:
+          MINISIGN_SECRET_KEY: ${{ steps.key.outputs.MINISIGN_SECRET_KEY }}
         run: |
           set -euo pipefail
-          sudo apt-get update && sudo apt-get install -y minisign
           cp ../../install.sh .
           KEY="$RUNNER_TEMP/minisign.key"
           ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY" )
