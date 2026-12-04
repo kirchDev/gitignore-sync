@@ -318,11 +318,22 @@ fn a_failed_write_names_the_file() {
 }
 
 fn info_build_kind(binary: &Path) -> String {
-    let out = Command::new(binary)
-        .args(["info", "--json"])
-        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
-        .output()
-        .unwrap();
+    // A freshly copied executable can be "text file busy" for a moment while
+    // a parallel test forks with the copy's write handle still inherited.
+    let mut attempts = 0;
+    let out = loop {
+        match Command::new(binary)
+            .args(["info", "--json"])
+            .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+            .output()
+        {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => break other.unwrap(),
+        }
+    };
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     info["build"]["kind"].as_str().unwrap().to_owned()
