@@ -6,24 +6,20 @@ The settled decisions and their reasons are in [`docs/99.adr/`](docs/99.adr/inde
 
 ## Commands
 
-| Command                | What it does                                                                                          |
-| :--------------------- | :---------------------------------------------------------------------------------------------------- |
-| `pnpm install`         | Install deps; `prepare` wires the husky hooks                                                         |
-| `pnpm build`           | `vite build` → `dist/bin/gitignore-sync.mjs`                                                          |
-| `pnpm dev`             | `vite build --watch`                                                                                  |
-| `pnpm link`            | Build, then register this work tree as the global command                                             |
-| `pnpm test`            | `vitest run`                                                                                          |
-| `pnpm lint`            | `oxlint . --deny-warnings`                                                                            |
-| `pnpm format`          | `oxfmt --check .` — the **check**, not the fix                                                        |
-| `pnpm typecheck`       | `tsc --noEmit`                                                                                        |
-| `pnpm check:policy`    | Proves the Claude and Codex policy files ban the same commands                                        |
-| `pnpm check:gitignore` | After `pnpm build`: the built CLI checks this repo's own `.gitignore`                                 |
-| `pnpm check`           | `lint` + `format` + `typecheck` + `check:policy` + `test` + `build` + `check:gitignore` — the CI gate |
-| `pnpm check:fix`       | Auto-fix lint + format                                                                                |
-| `pnpm templates:lock`  | Rewrite `tests/templates.lock.json`                                                                   |
-| `pnpm sea:build`       | After `pnpm build`: a single executable for this platform → `dist/release/`                           |
-| `pnpm skills:update`   | Update project-scoped agent skills via the skills.sh CLI                                              |
-| `pnpm taze`            | Interactive dependency upgrade check                                                                  |
+| Command                | What it does                                                                                                                       |
+| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`           | The gate CI runs: `cargo fmt --check`, clippy `-D warnings`, `cargo test`, oxlint, oxfmt, `tsc`, `check:policy`, `check:gitignore` |
+| `pnpm install`         | Install the maintenance tooling; `prepare` wires the husky hooks                                                                   |
+| `pnpm build`           | `cargo build --release --locked` → `target/release/gitignore-sync`                                                                 |
+| `pnpm test`            | `cargo test --locked --all-targets`                                                                                                |
+| `pnpm format`          | `oxfmt --check .` — the **check**, not the fix; `pnpm format:rust` is `cargo fmt --check`                                          |
+| `pnpm check:fix`       | Fix lint, then format with oxfmt and `cargo fmt`                                                                                   |
+| `pnpm check:gitignore` | The binary built from this tree checks this repo's own `.gitignore`                                                                |
+| `pnpm check:policy`    | Proves the Claude and Codex policy files ban the same commands                                                                     |
+| `pnpm templates:lock`  | Rewrite and format `tests/templates.lock.json` (`examples/templates-lock.rs`)                                                      |
+| `pnpm link`            | Release build, then link it into `~/.local/bin` as `gitignore-sync` and `gis`; `pnpm unlink` removes only those links              |
+| `pnpm skills:update`   | Update project-scoped agent skills via the skills.sh CLI                                                                           |
+| `pnpm taze`            | Interactive upgrade check for the Node tooling                                                                                     |
 
 ## The file format
 
@@ -74,15 +70,18 @@ Adding a `composer.json` must never quietly rewrite a `.gitignore` ([ADR-0003](d
 ## Module shape — keep the core pure
 
 ```
-parse(text)      → Document { header, sections, freeZone, hasRegion }
-render(Document) → text
-reconcile(doc)   → Reconciliation { document, rescued, duplicates, covered, equivalences, … }
-detect(dir)      → Detected[] { stack, source }
-templates        → Record<stack, Template[]>   // data, versioned with the binary
+parse(text)       → Result<Document { header, sections, free_zone, has_region }, ParseError>
+render(&Document) → String
+reconcile(&doc)   → Reconciliation { document, rescued, duplicates, covered, equivalences, … }
+detect(dir)       → Vec<Detected { stack, source }>
+templates         → REGISTRY: stack → [Template]   // data, compiled into the binary
 ```
 
-- **`parse`, `render` and `reconcile` (`src/gitignore/`) touch no filesystem.** Test them with fixture pairs under `tests/fixtures/` (`<name>.in` / `<name>.out`), **never with temporary directories**. `tests/fixtures.test.ts` picks a new pair up and asserts idempotency on top.
-- Filesystem contact is limited to `src/io.ts`, `src/detect.ts`, `src/discover.ts` and the `check`, `audit` and `info` commands. Keep the commands (`init`, `edit`, `add`, `remove`, `sync`, `check`, `list`, `audit`, `info`) thin over the pure parts.
+- **`parse`, `render` and `reconcile` (`src/gitignore/`) touch no filesystem.** Test them with fixture pairs under `tests/fixtures/` (`<name>.in` / `<name>.out`), **never with temporary directories**. `tests/fixtures.rs` picks a new pair up and asserts idempotency on top.
+- Repository files are read and written only in `src/io.rs`, `src/detect.rs`, `src/discover.rs` and the `check`, `audit` and `info` commands. Keep the commands (`init`, `edit`, `add`, `remove`, `sync`, `check`, `list`, `audit`, `info`) thin over the pure parts.
+- **Network access lives in `src/release.rs` only**, reached from `self-update` and the update notice's background refresh — GitHub's release hosts over HTTPS, every redirect hop checked ([ADR-0013](docs/99.adr/0013-go-online-only-to-update-and-cache-outside-the-repository.md)). `init`, `sync` and `check` never go online, and templates are never fetched. Tests use the local server in `tests/self_update.rs`, never the real network.
+- **The update path writes outside the repository only:** the cache in `src/update_check.rs` (`$XDG_CACHE_HOME/gitignore-sync/`), the binary being replaced (`src/release.rs` staging, `src/commands/self_update.rs`). `src/install.rs` works out how this copy was installed; `self-update` never uses `sudo`.
+- **Nothing installs or replaces a binary before its minisign signature and trusted comment verify** ([ADR-0014](docs/99.adr/0014-sign-releases-and-attest-their-provenance.md)).
 - `check` is the CI gate: dry run, reports drift and duplicates, exits non-zero on deviation.
 - `info` describes the installation, not the file: `linked / dev build`, `installed release` or `single executable`.
 - `edit`, `add` and `remove` only rewrite the `# stacks:` line and re-render.
@@ -91,7 +90,7 @@ templates        → Record<stack, Template[]>   // data, versioned with the bin
 
 ## Detection sources
 
-There is one fingerprint table and one `detect(dir)` pass (`src/detect.ts`). Each signal carries a `source`:
+There is one fingerprint table and one `detect(dir)` pass (`src/detect.rs`). Each signal carries a `source`:
 
 | `source`  | Reads                                                                    | Holds for           |
 | :-------- | :----------------------------------------------------------------------- | :------------------ |
@@ -99,12 +98,12 @@ There is one fingerprint table and one `detect(dir)` pass (`src/detect.ts`). Eac
 | `machine` | `.vscode/`, `.idea/`, `$EDITOR`/`$VISUAL`, `process.platform`            | one keyboard        |
 
 - Both are proposed together, unsorted, in the prompt.
-- `source` decides only whether a signal may write the committed header **unconfirmed**: `committedOnly()` filters to `repo`, and `init --yes` and the no-TTY path are its only callers. They must say what they skipped and how to add it back. `tests/detect.test.ts` pins that `.vscode/` and `.idea/` never pass `committedOnly`.
+- `source` decides only whether a signal may write the committed header **unconfirmed**: `committed_only()` filters to `repo`, and `init --yes` and the no-TTY path are its only callers. They must say what they skipped and how to add it back. `tests/detect.rs` pins that `.vscode/` and `.idea/` never pass `committed_only`.
 - Pattern fingerprints search below the root to `PATTERN_DEPTH`; `examples/` is never descended into. A fingerprint may narrow itself with `skip` (`python` ignores `docs/`) or `beside` (`vite.config.*` counts only next to an `index.html`).
 
 ## Stacks
 
-Templates live in `src/templates/index.ts`. A stack ships on evidence from the 28 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files (its scaffold's `.gitignore` or documented output) — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template names its source; the count below stays honest, `0` included.
+Templates live in `src/templates.rs`. A stack ships on evidence from the 28 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files (its scaffold's `.gitignore` or documented output) — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template names its source; the count below stays honest, `0` included.
 
 | Stack        | Fingerprint                                                         | Repos |
 | :----------- | :------------------------------------------------------------------ | ----: |
@@ -139,8 +138,8 @@ Why the zeros: `rust` matches a root `Cargo.toml` only (the Tauri crate under `s
 
 ### Template rules
 
-- **Add a version, never edit one in place.** `src/templates/index.ts` keeps every shipped version, ascending, because `reconcile` reads the version the marker names. `tests/templates.lock.test.ts` fails when a locked version changes. After adding a version run `pnpm templates:lock`, then `oxfmt` over the lock; a diff on an existing entry is a reviewer question. Dropping a very old version is allowed — `reconcile` falls back to the current one ([ADR-0005](docs/99.adr/0005-version-templates-append-only-behind-a-lock.md)).
-- **No line in two stacks** — enforced by `tests/templates.test.ts` ([ADR-0006](docs/99.adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store.md)).
+- **Add a version, never edit one in place.** `src/templates.rs` keeps every shipped version, ascending, because `reconcile` reads the version the marker names. `tests/templates.rs` fails when a locked version changes and when a version is not locked. After adding a version run `pnpm templates:lock`; a diff on an existing entry is a reviewer question. Dropping a very old version is allowed — `reconcile` falls back to the current one ([ADR-0005](docs/99.adr/0005-version-templates-append-only-behind-a-lock.md)).
+- **No line in two stacks** — enforced by `tests/templates.rs` ([ADR-0006](docs/99.adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store.md)).
 - **Never a bare `.vscode/` or `.idea/`.** Always `.vscode/*` plus targeted `!` exceptions — and only for files the estate actually tracks (`extensions.json`, `settings.json`, `mcp.json`). `intellij` ships no exceptions.
 - **`agents` holds machine-local files only** (`settings.local.json`, `.claude/worktrees/`, `.codex/config.toml` from v2) — the rest of `.claude/`, `.codex/`, `.opencode/` is committed. Ignore the file, never the directory.
 - **`node_modules` and `dist` belong to `node`**, not `core` or `go`; `dist/` and `build/` stay out of `python`.
@@ -150,7 +149,7 @@ Why the zeros: `rust` matches a root `Cargo.toml` only (the Tauri crate under `s
 
 ## Nested `.gitignore`s
 
-`src/discover.ts` classifies every file it finds ([ADR-0007](docs/99.adr/0007-classify-nested-gitignores-before-acting-on-them.md)):
+`src/discover.rs` classifies every file it finds ([ADR-0007](docs/99.adr/0007-classify-nested-gitignores-before-acting-on-them.md)):
 
 | Kind        | Recognised by                                                                                                     | Treatment                       |
 | :---------- | :---------------------------------------------------------------------------------------------------------------- | :------------------------------ |
@@ -167,26 +166,31 @@ A recursive scan never walks into generated output. The skip list derives from t
 
 ## Distribution
 
-- **GitHub Action:** `action.yml` is a **composite** action wrapping `npx @kirchdev/gitignore-sync check`, adding only a job summary and a `status` output. Do not bundle it like `kirchDev/coverage-report` ([ADR-0008](docs/99.adr/0008-ship-the-ci-gate-as-a-composite-action.md)). Most repos just add `gitignore-sync check` to their `check` script, which `_ci-check.yml` picks up.
-- **Single executables** for `darwin`/`linux` × `arm64`/`x64`, built by `sea.yml` on pull requests touching the build and called by `release-please.yml` for stable releases ([ADR-0010](docs/99.adr/0010-ship-standalone-binaries-as-node-single-executables.md)). Traps: the entry is CommonJS (`vite.sea.config.ts`) and must stay **one file** (the embedder's `require` loads builtins only); darwin needs `--macho-segment-name NODE_SEA` plus an ad-hoc re-sign; `pnpm build` must run before `pnpm sea:build`. `scripts/sea-build.ts` runs the binary before packaging. Archive names carry no version. No Windows binary, and no `bun build --compile`.
+- **One static binary** per `darwin`/`linux` × `arm64`/`x64` (Linux on musl), built by `binaries.yml` on pull requests touching the build and called by `release-please.yml` for releases ([ADR-0011](docs/99.adr/0011-ship-one-native-rust-binary-instead-of-node-single-executables.md)). Archive names carry no version. No Windows binary.
+- **npm** ships the launcher `npm/gitignore-sync.mjs` plus one platform package per binary, generated by `scripts/npm-packages.ts` from verified archives. No implementation and no install script in the npm packages.
+- **Releases stay a draft until signed:** `binaries` → `assets` (signs with minisign, attaches, attests) → `publish` → crates.io and npm. The release job **fails while `minisign.pub` or `MINISIGN_SECRET_KEY_BWS_ID` is a placeholder** — never weaken that to an unsigned release.
+- **The public key appears in `minisign.pub`, `install.sh`, `Cargo.toml` (binstall) and the README;** `tests/signing.rs` fails when they differ. The trusted comment is `gitignore-sync tag=<tag> file=<file> sha256=<digest>`, checked by `src/release.rs`, `install.sh` and the npm job alike — change all three together.
+- **`GITIGNORE_SYNC_TEST_PUBKEY` works in debug builds only;** `binaries.yml` proves the release binary does not contain it.
+- **GitHub Action:** `action.yml` is a **composite** action that downloads the release binary and verifies it against `SHA256SUMS` and its build provenance on every run, cache hit included — no Node, no `npx` ([ADR-0012](docs/99.adr/0012-let-the-action-download-and-verify-the-release-binary.md)). Most repos just add `gitignore-sync check` to their `check` script, which `_ci-check.yml` picks up.
 
 ## Conventions
 
-- **Node 24, pnpm 12** — pinned via `.nvmrc`, `engines` and `packageManager`. Not Bun. `pnpm-workspace.yaml` sets the 3-day `minimumReleaseAge` and the isolated linker; leave `pmOnFail` unset (the file says why).
+- **Rust stable, edition 2024** — the channel and components are pinned in `rust-toolchain.toml`. Run cargo with `--locked`.
+- **Node 24, pnpm 12 for the maintenance tooling only** — pinned via `.nvmrc`, `engines` and `packageManager`. Nothing that ships runs on Node except the npm launcher. Not Bun. `pnpm-workspace.yaml` sets the 3-day `minimumReleaseAge` and the isolated linker; leave `pmOnFail` unset (the file says why).
 - **oxc**, not eslint/prettier: `.oxlintrc.json`, `.oxfmtrc.json`.
-- **TypeScript under `erasableSyntaxOnly`** — no enums, no parameter properties — so the scripts and `*.config.ts` run directly on Node 24. Source imports carry `.ts` extensions.
-- **Published as `@kirchdev/gitignore-sync`**; the `bin` entries (`gitignore-sync`, `gis`) and release-please's `package-name` stay unscoped.
-- **Never commit the `overrides:` block** `pnpm link` writes into `pnpm-workspace.yaml`; `pnpm unlink` reverts it.
-- **Never hand-copy a version literal.** `--version` is injected by vite's `define` from `package.json`, which release-please owns.
-- **Runtime deps stay `citty`, `consola`, `pathe`.** No `c12` / `defu` (there is no config file). `postject` is a dev dependency only.
+- **The TypeScript in `scripts/` and `*.config.ts` stays under `erasableSyntaxOnly`** — no enums, no parameter properties — so it runs directly on Node 24. Imports carry `.ts` extensions.
+- **Published as the crate `gitignore-sync` and the npm package `@kirchdev/gitignore-sync`**; the commands (`gitignore-sync`, `gis`) and release-please's `package-name` stay unscoped.
+- **Never hand-edit a version.** release-please owns `Cargo.toml`, `package.json` and the README's install blocks (between `x-release-please` markers); `--version` comes from `Cargo.toml`. `tests/version.rs` fails when they disagree.
+- **Keep the dependency tree small.** No config-file crate (there is no config file), and no second HTTP or TLS stack beside `ureq` with rustls.
+- **JavaScript semantics stay spelled out in `src/js.rs`** (`trim`, `\s`, `localeCompare`, path joining) — files written by the former TypeScript implementation must render byte for byte the same. Do not swap them for Rust's defaults.
 - **Hooks:** `pre-commit` runs `lint-staged` (skips `README.md`, `AGENTS.md`, `pnpm-lock.yaml`), `commit-msg` runs commitlint with `@commitlint/config-conventional`. Never `--no-verify` unless explicitly asked.
-- **release-please:** `release-type: node`, `include-v-in-tag: true` — `release-please-config.json`, `.release-please-manifest.json`.
+- **release-please:** `release-type: rust`, `include-v-in-tag: true`, `draft: true` with `force-tag-creation` — `release-please-config.json`, `.release-please-manifest.json`.
 - **Action pins:** GitHub's own actions by major version (`actions/checkout@v7`), everything else — `kirchDev/workflows` included — by commit SHA with the version as a comment. Dependabot bumps both.
-- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`. If a Bitwarden secret id is ever written into a workflow here, it must be the `kirchDev` one (`df8b447a-ffd5-4009-9cc3-b49b014f6978`), never `TitusKirch`'s — a mismatch fails silently.
+- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The queue app's id must be the `kirchDev` one (`df8b447a-ffd5-4009-9cc3-b49b014f6978`, its private key), never `TitusKirch`'s — a mismatch fails silently. The minisign secret key has an id of its own in `MINISIGN_SECRET_KEY_BWS_ID` (`release-please.yml`); never put the queue app's id there.
 
 ## Branching
 
-Branch off `dev`, PR into `dev`. `promotion-pr.yml` keeps a draft `dev` → `main` rollup PR open; merge it with a **merge commit, never a squash**, or release-please cuts nothing. release-please releases from `main`. Worktree drains may group PRs behind an `ai/queue-*` branch (`queue-branch.yml`), which `fast-forward-queue.yml` lands by fast-forward after approval. The `pull_request` filters of `ci.yml`, `codeql.yml` and `sea.yml` name both `main` and `dev`; `ci.yml` takes no path filter, because `CI / Gate` is a required check.
+Branch off `dev`, PR into `dev`. `promotion-pr.yml` keeps a draft `dev` → `main` rollup PR open; merge it with a **merge commit, never a squash**, or release-please cuts nothing. release-please releases from `main`. Worktree drains may group PRs behind an `ai/queue-*` branch (`queue-branch.yml`), which `fast-forward-queue.yml` lands by fast-forward after approval. The `pull_request` filters of `ci.yml`, `codeql.yml` and `binaries.yml` name both `main` and `dev`; `ci.yml` takes no path filter, because `CI / Gate` is a required check.
 
 ## Agent config and permissions
 
