@@ -40,3 +40,39 @@ fn the_readme_installs_this_version() {
     }
     assert_eq!(blocks, 2, "README.md has two install blocks");
 }
+
+/// What the README tells people to run must be what exists: the verify-first
+/// block is exactly the command this version prints, install.sh is in the
+/// tree the raw URL takes it from, the release attaches it with its
+/// signature, and the note on the first native release names the version
+/// the action refuses below.
+#[test]
+fn the_readme_documents_what_this_release_ships() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).expect(rel);
+    let readme = read("README.md");
+    let verify = gitignore_sync::install::verified_install(
+        gitignore_sync::VERSION,
+        None,
+        gitignore_sync::install::OWN_DIR,
+    );
+    assert!(
+        readme.contains(&format!("```bash\n{verify}\n```")),
+        "README.md's verify-first block is not the command self-update prints:\n{verify}"
+    );
+    assert!(root.join("install.sh").is_file(), "the raw URL needs install.sh");
+    let workflow = read(".github/workflows/release-please.yml");
+    assert!(
+        workflow.contains("for f in gitignore-sync-*.tar.gz install.sh SHA256SUMS; do"),
+        "the release no longer signs install.sh"
+    );
+    let first = read("action.yml")
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("FIRST_BINARY_RELEASE="))
+        .expect("action.yml names its first binary release")
+        .to_owned();
+    assert!(
+        readme.contains(&format!("ship from v{first} on")),
+        "README.md names another first native release than action.yml (v{first})"
+    );
+}

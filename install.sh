@@ -2,16 +2,18 @@
 # Install gitignore-sync from a GitHub release.
 #
 # Take this script from a release tag in the repository, not from a release
-# page, whose files anyone with release rights can swap:
+# page, whose files anyone with release rights can swap. Download it whole
+# before it runs, so a cut-off transfer runs nothing:
 #
-#   curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/vX.Y.Z/install.sh | sh
-#   … | sh -s -- --dir /opt/bin --version 0.7.0 --no-alias
+#   curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/vX.Y.Z/install.sh && sh install.sh
+#   sh install.sh --dir /opt/bin --version 0.7.0 --no-alias
 #
 # Or check it before it runs. The release key is printed in the README:
 #
+#   cd "$(mktemp -d)"
 #   curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/vX.Y.Z/install.sh
 #   curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/vX.Y.Z/install.sh.sig
-#   minisign -V -P <release key> -m install.sh && sh install.sh
+#   minisign -V -P <release key> -m install.sh -x install.sh.sig | grep -Fq 'tag=vX.Y.Z file=install.sh ' && sh install.sh
 #
 # Before anything is installed, the archive's SHA-256 must match SHA256SUMS,
 # and its signature must verify against the release key below. That

@@ -341,7 +341,7 @@ fn json_says_what_check_says() {
         json["command"]
             .as_str()
             .unwrap()
-            .ends_with("--version 9.9.9")
+            .ends_with("--version 9.9.9)")
     );
 }
 
@@ -505,7 +505,7 @@ fn an_unreachable_release_fails_with_the_command_to_run() {
     // Checked before it runs, never piped into a shell, never with sudo.
     assert!(
         err(&o).contains(&format!(
-            "  Update it yourself:\n  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh\n  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh.sig\n  minisign -V -P "
+            "  Update it yourself:\n  (cd \"$(mktemp -d)\" &&\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh &&\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh.sig &&\n    minisign -V -P "
         )),
         "{}",
         err(&o)
@@ -527,6 +527,36 @@ fn print_stays_offline_and_prints_only_the_command() {
         ));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&o), "npm install -g @kirchdev/gitignore-sync@latest\n");
+}
+
+/// Offline, the latest version is unknown, so the printed command must not
+/// pin one: pinning the running version would reinstall it. The script this
+/// version shipped with — its signature checkable against the key — is
+/// downloaded whole, checked, and left to resolve the latest release.
+#[test]
+fn print_for_a_release_binary_leaves_the_version_to_the_script() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--print"])
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let printed = out(&o);
+    assert!(
+        printed.contains(&format!(
+            "download/v{VERSION}/install.sh.sig &&\n  minisign -V -P "
+        )),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(&format!(
+            " -m install.sh -x install.sh.sig | grep -Fq 'tag=v{VERSION} file=install.sh ' &&\n  sh install.sh --dir "
+        )),
+        "{printed}"
+    );
+    assert!(!printed.contains("--version"), "{printed}");
+    assert!(printed.starts_with("(cd \"$(mktemp -d)\" &&\n") && printed.ends_with(")\n"));
 }
 
 #[test]

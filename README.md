@@ -35,24 +35,29 @@ One native binary, no runtime. On Linux and macOS:
 <!-- x-release-please-start-version -->
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.6.0/install.sh | sh
+curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.6.0/install.sh && sh install.sh
 ```
 
 <!-- x-release-please-end -->
 
-It installs `gitignore-sync` and the short name `gis` into `~/.local/bin`, after checking the archive's SHA-256 and its signature against the release key (with `minisign`, or `gh attestation verify` without it). It never runs `sudo`; `--dir` picks another directory, `--version` another release. Afterwards `gitignore-sync self-update` keeps it current.
+It installs `gitignore-sync` and the short name `gis` into `~/.local/bin`, after checking the archive's SHA-256 and its signature against the release key (with `minisign`, or `gh attestation verify` without it). It never runs `sudo`; `--dir` picks another directory, `--version` another release. The script is downloaded whole before it runs, so a cut-off transfer runs nothing. Afterwards `gitignore-sync self-update` keeps it current.
+
+> [!NOTE]
+> The native binary and `install.sh` ship from v0.7.0 on. While the version above reads lower, no native release is out yet: install through npm below, which runs the Node build of that release.
 
 <details>
 <summary>Check the script before it runs</summary>
 
-The command above takes `install.sh` from the release tag in this repository. To verify the script itself first, check it against the release key:
+The command above takes `install.sh` from the release tag in this repository. To verify the script itself first, check it against the release key — in a fresh directory, and only a signature whose signed comment names this release's `install.sh` counts:
 
 <!-- x-release-please-start-version -->
 
 ```bash
-curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh
-curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh.sig
-minisign -V -P RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY -m install.sh && sh install.sh
+(cd "$(mktemp -d)" &&
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh &&
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh.sig &&
+  minisign -V -P RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.6.0 file=install.sh ' &&
+  sh install.sh --dir "$HOME/.local/bin")
 ```
 
 <!-- x-release-please-end -->
@@ -205,7 +210,7 @@ There is no config file. The configuration is the `# stacks:` line in the `.giti
 Without the action, any installed copy does the same: `gitignore-sync check`, or `npx @kirchdev/gitignore-sync check` on a runner with Node.
 
 > [!NOTE]
-> The action runs releases that ship the native binary. A workflow pinned to an older version keeps working by pinning the action to that version's tag too (`kirchDev/gitignore-sync@v0.6.0` runs `npx`).
+> The action runs releases that ship the native binary, v0.7.0 and later. A workflow that stays on an older version pins the action to that version's tag and the version input together (`kirchDev/gitignore-sync@v0.6.0` with `version: '0.6.0'` runs `npx`); the old tag alone runs npm's latest.
 
 > [!NOTE]
 > `--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.

@@ -31,13 +31,18 @@ pub fn sh_quote(s: &str) -> String {
     }
 }
 
-/// Install `version`'s release binary into `dir` (already a shell word) the
-/// way that never runs an unchecked script: install.sh and its signature
-/// are downloaded, checked against the release key, and only then run.
-pub fn verified_install(version: &str, dir: &str) -> String {
-    let base = format!("{RELEASES}/v{version}");
+/// Install a release binary into `dir` (already a shell word) the way that
+/// never runs an unchecked script. `source`'s install.sh and its signature
+/// are downloaded whole into a fresh directory, in a subshell that leaves
+/// the user's own directory alone. minisign checks them against the release
+/// key, and the signed comment must name `source`'s tag and install.sh.
+/// Only then does the script run — for `version`, or the latest release,
+/// which it resolves itself, when that is not known offline.
+pub fn verified_install(source: &str, version: Option<&str>, dir: &str) -> String {
+    let base = format!("{RELEASES}/v{source}");
+    let pin = version.map_or_else(String::new, |v| format!(" --version {v}"));
     format!(
-        "curl -fsSLO {base}/install.sh\ncurl -fsSLO {base}/install.sh.sig\nminisign -V -P {} -m install.sh && sh install.sh --dir {dir} --version {version}",
+        "(cd \"$(mktemp -d)\" &&\n  curl -fsSLO {base}/install.sh &&\n  curl -fsSLO {base}/install.sh.sig &&\n  minisign -V -P {} -m install.sh -x install.sh.sig | grep -Fq 'tag=v{source} file=install.sh ' &&\n  sh install.sh --dir {dir}{pin})",
         sh_quote(crate::release::release_key_text())
     )
 }
@@ -483,7 +488,12 @@ impl Install {
             Some(dir) if self.writable => sh_quote(&dir.to_string_lossy()),
             _ => OWN_DIR.to_owned(),
         };
-        Some(verified_install(version.unwrap_or(crate::VERSION), &dir))
+        // Offline, the latest version is unknown: the script this version
+        // shipped with, whose signature this binary can check, resolves it.
+        Some(match version {
+            Some(v) => verified_install(v, Some(v), &dir),
+            None => verified_install(crate::VERSION, None, &dir),
+        })
     }
 
     /// What ends an npm-family global install, for the switch to the
@@ -756,7 +766,7 @@ mod tests {
         assert_eq!(
             locked.command(Some("0.7.0")).unwrap(),
             format!(
-                "curl -fsSLO {base}/install.sh\ncurl -fsSLO {base}/install.sh.sig\nminisign -V -P {key} -m install.sh && sh install.sh --dir \"$HOME/.local/bin\" --version 0.7.0"
+                "(cd \"$(mktemp -d)\" &&\n  curl -fsSLO {base}/install.sh &&\n  curl -fsSLO {base}/install.sh.sig &&\n  minisign -V -P {key} -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.7.0 file=install.sh ' &&\n  sh install.sh --dir \"$HOME/.local/bin\" --version 0.7.0)"
             )
         );
         assert!(
@@ -768,7 +778,7 @@ mod tests {
         assert!(
             open.command(Some("0.7.0"))
                 .unwrap()
-                .ends_with("--dir /usr/local/bin --version 0.7.0")
+                .ends_with("--dir /usr/local/bin --version 0.7.0)")
         );
         assert_eq!(
             open.update_hint("0.7.0").as_deref(),
@@ -790,7 +800,7 @@ mod tests {
         odd.dir = Some("/home/o'neil/my bin".into());
         let command = odd.command(Some("0.7.0")).unwrap();
         assert!(
-            command.ends_with(r"--dir '/home/o'\''neil/my bin' --version 0.7.0"),
+            command.ends_with(r"--dir '/home/o'\''neil/my bin' --version 0.7.0)"),
             "{command}"
         );
         // What sh makes of it: exactly the directory, one word.
