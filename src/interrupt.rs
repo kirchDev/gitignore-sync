@@ -14,6 +14,9 @@ use std::sync::{Mutex, Once};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 static ARMED: AtomicBool = AtomicBool::new(false);
+/// Set in the same critical section as the rename that put a binary in
+/// place: what the handler says depends on it.
+static REPLACED: AtomicBool = AtomicBool::new(false);
 /// Held while a staging directory is created or removed, and by the handler
 /// from its cleanup to the exit: no directory appears in between.
 static TRACKED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -29,7 +32,11 @@ pub fn install() {
                 for dir in tracked.iter() {
                     let _ = std::fs::remove_dir_all(dir);
                 }
-                eprintln!("\nInterrupted. Nothing was replaced.");
+                if REPLACED.load(Ordering::SeqCst) {
+                    eprintln!("\nInterrupted after the new binary was put in place.");
+                } else {
+                    eprintln!("\nInterrupted. Nothing was replaced.");
+                }
                 std::process::exit(130);
             }
         });
@@ -66,9 +73,34 @@ pub fn track<T>(dir: &Path, create: impl FnOnce() -> std::io::Result<T>) -> std:
     Ok(value)
 }
 
+/// Put a binary in place with `rename`, so that the handler sees either
+/// nothing replaced or the replacement done, never one claimed for the
+/// other: it waits for the same lock.
+pub fn replacing(rename: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    let _tracked = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
+    rename()?;
+    REPLACED.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
 /// Remove `dir` with `remove`, and forget it.
 pub fn untrack(dir: &Path, remove: impl FnOnce()) {
     let mut tracked = TRACKED.lock().unwrap_or_else(|e| e.into_inner());
     remove();
     tracked.retain(|d| d != dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rename that failed claims nothing; one that worked is what the
+    /// handler then reports.
+    #[test]
+    fn only_a_done_rename_counts_as_replaced() {
+        let failed = replacing(|| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert!(failed.is_err());
+        assert!(replacing(|| Ok(())).is_ok());
+        assert!(REPLACED.load(Ordering::SeqCst));
+    }
 }

@@ -457,7 +457,7 @@ impl Staged {
 
     /// Rename the prepared binary over `target`, atomically.
     pub fn commit(self, target: &std::path::Path) -> std::io::Result<()> {
-        std::fs::rename(&self.file, target)
+        crate::interrupt::replacing(|| std::fs::rename(&self.file, target))
         // Drop removes the then empty directory.
     }
 }
