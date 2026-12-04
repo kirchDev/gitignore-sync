@@ -1,0 +1,183 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+# The release binaries, built one way for two callers: a pull request that
+# touches the build proves every platform still produces a working binary,
+# that install.sh installs it and that the npm packages run it; and
+# `release-please.yml` calls this with a tag and signs, attests and attaches
+# what it built. One file, so the check and the release cannot drift apart.
+
+name: Binaries
+
+on:
+  # Not a required check, so a path filter is safe here — unlike `CI / Gate`,
+  # a skipped run blocks nothing.
+  pull_request:
+    branches:
+      - main
+      - dev
+    paths:
+      - src/**/*.rs
+      - Cargo.toml
+      - Cargo.lock
+      - install.sh
+      - minisign.pub
+      - npm/**
+      - scripts/npm-packages.ts
+      - .github/workflows/binaries.yml
+  workflow_call:
+    inputs:
+      tag-name:
+        description: Release tag to build from.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # One job per platform, each on its own architecture: no cross toolchain to
+  # trust. Linux is static musl, so one binary runs on every distribution.
+  # `macos-15-intel` is the Intel label that replaced the retired `macos-13`.
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      # Every platform reports, rather than the first failure hiding the rest.
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # On release, the tag rather than the branch tip: `--version` comes
+          # from the Cargo.toml it builds. Empty on a pull request.
+          ref: ${{ inputs.tag-name }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+
+      - name: Install musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET"
+
+      # Run it with an empty environment before packaging: a binary that needs
+      # anything from the build machine fails here, not on a user's.
+      - name: Run it bare
+        run: |
+          BIN="target/${TARGET}/release/gitignore-sync"
+          env -i PATH=/usr/bin:/bin "$BIN" --version
+          env -i PATH=/usr/bin:/bin "$BIN" info
+          env -i PATH=/usr/bin:/bin "$BIN" list > /dev/null
+          if [ "$RUNNER_OS" = Linux ]; then
+            file "$BIN" | grep -q 'static' || { file "$BIN"; echo '::error::not a static binary'; exit 1; }
+          fi
+
+      # Archive names carry no version, so `releases/latest/download/<name>`
+      # always resolves.
+      - name: Package
+        run: |
+          mkdir -p dist
+          tar -czf "dist/gitignore-sync-${TARGET}.tar.gz" -C "target/${TARGET}/release" gitignore-sync
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-${{ matrix.target }}
+          path: dist/gitignore-sync-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # What users run, run against what was just built: install.sh from a local
+  # server, with a throwaway key standing in for the release key (the real one
+  # never reaches a pull request), and the npm packages from their tarballs.
+  install:
+    name: Install paths
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag-name }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: dist/release
+
+      - name: Lint install.sh
+        run: shellcheck install.sh
+
+      - name: Install with install.sh
+        working-directory: dist/release
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y minisign
+          KEYS="$RUNNER_TEMP/keys"
+          mkdir -p "$KEYS"
+          minisign -G -W -p "$KEYS/test.pub" -s "$KEYS/test.key"
+          for f in *.tar.gz; do minisign -S -s "$KEYS/test.key" -m "$f" -x "$f.sig"; done
+          sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS
+          sed "s|^PUBKEY=.*|PUBKEY=\"$(tail -n 1 "$KEYS/test.pub")\"|" ../../install.sh > "$RUNNER_TEMP/install.sh"
+
+          python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &
+          trap 'kill $!' EXIT
+          sleep 1
+          export GITIGNORE_SYNC_RELEASE_URL=http://127.0.0.1:8765
+
+          sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/bin"
+          test -L "$RUNNER_TEMP/bin/gis"
+          "$RUNNER_TEMP/bin/gis" --version
+
+          # A swapped archive with a matching SHA256SUMS must not install.
+          cp gitignore-sync-x86_64-unknown-linux-musl.tar.gz "$RUNNER_TEMP/good.tar.gz"
+          printf '#!/bin/sh\necho evil\n' > "$RUNNER_TEMP/gitignore-sync"
+          tar -czf gitignore-sync-x86_64-unknown-linux-musl.tar.gz -C "$RUNNER_TEMP" gitignore-sync
+          sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS
+          if sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/evil"; then
+            echo '::error::install.sh installed an archive the key did not sign'
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/evil/gitignore-sync"
+          cp "$RUNNER_TEMP/good.tar.gz" gitignore-sync-x86_64-unknown-linux-musl.tar.gz
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the npm packages
+        run: |
+          set -euo pipefail
+          node scripts/npm-packages.ts dist/release dist/npm
+          PACKS="$RUNNER_TEMP/packs"
+          mkdir -p "$PACKS"
+          for dir in dist/npm/*/; do npm pack --silent --pack-destination "$PACKS" "./$dir"; done
+          PROJECT="$RUNNER_TEMP/project"
+          mkdir -p "$PROJECT"
+          cd "$PROJECT"
+          echo '{"name":"probe","version":"1.0.0","private":true}' > package.json
+          # Only the local tarballs: the platform packages of this version are
+          # not on the registry yet.
+          npm install --offline --no-audit --no-fund "$PACKS"/kirchdev-gitignore-sync-linux-x64-*.tgz "$PACKS"/kirchdev-gitignore-sync-[0-9]*.tgz
+          ./node_modules/.bin/gitignore-sync --version
+          ./node_modules/.bin/gis list > /dev/null
+          if ./node_modules/.bin/gitignore-sync check; then
+            echo '::error::check passed without a .gitignore — the exit code got lost'
+            exit 1
+          fi
