@@ -1098,8 +1098,9 @@ fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
     };
     // Nothing cached yet, so nothing to say; the refresh runs detached.
     assert!(!screen.contains("is available"), "{screen}");
+    // Detached and racing the other tests: give it time, stop when done.
     let mut text = String::new();
-    for _ in 0..250 {
+    for _ in 0..1000 {
         text = std::fs::read_to_string(&file).unwrap_or_default();
         if !text.is_empty() {
             break;
