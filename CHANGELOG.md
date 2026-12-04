@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.1](https://github.com/kirchDev/gitignore-sync/compare/v0.7.0...v0.7.1) (2026-12-04)
+
+
+### Features
+
+* **templates:** ignore .tituskirch-skills.local.json in agents v3 ([c789924](https://github.com/kirchDev/gitignore-sync/commit/c7899247e5f8a61fb678edfd2d41a3b057402c92)), closes [#47](https://github.com/kirchDev/gitignore-sync/issues/47)
+
+
+### Continuous Integration
+
+* publish the crate from the crates-io environment ([#57](https://github.com/kirchDev/gitignore-sync/issues/57)) ([dc801a2](https://github.com/kirchDev/gitignore-sync/commit/dc801a2467804025e1eb6907d3b01f1a4fb2c989))
+
 ## [0.7.0](https://github.com/kirchDev/gitignore-sync/compare/v0.6.0...v0.7.0) (2026-12-04)
 
 
