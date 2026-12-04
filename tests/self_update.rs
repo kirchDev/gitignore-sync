@@ -505,7 +505,7 @@ fn an_unreachable_release_fails_with_the_command_to_run() {
     // Checked before it runs, never piped into a shell, never with sudo.
     assert!(
         err(&o).contains(&format!(
-            "  Update it yourself:\n  (cd \"$(mktemp -d)\" &&\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh &&\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh.sig &&\n    minisign -V -P "
+            "  Update it yourself:\n  (set -e; d=\"$(mktemp -d)\"; trap 'rm -rf -- \"${{d:?}}\"' EXIT; cd \"${{d:?}}\"\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh\n    curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh.sig\n    minisign -V -P "
         )),
         "{}",
         err(&o)
@@ -545,18 +545,22 @@ fn print_for_a_release_binary_leaves_the_version_to_the_script() {
     let printed = out(&o);
     assert!(
         printed.contains(&format!(
-            "download/v{VERSION}/install.sh.sig &&\n  minisign -V -P "
+            "download/v{VERSION}/install.sh.sig\n  minisign -V -P "
         )),
         "{printed}"
     );
     assert!(
         printed.contains(&format!(
-            " -m install.sh -x install.sh.sig | grep -Fq 'tag=v{VERSION} file=install.sh ' &&\n  sh install.sh --dir "
+            " -m install.sh -x install.sh.sig | grep -Fq 'tag=v{VERSION} file=install.sh '\n  sh install.sh --dir "
         )),
         "{printed}"
     );
     assert!(!printed.contains("--version"), "{printed}");
-    assert!(printed.starts_with("(cd \"$(mktemp -d)\" &&\n") && printed.ends_with(")\n"));
+    assert!(
+        printed.starts_with(
+            "(set -e; d=\"$(mktemp -d)\"; trap 'rm -rf -- \"${d:?}\"' EXIT; cd \"${d:?}\"\n"
+        ) && printed.ends_with(")\n")
+    );
 }
 
 #[test]

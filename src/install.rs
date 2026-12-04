@@ -33,8 +33,10 @@ pub fn sh_quote(s: &str) -> String {
 
 /// Install a release binary into `dir` (already a shell word) the way that
 /// never runs an unchecked script. `source`'s install.sh and its signature
-/// are downloaded whole into a fresh directory, in a subshell that leaves
-/// the user's own directory alone. minisign checks them against the release
+/// are downloaded whole into a private directory made for them and removed
+/// afterwards, in a subshell that stops at the first failure — a `mktemp`
+/// that fails included — and never writes into the user's own directory.
+/// minisign checks them against the release
 /// key, and the signed comment must name `source`'s tag and install.sh.
 /// Only then does the script run — for `version`, or the latest release,
 /// which it resolves itself, when that is not known offline.
@@ -42,7 +44,7 @@ pub fn verified_install(source: &str, version: Option<&str>, dir: &str) -> Strin
     let base = format!("{RELEASES}/v{source}");
     let pin = version.map_or_else(String::new, |v| format!(" --version {v}"));
     format!(
-        "(cd \"$(mktemp -d)\" &&\n  curl -fsSLO {base}/install.sh &&\n  curl -fsSLO {base}/install.sh.sig &&\n  minisign -V -P {} -m install.sh -x install.sh.sig | grep -Fq 'tag=v{source} file=install.sh ' &&\n  sh install.sh --dir {dir}{pin})",
+        "(set -e; d=\"$(mktemp -d)\"; trap 'rm -rf -- \"${{d:?}}\"' EXIT; cd \"${{d:?}}\"\n  curl -fsSLO {base}/install.sh\n  curl -fsSLO {base}/install.sh.sig\n  minisign -V -P {} -m install.sh -x install.sh.sig | grep -Fq 'tag=v{source} file=install.sh '\n  sh install.sh --dir {dir}{pin})",
         sh_quote(crate::release::release_key_text())
     )
 }
@@ -935,7 +937,7 @@ mod tests {
         assert_eq!(
             locked.command(Some("0.7.0")).unwrap(),
             format!(
-                "(cd \"$(mktemp -d)\" &&\n  curl -fsSLO {base}/install.sh &&\n  curl -fsSLO {base}/install.sh.sig &&\n  minisign -V -P {key} -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.7.0 file=install.sh ' &&\n  sh install.sh --dir \"$HOME/.local/bin\" --version 0.7.0)"
+                "(set -e; d=\"$(mktemp -d)\"; trap 'rm -rf -- \"${{d:?}}\"' EXIT; cd \"${{d:?}}\"\n  curl -fsSLO {base}/install.sh\n  curl -fsSLO {base}/install.sh.sig\n  minisign -V -P {key} -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.7.0 file=install.sh '\n  sh install.sh --dir \"$HOME/.local/bin\" --version 0.7.0)"
             )
         );
         assert!(

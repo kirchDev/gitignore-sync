@@ -116,6 +116,15 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
     // Offline on purpose: what updates this install is not the release's to
     // say, and `$(gitignore-sync self-update --print)` must not hang.
     if options.print {
+        // A build without the release key cannot check what it would print:
+        // the command would name a key that is no key.
+        if install.kind == InstallKind::Curl && release::release_key().is_err() {
+            ui::error(&format!(
+                "This build carries no release key, so it has no checked install command to print. Until a signed native release is out, install through npm: {}",
+                cyan(&format!("npm i -g {NPM_PACKAGE}"))
+            ));
+            return Ok(1);
+        }
         return Ok(match install.command(None) {
             Some(command) => {
                 ui::log(&command);
