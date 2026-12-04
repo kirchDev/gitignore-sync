@@ -273,6 +273,20 @@ fn make_executable(path: &Path) {
 }
 
 /// Run, retrying while a freshly copied binary is still "text file busy".
+/// Start `cmd` without waiting, retrying while the freshly copied binary
+/// is still busy, as [`run`] does.
+fn spawn(cmd: &mut Command) -> std::process::Child {
+    for _ in 0..50 {
+        match cmd.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
+    panic!("the binary stayed busy");
+}
+
 fn run(cmd: &mut Command) -> Output {
     for _ in 0..50 {
         match cmd.output() {
@@ -1278,12 +1292,10 @@ fn an_odd_cache_file_reads_as_none_without_waiting() {
             "link" => std::os::unix::fs::symlink(&elsewhere, &file).unwrap(),
             _ => {}
         }
-        let mut child = sb
-            .command(&bin)
-            .args(["info", "--json"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut cmd = sb.command(&bin);
+        cmd.args(["info", "--json"])
+            .stdout(std::process::Stdio::piped());
+        let mut child = spawn(&mut cmd);
         let started = std::time::Instant::now();
         let status = loop {
             if let Some(status) = child.try_wait().unwrap() {
