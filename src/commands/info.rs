@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::Outcome;
-use crate::gitignore::{parse, read_stacks, reconcile, render};
+use crate::gitignore::{newer_markers, parse, read_stacks, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore};
 use crate::templates::{current_template, stack_order};
 use crate::ui::{self, bold, cyan, dim, green, yellow};
@@ -50,7 +50,8 @@ struct Repository {
     exists: bool,
     has_region: bool,
     stacks: Vec<String>,
-    /// `in sync`, `drifted`, `no region`, `no file`, or the parse error.
+    /// `in sync`, `drifted`, `newer version`, `no region`, `no file`, or the
+    /// parse error.
     status: String,
 }
 
@@ -138,7 +139,10 @@ fn inspect_repository(dir: &str) -> Repository {
             let result = reconcile(&doc);
             repo.has_region = true;
             repo.stacks = read_stacks(&doc);
-            repo.status = if render(&result.document) == text {
+            // What `check` fails on, `info` must not call in sync.
+            repo.status = if !newer_markers(&text).is_empty() {
+                "newer version"
+            } else if render(&result.document) == text {
                 "in sync"
             } else {
                 "drifted"
@@ -197,7 +201,7 @@ fn render_pretty(info: &Info) -> String {
     let status = &info.repository.status;
     let status = match status.as_str() {
         "in sync" => green(status),
-        "drifted" => yellow(status),
+        "drifted" | "newer version" => yellow(status),
         _ => dim(status),
     };
     out += &row("status", &status);

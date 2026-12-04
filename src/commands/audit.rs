@@ -15,7 +15,7 @@ use crate::gitignore::markers::{DIVIDER, dedup, stacks_line};
 use crate::gitignore::{Document, parse, reconcile};
 use crate::io::read_text;
 use crate::js::{basename, dirname, locale_compare, trim};
-use crate::templates::stack_order;
+use crate::templates::{current_template, stack_order};
 use crate::ui::{self, bold, dim};
 
 #[derive(Serialize)]
@@ -69,7 +69,17 @@ fn is_pattern(line: &str) -> bool {
 fn audit_file(found: &Found, label: String) -> Result<Row, super::Failure> {
     let text = read_text(&found.file)?;
     let before = text.split('\n').filter(|l| is_pattern(l)).count();
-    let doc = parse(&text)?;
+    let mut doc = parse(&text)?;
+    // A measurement, never written: a newer binary's block is read as this
+    // binary's current version, so a line its template does not ship counts
+    // as left over instead of as covered.
+    for section in &mut doc.sections {
+        if let Some(current) = current_template(&section.stack)
+            && section.version > current.version
+        {
+            section.version = current.version;
+        }
+    }
     let result = reconcile(&Document {
         header: vec![stacks_line(&stack_order()), DIVIDER.to_owned()],
         has_region: true,
