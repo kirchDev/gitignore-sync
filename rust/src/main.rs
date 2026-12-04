@@ -1,0 +1,178 @@
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use gitignore_sync::commands::{self, stacks::Mode};
+use gitignore_sync::{VERSION, ui};
+
+#[derive(Parser)]
+#[command(
+    name = "gitignore-sync",
+    about = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand",
+    disable_version_flag = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Fingerprint the repo, confirm the stacks in a prompt and write the managed region
+    Init {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+        /// Comma-separated stacks; skips the prompt
+        #[arg(long)]
+        stacks: Option<String>,
+        /// Take what detection proposes without asking
+        #[arg(short, long)]
+        yes: bool,
+        /// Print the result instead of writing it
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace an existing header instead of refusing
+        #[arg(long)]
+        force: bool,
+    },
+    /// Tick stacks on and off in a prompt, then re-render
+    Edit {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+        /// Print the result instead of writing it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Add stacks to the header and re-render
+    Add(StackArgs),
+    /// Remove stacks from the header and re-render
+    #[command(visible_alias = "rm")]
+    Remove(StackArgs),
+    /// Read the header, re-render the managed blocks from it. Detects nothing.
+    Sync {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+        /// Additionally propose header changes from the tree — never applies them
+        #[arg(long)]
+        detect: bool,
+        /// Print the result instead of writing it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Dry run for CI: report drift and duplicates, exit non-zero on deviation
+    Check {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+        /// Also check managed regions below this directory, skipping build and dependency output
+        #[arg(short, long)]
+        recursive: bool,
+    },
+    /// List the stacks this binary ships and which the repo declares
+    #[command(visible_alias = "ls")]
+    List {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+    },
+    /// Measure how much of one or more repos the shipped stacks already cover
+    Audit {
+        /// Repository directories
+        #[arg(default_value = ".")]
+        dirs: Vec<String>,
+        /// Only list leftovers carried by at least this many files
+        #[arg(long, default_value = "1")]
+        min_files: String,
+        /// Also measure .gitignore files below each directory, skipping build and dependency output
+        #[arg(short, long)]
+        recursive: bool,
+        /// Measure framework stubs too, instead of listing them as skipped
+        #[arg(long)]
+        include_stubs: bool,
+        /// Emit a machine-readable JSON report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Describe this installation: version, how it was built, and the repo it sees
+    Info {
+        /// Repository directory
+        #[arg(default_value = ".")]
+        dir: String,
+        /// Emit a machine-readable JSON report
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(clap::Args)]
+struct StackArgs {
+    /// One or more stack names
+    #[arg(required = true)]
+    stacks: Vec<String>,
+    /// Repository directory
+    #[arg(long, default_value = ".")]
+    dir: String,
+    /// Print the result instead of writing it
+    #[arg(long)]
+    dry_run: bool,
+}
+
+fn main() -> ExitCode {
+    // `gitignore-sync --version` prints the bare version, as before.
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw == ["--version"] {
+        ui::log(VERSION);
+        return ExitCode::SUCCESS;
+    }
+
+    let outcome = match Cli::parse().command {
+        Command::Init {
+            dir,
+            stacks,
+            yes,
+            dry_run,
+            force,
+        } => commands::init::run(commands::init::Args {
+            dir: &dir,
+            stacks: stacks.as_deref(),
+            yes,
+            dry_run,
+            force,
+        }),
+        Command::Edit { dir, dry_run } => commands::edit::run(&dir, dry_run),
+        Command::Add(a) => commands::stacks::run(Mode::Add, &a.stacks, &a.dir, a.dry_run),
+        Command::Remove(a) => commands::stacks::run(Mode::Remove, &a.stacks, &a.dir, a.dry_run),
+        Command::Sync {
+            dir,
+            detect,
+            dry_run,
+        } => commands::sync::run(&dir, detect, dry_run),
+        Command::Check { dir, recursive } => commands::check::run(&dir, recursive),
+        Command::List { dir } => commands::list::run(&dir),
+        Command::Audit {
+            dirs,
+            min_files,
+            recursive,
+            include_stubs,
+            json,
+        } => commands::audit::run(commands::audit::Args {
+            dirs: &dirs,
+            min_files: &min_files,
+            recursive,
+            include_stubs,
+            json,
+        }),
+        Command::Info { dir, json } => commands::info::run(&dir, json),
+    };
+
+    match outcome {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Err(failure) => {
+            ui::error(&failure.0);
+            ExitCode::FAILURE
+        }
+    }
+}

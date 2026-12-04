@@ -1,0 +1,65 @@
+use std::collections::HashSet;
+
+use super::report::report;
+use super::{Outcome, no_region};
+use crate::detect::{detect, stacks_of};
+use crate::gitignore::{parse, read_stacks, reconcile, render};
+use crate::io::{gitignore_path, read_gitignore, write_gitignore};
+use crate::ui::{self, cyan, join_with};
+
+/// Read the header, re-render the managed blocks from it. Detects nothing.
+pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
+    let file = gitignore_path(dir);
+    let text = read_gitignore(dir)?;
+    let doc = parse(&text)?;
+    if !doc.has_region {
+        return Ok(no_region(&file));
+    }
+
+    let result = reconcile(&doc);
+    let output = render(&result.document);
+    report(&result);
+
+    // Detection changes its moment, it does not disappear: adding a
+    // package.json must not quietly rewrite someone's .gitignore, so this
+    // only ever prints a suggestion.
+    if propose {
+        let declared: HashSet<String> = read_stacks(&doc).into_iter().collect();
+        let missing: Vec<String> = stacks_of(&detect(dir))
+            .into_iter()
+            .filter(|s| !declared.contains(s))
+            .collect();
+        if missing.is_empty() {
+            ui::info("Detection proposes no header change.");
+        } else {
+            ui::info(&format!(
+                "Detection suggests adding {} to the {} line. Not applied.",
+                join_with(&missing, cyan, ", "),
+                cyan("# stacks:")
+            ));
+        }
+    }
+
+    write_or_print(dir, &file, &text, &output, dry_run)
+}
+
+/// The tail every rewriting command shares.
+pub(crate) fn write_or_print(
+    dir: &str,
+    file: &str,
+    before: &str,
+    output: &str,
+    dry_run: bool,
+) -> Outcome {
+    if dry_run {
+        ui::log(output);
+        return Ok(0);
+    }
+    if output == before {
+        ui::success(&format!("{file} is already in sync."));
+        return Ok(0);
+    }
+    write_gitignore(dir, output)?;
+    ui::success(&format!("Wrote {file}"));
+    Ok(0)
+}
