@@ -53,3 +53,6 @@ coverage
 # Scratch: collected .gitignore files from the estate, used to measure
 # template coverage. Never shipped.
 tmp
+
+# The experimental Rust port builds here.
+/rust/target
