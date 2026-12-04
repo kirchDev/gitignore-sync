@@ -399,11 +399,65 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
 /// How [`install_binary`] ended.
 enum Installed {
     Replaced,
-    /// Another run put `latest` or newer there since this one decided to
-    /// update: nothing was replaced. Holds the version found.
-    Meanwhile(String),
+    /// Another run put the very release this one verified there meanwhile:
+    /// nothing was replaced.
+    Meanwhile,
     /// Reported; nothing was replaced.
     Failed,
+}
+
+/// What sits at an install target, told apart without running it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
+    /// Nothing at the name.
+    Nothing,
+    /// A plain file — not a link — by its SHA-256.
+    File([u8; 32]),
+    /// Anything else: a link, a directory, a FIFO, a file too large or
+    /// unreadable. Never run, never replaced.
+    Other,
+}
+
+impl Found {
+    fn bytes(bytes: &[u8]) -> Self {
+        use sha2::Digest;
+        Found::File(sha2::Sha256::digest(bytes).into())
+    }
+}
+
+/// The most a file at an install target may weigh to be told apart: far
+/// above any release, room for a debug build.
+const FOUND_LIMIT: u64 = 1024 * 1024 * 1024;
+
+/// Look at `path` without running it, following no link and waiting on
+/// nothing ([`crate::io::open_plain`]); its bytes are hashed as they are
+/// read.
+fn found_at(path: &Path) -> Found {
+    use sha2::Digest;
+    if let Err(e) = std::fs::symlink_metadata(path) {
+        return if e.kind() == std::io::ErrorKind::NotFound {
+            Found::Nothing
+        } else {
+            Found::Other
+        };
+    }
+    let Some(file) = crate::io::open_plain(path, false) else {
+        return Found::Other;
+    };
+    if file.metadata().map_or(true, |m| m.len() > FOUND_LIMIT) {
+        return Found::Other;
+    }
+    let mut hasher = sha2::Sha256::new();
+    let mut reader = std::io::Read::take(file, FOUND_LIMIT);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match std::io::Read::read(&mut reader, &mut buf) {
+            Ok(0) => return Found::File(hasher.finalize().into()),
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Found::Other,
+        }
+    }
 }
 
 /// What the binary at `path` reports as its version, if it runs.
@@ -432,15 +486,16 @@ fn lock_target(path: &Path) -> std::io::Result<std::fs::File> {
 
 /// Put a verified binary at `path`: staged privately beside it
 /// ([`release::stage`]), run once, then renamed over it — under
-/// [`lock_target`], and only if `path` still holds `expected`, the version
-/// the decision to update was made on (`None`: nothing there). If another
-/// run replaced it meanwhile with `latest` or newer, nothing is replaced;
-/// with an older version, the update goes ahead. `force` replaces anyway.
+/// [`lock_target`], and only if `path` still holds what the decision to
+/// update was made on (`before`). What is there is told by its bytes, never
+/// by running it: the release just verified means another run got there
+/// first, and anything else means it changed meanwhile, so nothing is
+/// replaced. `force` replaces even the release itself.
 fn install_binary(
     path: &Path,
     binary: &[u8],
     latest: &str,
-    expected: Option<&str>,
+    before: &Found,
     force: bool,
 ) -> Installed {
     let _lock = match lock_target(path) {
@@ -453,31 +508,17 @@ fn install_binary(
             return Installed::Failed;
         }
     };
-    let now = match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        // Something is there: it must say which release it is, or what
-        // would be replaced is unknown.
-        _ => match version_at(path).filter(|v| crate::version::release_version(v).is_some()) {
-            Some(version) => Some(version),
-            None => {
-                ui::error(&format!(
-                    "{} does not run as a gitignore-sync release, so it is unclear what would be replaced. Nothing was replaced.",
-                    path.display()
-                ));
-                return Installed::Failed;
-            }
-        },
-    };
-    if now.as_deref() != expected && !force {
-        let ahead = now.as_deref().is_some_and(|v| {
-            matches!(
-                (Version::parse(v), Version::parse(latest)),
-                (Some(a), Some(b)) if a >= b
-            )
-        });
-        if let (true, Some(now)) = (ahead, now) {
-            return Installed::Meanwhile(now);
-        }
+    let release = Found::bytes(binary);
+    let now = found_at(path);
+    if now == release && !force {
+        return Installed::Meanwhile;
+    }
+    if now != *before && now != release {
+        ui::error(&format!(
+            "{} changed while this update ran, and it is not the release just verified. It was not run, and nothing was replaced.",
+            path.display()
+        ));
+        return Installed::Failed;
     }
     let staged = match release::stage(path, binary) {
         Ok(staged) => staged,
@@ -515,6 +556,16 @@ fn replace_in_place(install: &Install, latest: &str, yes: bool, force: bool) -> 
         ui::error("Could not tell where this binary lives. Nothing was replaced.");
         return Ok(1);
     };
+    // The file this decision is made on, by its bytes: what the update
+    // replaces, and nothing that took its place meanwhile.
+    let before = found_at(&path);
+    if !matches!(before, Found::File(_)) {
+        ui::error(&format!(
+            "Could not read {} as a plain file. Nothing was replaced.",
+            path.display()
+        ));
+        return Ok(1);
+    }
     let question = format!("Replace {} with {latest}?", tilde(&path.to_string_lossy()));
     if let Some(code) = confirmed(&question, yes)? {
         return Ok(code);
@@ -523,14 +574,14 @@ fn replace_in_place(install: &Install, latest: &str, yes: bool, force: bool) -> 
     let Some(binary) = download_verified(latest) else {
         return Ok(1);
     };
-    match install_binary(&path, &binary, latest, Some(crate::VERSION), force) {
+    match install_binary(&path, &binary, latest, &before, force) {
         Installed::Replaced => {
             ui::success(&format!("Updated to {latest}."));
             Ok(0)
         }
-        Installed::Meanwhile(now) => {
+        Installed::Meanwhile => {
             ui::success(&format!(
-                "{} was updated to {now} by another run meanwhile. Nothing was replaced.",
+                "{} was updated to {latest} by another run meanwhile. Nothing was replaced.",
                 tilde(&path.to_string_lossy())
             ));
             Ok(0)
@@ -731,58 +782,12 @@ fn shadowed_by(install: &Install, dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Whether `path` could be a gitignore-sync this user put there, judged
-/// without running it: a plain file (a link is followed) owned by this user
-/// or root, at most a release archive's weight, carrying this tool's release
-/// key. Only then is it asked for its `--version`; anything else in the
-/// install directory is never started.
-fn looks_like_ours(path: &Path) -> bool {
-    use std::io::Read;
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let Ok(meta) = file.metadata() else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() > release::ARCHIVE_LIMIT {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // SAFETY: geteuid has no preconditions and cannot fail.
-        let me = unsafe { libc::geteuid() };
-        if meta.uid() != me && meta.uid() != 0 {
-            return false;
-        }
-    }
-    let key = release::release_key_text().as_bytes();
-    let mut bytes = Vec::new();
-    if key.is_empty()
-        || file
-            .take(release::ARCHIVE_LIMIT)
-            .read_to_end(&mut bytes)
-            .is_err()
-    {
-        return false;
-    }
-    bytes.windows(key.len()).any(|w| w == key)
-}
-
-/// What the switch does at `path`, decided before anything changes.
-enum Target {
-    /// Nothing there yet.
-    Free,
-    /// An older standalone binary: replace it.
-    Older(String),
-    /// The requested version is there already, from an earlier switch that
-    /// could not remove the manager's install: only that is left to do.
-    Done,
-}
-
 /// Everything that would make the switch go wrong, checked before the
-/// first change. `Err` carries the reason, worded for a person.
-fn plan_switch(install: &Install, dir: &Path, latest: &str) -> Result<Target, String> {
+/// first change. `Ok` is what sits at the target now — nothing, or a plain
+/// file, never run here: whether that file is the release is told by its
+/// bytes once they are verified. `Err` carries the reason, worded for a
+/// person.
+fn plan_switch(install: &Install, dir: &Path) -> Result<Found, String> {
     let manager = install.kind.package_manager().unwrap_or("npm");
     manager_agrees(install)?;
     let path = dir.join("gitignore-sync");
@@ -801,32 +806,13 @@ fn plan_switch(install: &Install, dir: &Path, latest: &str) -> Result<Target, St
             dir.display()
         ));
     }
-    let target = if path.symlink_metadata().is_err() {
-        Target::Free
-    } else {
-        match looks_like_ours(&path).then(|| version_at(&path)).flatten() {
-            None => {
-                return Err(format!(
-                    "{} is taken by something that is not gitignore-sync",
-                    path.display()
-                ));
-            }
-            Some(there) if there == latest => Target::Done,
-            Some(there) => {
-                let newer = matches!(
-                    (Version::parse(&there), Version::parse(latest)),
-                    (Some(a), Some(b)) if a > b
-                );
-                if newer {
-                    return Err(format!(
-                        "{} already holds gitignore-sync {there}, newer than {latest}",
-                        path.display()
-                    ));
-                }
-                Target::Older(there)
-            }
-        }
-    };
+    let found = found_at(&path);
+    if found == Found::Other {
+        return Err(format!(
+            "{} is taken by something that is not a plain file",
+            path.display()
+        ));
+    }
     // Another copy earlier on the PATH would still run after the switch.
     if on_path_dirs(dir)
         && let Some(other) = shadowed_by(install, dir)
@@ -837,7 +823,7 @@ fn plan_switch(install: &Install, dir: &Path, latest: &str) -> Result<Target, St
             dir.display()
         ));
     }
-    Ok(target)
+    Ok(found)
 }
 
 /// Put the standalone binary down first, then remove the manager's install:
@@ -867,46 +853,46 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
-    let target = match plan_switch(install, &dir, latest) {
-        Ok(target) => target,
+    let before = match plan_switch(install, &dir) {
+        Ok(found) => found,
         Err(reason) => {
             ui::error(&format!("{}. Nothing was changed.", capitalized(&reason)));
             return Ok(1);
         }
     };
     let path = dir.join("gitignore-sync");
-    match target {
-        Target::Done => step(
+    let armed = crate::interrupt::armed();
+    let Some(binary) = download_verified(latest) else {
+        return Ok(1);
+    };
+    let release = Found::bytes(&binary);
+    // A file already there is the release just verified — an earlier switch
+    // that could not remove the manager's install — or it is left alone:
+    // an older standalone copy, or anything else, is never run to find out.
+    if before != Found::Nothing && before != release {
+        ui::error(&format!(
+            "{} holds something other than gitignore-sync {latest}. It was not run; remove it or set GITIGNORE_SYNC_INSTALL_DIR to another directory. Nothing was changed.",
+            path.display()
+        ));
+        return Ok(1);
+    }
+    let installed = if before == release {
+        Installed::Meanwhile
+    } else {
+        install_binary(&path, &binary, latest, &Found::Nothing, false)
+    };
+    // The manager's removal below gets Ctrl+C as it always does.
+    drop(armed);
+    match installed {
+        Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
+        Installed::Meanwhile => step(
             "install",
             &dim(&format!(
                 "{} already holds {latest}",
                 tilde(&path.to_string_lossy())
             )),
         ),
-        Target::Free | Target::Older(_) => {
-            let before = match &target {
-                Target::Older(v) => Some(v.as_str()),
-                _ => None,
-            };
-            let armed = crate::interrupt::armed();
-            let Some(binary) = download_verified(latest) else {
-                return Ok(1);
-            };
-            let installed = install_binary(&path, &binary, latest, before, false);
-            // The manager's removal below gets Ctrl+C as it always does.
-            drop(armed);
-            match installed {
-                Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
-                Installed::Meanwhile(now) => step(
-                    "install",
-                    &dim(&format!(
-                        "{} already holds {now}",
-                        tilde(&path.to_string_lossy())
-                    )),
-                ),
-                Installed::Failed => return Ok(1),
-            }
-        }
+        Installed::Failed => return Ok(1),
     }
 
     let alias = dir.join("gis");
@@ -976,12 +962,11 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
-    // What a new shell will run now.
+    // What a new shell will run now: this file, still the verified bytes.
+    // Told by its path and its bytes, not by running it.
     let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
     let reached = on_path("gitignore-sync").and_then(|p| p.canonicalize().ok());
-    if reached.as_deref() != Some(canonical.as_path())
-        || version_at(&canonical).as_deref() != Some(latest)
-    {
+    if reached.as_deref() != Some(canonical.as_path()) || found_at(&canonical) != release {
         ui::error(&format!(
             "The {manager} install is gone, but gitignore-sync on your PATH is {}, not {latest} at {}.",
             reached.map_or_else(|| "missing".into(), |p| p.display().to_string()),

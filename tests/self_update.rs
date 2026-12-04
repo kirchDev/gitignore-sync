@@ -1546,46 +1546,54 @@ fn refuses_to_update_below_a_directory_others_may_write() {
     }
 }
 
-/// While this update downloads, something that does not say which release
-/// it is takes the binary's place: what would be replaced is unclear, so
-/// nothing is.
+/// While this update downloads, something else takes the binary's place —
+/// another run's newer release, or anything at all. It is never run to find
+/// out which, and nothing is replaced: not rolled back, not overwritten.
 #[test]
-fn an_unclear_target_is_not_replaced() {
-    let sb = Sandbox::new(Release::of("9.9.9"));
-    let bin = sb.place(CURL);
-    let target = gitignore_sync::release::target().unwrap();
-    let (path, other) = (bin.clone(), sb.root.join("other"));
-    let there = "#!/bin/sh\nexit 3\n";
-    sb.hooks.lock().unwrap().insert(
-        format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz"),
-        Box::new(move || {
-            std::fs::write(&other, there).unwrap();
-            make_executable(&other);
-            std::fs::rename(&other, &path).unwrap();
-        }),
-    );
-    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
-    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
-    assert!(
-        err(&o).contains("unclear what would be replaced. Nothing was replaced."),
-        "{}",
-        err(&o)
-    );
-    assert_eq!(std::fs::read_to_string(&bin).unwrap(), there);
+fn a_target_that_changed_meanwhile_is_neither_run_nor_replaced() {
+    let marker = |sb: &Sandbox| sb.root.join("home/changed-ran");
+    for there in [
+        "#!/bin/sh\n: > \"$HOME/changed-ran\"\necho 9.9.10\n",
+        "#!/bin/sh\n: > \"$HOME/changed-ran\"\nexit 3\n",
+    ] {
+        let sb = Sandbox::new(Release::of("9.9.9"));
+        let bin = sb.place(CURL);
+        let target = gitignore_sync::release::target().unwrap();
+        let (path, other) = (bin.clone(), sb.root.join("other"));
+        sb.hooks.lock().unwrap().insert(
+            format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz"),
+            Box::new(move || {
+                std::fs::write(&other, there).unwrap();
+                make_executable(&other);
+                std::fs::rename(&other, &path).unwrap();
+            }),
+        );
+        let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+        assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+        assert!(
+            err(&o).contains("changed while this update ran, and it is not the release just verified. It was not run, and nothing was replaced."),
+            "{}",
+            err(&o)
+        );
+        assert_eq!(std::fs::read_to_string(&bin).unwrap(), there);
+        assert!(!marker(&sb).exists(), "the changed target was run");
+    }
 }
 
-/// Two updates race: while this one downloads 9.9.9, another run puts
-/// 9.9.10 in place. This one must not roll it back.
+/// Two updates race and the other one wins: the very release this one
+/// verified is already in place, so there is nothing left to do.
 #[test]
-fn a_slower_update_never_rolls_back_a_faster_one() {
+fn a_slower_update_finds_the_release_already_in_place() {
     let sb = Sandbox::new(Release::of("9.9.9"));
     let bin = sb.place(CURL);
     let target = gitignore_sync::release::target().unwrap();
     let (path, newer) = (bin.clone(), sb.root.join("newer"));
+    let release = TARGET_SCRIPT.replace("{VERSION}", "9.9.9");
+    let written = release.clone();
     sb.hooks.lock().unwrap().insert(
         format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz"),
         Box::new(move || {
-            std::fs::write(&newer, "#!/bin/sh\necho 9.9.10\n").unwrap();
+            std::fs::write(&newer, written).unwrap();
             make_executable(&newer);
             std::fs::rename(&newer, &path).unwrap();
         }),
@@ -1593,11 +1601,15 @@ fn a_slower_update_never_rolls_back_a_faster_one() {
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert!(
-        out(&o).contains("was updated to 9.9.10 by another run meanwhile. Nothing was replaced."),
+        out(&o).contains("was updated to 9.9.9 by another run meanwhile. Nothing was replaced."),
         "{}",
         out(&o)
     );
-    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.10\n");
+    assert_eq!(std::fs::read_to_string(&bin).unwrap(), release);
+    assert!(
+        !sb.root.join("home/probe-ran").exists(),
+        "nothing was probed"
+    );
 }
 
 /// Ctrl+C while the update is staged: the run ends, its staging directory
@@ -1760,25 +1772,14 @@ fn the_switch_refuses_the_managers_own_command_directory() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_switch_never_replaces_a_newer_or_foreign_binary() {
-    for (there, expected) in [
-        (
-            format!("#!/bin/sh\n# {}\necho 10.0.0\n", release_key_line()),
-            "already holds gitignore-sync 10.0.0, newer than 9.9.9",
-        ),
-        (
-            format!("#!/bin/sh\n# {}\nexit 3\n", release_key_line()),
-            "is taken by something that is not gitignore-sync",
-        ),
-        // Without the release key it is never even started.
-        (
-            format!(
-                "#!/bin/sh\ntouch \"{}\"\necho 9.9.8\n",
-                std::env::temp_dir().join("gis-foreign-ran").display()
-            ),
-            "is taken by something that is not gitignore-sync",
-        ),
+    // An older or newer standalone copy and something else entirely are
+    // all just "not this release": none of them is run to find out.
+    let ran = "#!/bin/sh\n: > \"$HOME/foreign-ran\"\n";
+    for there in [
+        format!("{ran}echo 9.9.8\n"),
+        format!("{ran}echo 10.0.0\n"),
+        format!("{ran}exit 3\n"),
     ] {
-        let _ = std::fs::remove_file(std::env::temp_dir().join("gis-foreign-ran"));
         let sb = Sandbox::new(Release::of("9.9.9"));
         let pnpm = sb.fake("pnpm");
         let target = sb.root.join("home/.local/bin");
@@ -1789,17 +1790,40 @@ fn the_switch_never_replaces_a_newer_or_foreign_binary() {
             return;
         };
         assert_eq!(code, Some(1), "{screen}");
-        assert!(screen.contains(expected), "{screen}");
+        assert!(
+            screen.contains("holds something other than gitignore-sync 9.9.9. It was not run"),
+            "{screen}"
+        );
         assert_eq!(
             std::fs::read_to_string(target.join("gitignore-sync")).unwrap(),
             there
         );
         assert!(!pnpm.exists(), "pnpm ran");
-        assert!(
-            !std::env::temp_dir().join("gis-foreign-ran").exists(),
-            "a foreign binary was started"
-        );
+        assert!(!sb.root.join("home/foreign-ran").exists(), "it was run");
     }
+}
+
+/// A link at the target — into the platform package the removal is about
+/// to delete, say — is refused even when it leads to the very release.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_refuses_a_link_at_the_target() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let pnpm = sb.fake("pnpm");
+    let target = sb.root.join("home/.local/bin");
+    std::fs::create_dir_all(&target).unwrap();
+    let elsewhere = sb.root.join("elsewhere");
+    std::fs::write(&elsewhere, TARGET_SCRIPT.replace("{VERSION}", "9.9.9")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, target.join("gitignore-sync")).unwrap();
+    let Some((code, screen)) = switch(&sb, &target, &[]) else {
+        return;
+    };
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(
+        screen.contains("is taken by something that is not a plain file"),
+        "{screen}"
+    );
+    assert!(!pnpm.exists(), "pnpm ran");
 }
 
 #[cfg(target_os = "linux")]
@@ -1829,16 +1853,13 @@ fn the_switch_refuses_when_another_copy_comes_first_on_the_path() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_switch_resumes_after_a_failed_uninstall() {
-    let sb = Sandbox::new(Release {
-        without_archive: true,
-        ..Release::of("9.9.9")
-    });
+    let sb = Sandbox::new(Release::of("9.9.9"));
     let pnpm = sb.fake("pnpm");
     let target = sb.root.join("home/.local/bin");
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(
         target.join("gitignore-sync"),
-        format!("#!/bin/sh\n# {}\necho 9.9.9\n", release_key_line()),
+        TARGET_SCRIPT.replace("{VERSION}", "9.9.9"),
     )
     .unwrap();
     make_executable(&target.join("gitignore-sync"));
@@ -1846,11 +1867,12 @@ fn a_switch_resumes_after_a_failed_uninstall() {
         return;
     };
     assert_eq!(code, Some(0), "{screen}");
+    // Told by its bytes against the verified release, not by running it.
     assert!(
         screen.contains("~/.local/bin/gitignore-sync already holds 9.9.9"),
         "{screen}"
     );
-    assert!(!screen.contains("download"), "{screen}");
+    assert!(!sb.root.join("home/probe-ran").exists(), "it was run");
     assert_eq!(
         std::fs::read_to_string(pnpm).unwrap(),
         "remove -g @kirchdev/gitignore-sync\n"
@@ -1945,11 +1967,4 @@ fn self_update_reports_the_same_in_yaml() {
     let yaml: serde_json::Value = serde_saphyr::from_str(&out(&yaml)).unwrap();
     assert_eq!(yaml, json);
     assert_eq!(yaml["latest"], "9.9.9");
-}
-
-/// The key line of minisign.pub, as a release binary carries it.
-fn release_key_line() -> String {
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("minisign.pub"))
-        .unwrap();
-    text.lines().nth(1).unwrap().trim().to_owned()
 }
