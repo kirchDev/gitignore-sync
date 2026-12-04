@@ -72,6 +72,42 @@ valid_version() {
 # A name is free only if nothing is there, not even a dangling link.
 free() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
+# $1 as one shell word, for a command the user copies.
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+# Print the first directory — $1 or one of its ancestors — through which
+# another user could swap what $1 holds, and succeed; fail if there is none.
+# Exposed: owned by another user than you or root, or writable by everyone
+# or by a group other than the owner's own private one (gid = uid = you, as
+# a umask of 002 under user private groups leaves it). An ancestor with the
+# sticky bit is fine: others cannot rename what is not theirs.
+exposed() {
+  me="$(id -u)"
+  path="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  depth=0
+  while :; do
+    line="$(ls -ldn "$path" 2>/dev/null)" || return 1
+    perms="$(printf '%s\n' "$line" | awk '{ print $1 }')"
+    uid="$(printf '%s\n' "$line" | awk '{ print $3 }')"
+    gid="$(printf '%s\n' "$line" | awk '{ print $4 }')"
+    open=0
+    [ "$(printf '%s' "$perms" | cut -c9)" = w ] && open=1
+    if [ "$(printf '%s' "$perms" | cut -c6)" = w ] && { [ "$gid" != "$uid" ] || [ "$uid" != "$me" ]; }; then
+      open=1
+    fi
+    case "$(printf '%s' "$perms" | cut -c10)" in
+    t | T) [ "$depth" -gt 0 ] && open=0 ;;
+    esac
+    if { [ "$uid" != "$me" ] && [ "$uid" != 0 ]; } || [ "$open" = 1 ]; then
+      printf '%s\n' "$path"
+      return 0
+    fi
+    [ "$path" = / ] && return 1
+    path="$(dirname "$path")"
+    depth=$((depth + 1))
+  done
+}
+
 main() {
   dir="${GITIGNORE_SYNC_INSTALL_DIR:-${HOME}/.local/bin}"
   version="${GITIGNORE_SYNC_VERSION:-latest}"
@@ -232,13 +268,17 @@ main() {
 
   # --- install ----------------------------------------------------------------
 
-  if ! mkdir -p "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
+  if ! (umask 022 && mkdir -p "$dir") 2>/dev/null || [ ! -w "$dir" ]; then
     die "${dir} is not writable for you, and this script never runs sudo. Install into a directory you own instead:
-  curl -fsSL https://raw.githubusercontent.com/${REPO}/${tag}/install.sh | sh -s -- --dir \"\$HOME/.local/bin\""
+  sh install.sh --dir \"\$HOME/.local/bin\""
   fi
-  # Anyone could swap a file in a directory every user may write to.
-  if [ -n "$(find "$dir" -maxdepth 0 -perm -0002 2>/dev/null)" ]; then
-    die "${dir} is writable by every user. Install into a directory only you can write to."
+  # Anyone who may write the directory, or rename it, could swap the binary.
+  if open="$(exposed "$dir")"; then
+    die "${open} can be written by other users. Install into a directory only you can write to."
+  fi
+  # mv would move the binary into a directory of that name instead.
+  if [ -d "${dir}/${BIN}" ]; then
+    die "${dir}/${BIN} is a directory. Nothing was installed."
   fi
 
   # Prepared in a private directory beside the target, run once, then renamed
@@ -250,7 +290,12 @@ main() {
   chmod 755 "${stage}/${BIN}"
   ran="$("${stage}/${BIN}" --version 2>/dev/null)" || die "${archive} does not run on this machine. Nothing was installed."
   [ "$ran" = "$version" ] || die "${archive} reports version ${ran}, not ${version}. Nothing was installed."
+  [ -d "${dir}/${BIN}" ] && die "${dir}/${BIN} is a directory. Nothing was installed."
   mv -f "${stage}/${BIN}" "${dir}/${BIN}"
+  # What runs under the name is what was checked, or the install failed.
+  if [ ! -f "${dir}/${BIN}" ] || [ "$("${dir}/${BIN}" --version 2>/dev/null)" != "$version" ]; then
+    die "${dir}/${BIN} does not run as ${BIN} ${version} after the install."
+  fi
   say "install   ${dir}/${BIN}"
 
   if [ "$alias_wanted" = 1 ]; then
@@ -267,7 +312,7 @@ main() {
 
   case ":${PATH}:" in
   *":${dir}:"*) ;;
-  *) warn "${dir} is not on your PATH. Add it, e.g.: export PATH=\"${dir}:\$PATH\"" ;;
+  *) warn "${dir} is not on your PATH. Add it, e.g.: export PATH=$(quote "$dir"):\"\$PATH\"" ;;
   esac
 
   say "installed ${BIN} ${version}"

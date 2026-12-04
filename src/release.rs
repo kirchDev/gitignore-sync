@@ -435,8 +435,9 @@ impl Drop for Staged {
 /// Why a binary could not be staged.
 #[derive(Debug)]
 pub enum StageError {
-    /// Every user may write the directory: whatever lands there could be
-    /// swapped before or after it runs.
+    /// Other users may write the directory or one of its ancestors
+    /// ([`crate::install::exposed`]): whatever lands there could be swapped
+    /// before or after it runs.
     Shared(std::path::PathBuf),
     Io(std::io::Error),
 }
@@ -446,7 +447,7 @@ impl std::fmt::Display for StageError {
         match self {
             Self::Shared(dir) => write!(
                 f,
-                "{} is writable by every user; install into a directory only you can write to",
+                "{} can be written by other users; install into a directory only you can write to",
                 dir.display()
             ),
             Self::Io(e) => write!(f, "{e}"),
@@ -472,8 +473,9 @@ pub fn stage(target: &std::path::Path, bytes: &[u8]) -> Result<Staged, StageErro
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     let parent = target.parent().unwrap_or(std::path::Path::new("."));
-    if std::fs::metadata(parent)?.permissions().mode() & 0o002 != 0 {
-        return Err(StageError::Shared(parent.to_path_buf()));
+    std::fs::metadata(parent)?;
+    if let Some(open) = crate::install::exposed(parent) {
+        return Err(StageError::Shared(open));
     }
     // The mode a replaced binary had: its permission bits, never setuid,
     // setgid or sticky.
@@ -641,6 +643,28 @@ mod tests {
         let target = tmp.path().join("gitignore-sync");
         assert!(matches!(stage(&target, b"x"), Err(StageError::Shared(_))));
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn refuses_a_directory_below_one_others_may_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+        let target = bin.join("gitignore-sync");
+        match stage(&target, b"x") {
+            Err(StageError::Shared(open)) => {
+                assert_eq!(open, std::fs::canonicalize(tmp.path()).unwrap());
+            }
+            Err(other) => panic!("{other}"),
+            Ok(_) => panic!("staged below an open directory"),
+        }
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0);
+        // With the sticky bit, others may not rename what is not theirs.
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(stage(&target, b"x").is_ok());
     }
 
     #[test]

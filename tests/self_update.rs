@@ -1281,7 +1281,7 @@ fn refuses_to_update_in_a_directory_every_user_may_write() {
     assert_eq!(o.status.code(), Some(1));
     assert!(
         err(&o).contains(
-            "is writable by every user, so gitignore-sync will not replace a binary there."
+            "can be written by other users, so gitignore-sync will not replace a binary below it."
         ),
         "{}",
         err(&o)
@@ -1292,6 +1292,37 @@ fn refuses_to_update_in_a_directory_every_user_may_write() {
         out(&run(Command::new(&bin).arg("--version"))),
         format!("{VERSION}\n")
     );
+}
+
+/// A group-writable directory, or a parent anyone may rename it through,
+/// is as open as a world-writable one.
+#[test]
+fn refuses_to_update_below_a_directory_others_may_write() {
+    use std::os::unix::fs::PermissionsExt;
+    for (dir, mode) in [("group/bin", 0o775), ("parent/bin", 0o777)] {
+        let sb = Sandbox::new(Release::of("9.9.9"));
+        let bin = sb.place(&format!("{dir}/gitignore-sync"));
+        let open = if mode == 0o775 {
+            bin.parent().unwrap().to_path_buf()
+        } else {
+            bin.parent().unwrap().parent().unwrap().to_path_buf()
+        };
+        // A group of its own (gid == uid, as root's is) would be allowed:
+        // only a shared group counts, so take one that is not the owner's.
+        // Changing the group needs root; elsewhere the case is skipped.
+        if mode == 0o775 && std::os::unix::fs::chown(&open, None, Some(4242)).is_err() {
+            continue;
+        }
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(mode)).unwrap();
+        let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+        assert_eq!(o.status.code(), Some(1), "{dir}: {}", err(&o));
+        assert!(
+            err(&o).contains("can be written by other users"),
+            "{dir}: {}",
+            err(&o)
+        );
+        assert!(!out(&o).contains("download"), "refused before downloading");
+    }
 }
 
 /// Two updates race: while this one downloads 9.9.9, another run puts

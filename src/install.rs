@@ -316,19 +316,49 @@ pub fn writable(dir: &Path) -> bool {
     }
 }
 
-/// Whether every user may write `dir`: a binary there can be swapped by
-/// anyone, before or after it runs.
-pub fn shared(dir: &Path) -> bool {
+/// The directory — `dir` itself or one of its ancestors — through which
+/// someone other than this user could swap what `dir` holds, if there is
+/// one: a binary there could be replaced before or after it runs.
+///
+/// A directory is exposed when another user (root aside) owns it, or when
+/// its group or everyone may write it. Two exceptions: a group that is the
+/// owner's own private group (same id as the owner, as with a umask of 002
+/// under user private groups), and an ancestor with the sticky bit, where
+/// others may not rename what is not theirs. `dir` itself gets no sticky
+/// exception: others could still add entries beside the binary.
+pub fn exposed(dir: &Path) -> Option<PathBuf> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(dir).is_ok_and(|m| m.permissions().mode() & 0o002 != 0)
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        for (depth, path) in dir.ancestors().enumerate() {
+            // Not there yet: it will be created by this user.
+            let Ok(m) = std::fs::metadata(path) else {
+                continue;
+            };
+            let mode = m.mode();
+            let owned = m.uid() == me || m.uid() == 0;
+            let private_group = m.gid() == m.uid() && m.uid() == me;
+            let open = mode & 0o002 != 0 || (mode & 0o020 != 0 && !private_group);
+            let sticky = depth > 0 && mode & 0o1000 != 0;
+            if !owned || (open && !sticky) {
+                return Some(path.to_path_buf());
+            }
+        }
+        None
     }
     #[cfg(not(unix))]
     {
         let _ = dir;
-        false
+        None
     }
+}
+
+/// Whether [`exposed`] finds a directory others could write through.
+pub fn shared(dir: &Path) -> bool {
+    exposed(dir).is_some()
 }
 
 /// An install, described.
@@ -534,14 +564,12 @@ impl Install {
             InstallKind::Curl if crate::release::target().is_none() => {
                 "there is no release binary for this platform".into()
             }
-            InstallKind::Curl if self.dir.as_deref().is_some_and(shared) => format!(
-                "{} is writable by every user, so gitignore-sync will not replace a binary there",
-                self.dir
-                    .as_deref()
-                    .map(Path::display)
-                    .map(|d| d.to_string())
-                    .unwrap_or_default()
-            ),
+            InstallKind::Curl if let Some(open) = self.dir.as_deref().and_then(exposed) => {
+                format!(
+                    "{} can be written by other users, so gitignore-sync will not replace a binary below it",
+                    open.display()
+                )
+            }
             _ if !self.writable => format!(
                 "{} is not writable for you, and gitignore-sync never runs sudo",
                 self.dir.as_deref().map_or_else(

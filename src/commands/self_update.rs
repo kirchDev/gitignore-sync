@@ -786,6 +786,14 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
+    // Before anything there is run or replaced.
+    if let Some(open) = crate::install::exposed(&dir) {
+        ui::error(&format!(
+            "{} can be written by other users, so gitignore-sync will not install below it. Set GITIGNORE_SYNC_INSTALL_DIR to a directory only you can write to. Nothing was changed.",
+            open.display()
+        ));
+        return Ok(1);
+    }
     let target = match plan_switch(install, &dir, latest) {
         Ok(target) => target,
         Err(reason) => {
