@@ -265,3 +265,51 @@ mod audit {
         assert!(leftovers("# a note\nnode_modules\n").is_empty());
     }
 }
+
+/// One past the newest `agents` version this binary ships.
+fn newer_agents() -> (u64, String) {
+    let next = gitignore_sync::templates::current_template("agents")
+        .expect("agents ships")
+        .version
+        + 1;
+    let text = doc(
+        "core, agents",
+        &format!(
+            "\n# region core@v1\n.DS_Store\n# endregion\n\n# region agents@v{next}\n.claude/settings.local.json\n.opencode/auth.json\n# endregion\n"
+        ),
+    );
+    (next, text)
+}
+
+#[test]
+fn keeps_a_block_a_newer_binary_rendered_instead_of_downgrading_it() {
+    let (next, text) = newer_agents();
+    let r = rec(&text);
+    let agents = r
+        .document
+        .sections
+        .iter()
+        .find(|s| s.stack == "agents")
+        .expect("agents block kept");
+    assert_eq!(agents.version, next);
+    assert_eq!(
+        agents.lines,
+        strings(&[".claude/settings.local.json", ".opencode/auth.json"])
+    );
+    assert!(r.rescued.is_empty(), "rescues nothing: {:?}", r.rescued);
+    assert!(r.stale_sections.is_empty());
+    assert_eq!(r.newer_sections.len(), 1);
+    assert_eq!(r.newer_sections[0].stack, "agents");
+    assert_eq!(r.newer_sections[0].version, next);
+    assert_eq!(r.newer_sections[0].known, next - 1);
+}
+
+#[test]
+fn reports_no_newer_section_for_a_current_or_stale_block() {
+    let r = rec(&doc(
+        "core, agents",
+        "\n# region core@v1\n.DS_Store\n# endregion\n\n# region agents@v1\n.claude/settings.local.json\n.claude/worktrees/\n# endregion\n",
+    ));
+    assert!(r.newer_sections.is_empty());
+    assert_eq!(r.stale_sections.len(), 1);
+}

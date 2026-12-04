@@ -32,6 +32,35 @@ pub struct StaleSection {
     pub to: u64,
 }
 
+/// A section rendered by a newer binary: its marker names a version of a known
+/// stack beyond the last one this binary ships.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewerSection {
+    pub stack: String,
+    /// The version the marker names, e.g. 3 for `agents@v3`.
+    pub version: u64,
+    /// The newest version this binary ships.
+    pub known: u64,
+}
+
+/// Every section a newer binary wrote. Re-rendering one would quietly
+/// downgrade it — lines the newer template added would be "rescued" into the
+/// free zone and the marker rewritten to the older version — so the commands
+/// refuse to write, and `check` fails, while this is non-empty.
+pub fn newer_sections(doc: &Document) -> Vec<NewerSection> {
+    doc.sections
+        .iter()
+        .filter_map(|section| {
+            let current = current_template(&section.stack)?;
+            (section.version > current.version).then(|| NewerSection {
+                stack: section.stack.clone(),
+                version: section.version,
+                known: current.version,
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reconciliation {
     pub document: Document,
@@ -51,6 +80,8 @@ pub struct Reconciliation {
     pub unknown_stacks: Vec<String>,
     /// Rendered at an older version than the binary ships.
     pub stale_sections: Vec<StaleSection>,
+    /// Rendered by a newer binary; kept untouched, see [`newer_sections`].
+    pub newer_sections: Vec<NewerSection>,
 }
 
 /// Free-zone lines grouped the way a human reads them: blank lines separate.
@@ -108,8 +139,15 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
         .collect();
     let mut rescued: Vec<String> = Vec::new();
     let mut stale_sections = Vec::new();
+    let newer = newer_sections(doc);
+    let is_newer = |stack: &str| newer.iter().any(|n| n.stack == stack);
 
     for section in &doc.sections {
+        // A newer binary's block: this one cannot tell that template's lines
+        // from hand-written ones, so it rescues nothing and keeps the block.
+        if is_newer(&section.stack) {
+            continue;
+        }
         let shipped = template_at(&section.stack, section.version)
             .or_else(|| current_template(&section.stack));
         // No template at all for this stack: this binary cannot tell a
@@ -138,6 +176,12 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     // wins — `read_stacks` already deduplicates.
     let mut sections: Vec<Section> = Vec::new();
     for stack in &declared {
+        if is_newer(stack)
+            && let Some(existing) = doc.sections.iter().find(|s| &s.stack == stack)
+        {
+            sections.push(existing.clone());
+            continue;
+        }
         if let Some(template) = current_template(stack) {
             sections.push(Section {
                 stack: template.stack.to_owned(),
@@ -296,6 +340,7 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
         equivalences,
         unknown_stacks,
         stale_sections,
+        newer_sections: newer,
     }
 }
 

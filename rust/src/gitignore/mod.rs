@@ -7,6 +7,6 @@ pub mod render;
 pub mod types;
 
 pub use parse::{parse, read_stacks, with_stacks};
-pub use reconcile::{Reconciliation, reconcile, reconcile_text};
+pub use reconcile::{NewerSection, Reconciliation, newer_sections, reconcile, reconcile_text};
 pub use render::render;
 pub use types::{Document, ParseError, Section};
