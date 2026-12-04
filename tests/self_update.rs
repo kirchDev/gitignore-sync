@@ -1427,7 +1427,8 @@ fn refuses_a_mirror_without_https() {
 }
 
 /// A path that is not UTF-8 is replaced where it is, not at the lossy
-/// spelling beside it.
+/// spelling beside it. Linux only: APFS refuses such a name outright.
+#[cfg(target_os = "linux")]
 #[test]
 fn updates_a_binary_whose_path_is_not_utf8() {
     use std::ffi::OsStr;
