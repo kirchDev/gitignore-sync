@@ -43,9 +43,7 @@
     "labels": {
       "exclude": ["stack:*", "autorelease:*", "dependencies"]
     },
-    "github": {
-      "template": null
-    }
+    "template": null
   },
   "docs": {
     "preset": "package",
@@ -65,8 +63,8 @@
       "needsHuman": "ai: needs human",
       "done": "ai: done",
       "blocked": "ai: blocked",
-      "repo": false,
-      "needsTriage": "needs triage"
+      "needsTriage": "needs triage",
+      "repo": false
     },
     "review": {
       "maxRounds": 3
@@ -81,8 +79,8 @@
   "profiles": {
     "parallel": {
       "work": {
-        "parallel": true,
-        "concurrency": 4
+        "concurrency": 4,
+        "parallel": true
       }
     },
     "parallel-worktree": {
