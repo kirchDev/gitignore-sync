@@ -658,17 +658,67 @@ fn a_cargo_update_that_installs_another_version_fails() {
     );
 }
 
-#[test]
-fn a_dev_build_points_at_git_without_going_online() {
-    let o = run(Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+/// `self-update` from `binary`, offline: what it says about the install.
+fn offline_self_update(binary: &Path) -> Output {
+    run(Command::new(binary)
         .arg("self-update")
         .env("NO_COLOR", "1")
         .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
-        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"));
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"))
+}
+
+const DEV_BUILD: &str =
+    "⚠ This is a dev build linked from a git work tree. Update it with git pull.\n";
+const CACHEDIR_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
+
+#[test]
+fn a_dev_build_points_at_git_without_going_online() {
+    let o = offline_self_update(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")));
     assert_eq!(o.status.code(), Some(1));
-    assert_eq!(
-        err(&o),
-        "⚠ This is a dev build linked from a git work tree. Update it with git pull.\n"
+    assert_eq!(err(&o), DEV_BUILD);
+}
+
+/// The same holds wherever the target directory is: inside the work tree,
+/// or outside it (CARGO_TARGET_DIR), where no Cargo.toml is above it.
+#[test]
+fn a_dev_build_is_one_in_any_target_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let copy = |rel: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        path
+    };
+
+    // An external target directory: the sources it was built from count.
+    std::fs::create_dir_all(root.join("ext-target")).unwrap();
+    std::fs::write(root.join("ext-target/CACHEDIR.TAG"), CACHEDIR_TAG).unwrap();
+    let o = offline_self_update(&copy("ext-target/debug/gitignore-sync"));
+    assert_eq!((o.status.code(), err(&o)), (Some(1), DEV_BUILD.to_owned()));
+    let o = offline_self_update(&copy(
+        "ext-target/x86_64-unknown-linux-musl/release/gitignore-sync",
+    ));
+    assert_eq!((o.status.code(), err(&o)), (Some(1), DEV_BUILD.to_owned()));
+
+    // A work tree of the crate with its own target directory.
+    std::fs::create_dir_all(root.join("work/.git")).unwrap();
+    std::fs::write(
+        root.join("work/Cargo.toml"),
+        "[package]\nname = 'gitignore-sync'\n",
+    )
+    .unwrap();
+    let o = offline_self_update(&copy("work/target/debug/gitignore-sync"));
+    assert_eq!((o.status.code(), err(&o)), (Some(1), DEV_BUILD.to_owned()));
+
+    // Not a build at all: a copy in a plain directory is a release binary
+    // (offline, so the lookup fails — but it was attempted).
+    let o = offline_self_update(&copy("plain/bin/gitignore-sync"));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).starts_with("✖ Could not look up the latest version"),
+        "{}",
+        err(&o)
     );
 }
 

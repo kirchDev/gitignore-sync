@@ -123,8 +123,31 @@ fn find_crate_root(start: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The cargo target directory `binary` was built into, if any: an ancestor
+/// carrying cargo's `CACHEDIR.TAG`. `cargo install` copies its binary out of
+/// one, so an installed binary never sits in one.
+fn cargo_target_dir(binary: &Path) -> Option<&Path> {
+    binary.ancestors().skip(1).find(|dir| {
+        std::fs::read_to_string(dir.join("CACHEDIR.TAG"))
+            .is_ok_and(|tag| tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"))
+    })
+}
+
 fn detect_build(resolved: Option<&str>) -> Build {
     let crate_root = resolved.and_then(|r| find_crate_root(Path::new(r).parent()?));
+    // A target directory outside the sources (CARGO_TARGET_DIR) has no crate
+    // above it; the sources it was built from are where cargo said.
+    let crate_root = crate_root.or_else(|| {
+        let target = cargo_target_dir(Path::new(resolved?))?;
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let manifest = std::fs::read_to_string(sources.join("Cargo.toml")).ok();
+        let root = manifest
+            .and_then(|m| (package_name(&m).as_deref() == Some(CRATE_NAME)).then_some(sources))
+            // The sources are gone: still a build, never an install to
+            // replace from a release.
+            .unwrap_or(target);
+        Some(root.to_path_buf())
+    });
     let Some(root) = crate_root else {
         return Build {
             kind: BuildKind::Standalone,
