@@ -290,23 +290,24 @@ pub fn classify(probe: &Probe) -> InstallKind {
 }
 
 /// Whether this user may create files in `dir` — what replacing a binary
-/// there, or a manager rewriting its tree, needs. Probed for real: ownership
-/// bits do not tell root, ACLs or a read-only mount apart.
+/// there, or a manager rewriting its tree, needs. Asked of the kernel with
+/// `access`, which knows root, ACLs and a read-only mount, and creates
+/// nothing: deciding whether to show a notice must leave no trace in an
+/// install directory. The update itself still fails cleanly if the answer
+/// was wrong.
 pub fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(
-        ".gitignore-sync-write-probe-{}",
-        std::process::id()
-    ));
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe)
+    #[cfg(unix)]
     {
-        Ok(_) => {
-            let _ = std::fs::remove_file(&probe);
-            true
-        }
-        Err(_) => false,
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: a valid NUL-terminated path; access only reads it.
+        unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(dir).is_ok_and(|m| !m.permissions().readonly())
     }
 }
 

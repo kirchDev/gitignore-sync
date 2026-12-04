@@ -455,6 +455,7 @@ dependencies = [
  "ctrlc",
  "dialoguer",
  "flate2",
+ "libc",
  "minisign",
  "minisign-verify",
  "serde",

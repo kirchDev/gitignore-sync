@@ -34,6 +34,9 @@ clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = "3.5.3"
 dialoguer = { version = "0.12.0", default-features = false }
 flate2 = "1.1.11"
+# geteuid and access: who owns a directory, and whether this user may
+# write it, without creating a file to find out.
+libc = "0.2.191"
 minisign-verify = "0.3.0"
 serde = { version = "1.0.229", features = ["derive"] }
 # YAML output only: the reader is a dev-dependency, for the round-trip tests.
