@@ -24,8 +24,8 @@ decided.
 
 ## Decision
 
-- A line may live in exactly one stack. `tests/templates.test.ts` enforces
-  it.
+- A line may live in exactly one stack. `tests/templates.test.ts` (now
+  `tests/templates.rs`) enforces it.
 - `core` holds `.DS_Store` and nothing else. A mixed-OS team collects that file
   whoever commits it, which is why it sits in `core` rather than in `macos`.
   Anything tool-specific belongs in a stack of its own. The agent settings

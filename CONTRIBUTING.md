@@ -11,7 +11,7 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ## Development setup
 
-Node **24+**, **pnpm 12** and `git`:
+Rust through [rustup](https://rustup.rs/) (it installs the toolchain `rust-toolchain.toml` pins on first use), plus Node **24+**, **pnpm 12** and `git` for the repo's tooling:
 
 ```bash
 git clone https://github.com/kirchDev/gitignore-sync.git
@@ -24,15 +24,11 @@ pnpm install   # wires the husky hooks
 ### Trying the CLI locally
 
 ```bash
-pnpm setup            # once: puts pnpm's global bin on PATH
-pnpm link             # builds, then links this work tree globally
+pnpm run link         # release build, linked into ~/.local/bin as gitignore-sync and gis
 gitignore-sync info   # should print `linked / dev build`
 ```
 
-`pnpm build` updates the linked binary in place. `pnpm unlink` undoes the link.
-
-> [!IMPORTANT]
-> `pnpm link` writes an `overrides:` block into the committed `pnpm-workspace.yaml`. Never commit it — check `git status` after linking. The link also reinstalls `node_modules`; no work is lost.
+The link points at the binary cargo actually built, in `target/release/` or under `CARGO_TARGET_DIR`; `gis` is linked only where no other `gis` on your PATH would be covered. `pnpm build` updates the linked binary in place. `pnpm run unlink` removes the links, and only links that point at this work tree's build. `GITIGNORE_SYNC_INSTALL_DIR` picks another directory than `~/.local/bin`.
 
 ## Branching & PRs
 

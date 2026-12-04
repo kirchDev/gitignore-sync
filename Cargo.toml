@@ -1,0 +1,83 @@
+[package]
+name = "gitignore-sync"
+# release-please owns this, together with package.json's: never hand-edit it.
+# `tests/version.rs` fails when the two disagree.
+version = "0.6.0"
+edition = "2024"
+# The release workflow publishes only after the archives are on the GitHub
+# release, and refuses to run while the signing key is a placeholder.
+publish = true
+description = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand"
+license = "MIT"
+repository = "https://github.com/kirchDev/gitignore-sync"
+homepage = "https://github.com/kirchDev/gitignore-sync#readme"
+readme = "README.md"
+keywords = ["gitignore", "git", "cli", "developer-tools"]
+categories = ["command-line-utilities", "development-tools"]
+# The repo also holds the npm wrapper and the maintenance tooling; the crate
+# needs only its sources, the release key and the license.
+include = [
+  "/src/**/*.rs",
+  "/minisign.pub",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/LICENSE",
+  "/README.md"
+]
+
+[[bin]]
+name = "gitignore-sync"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+ctrlc = "3.5.3"
+dialoguer = { version = "0.12.0", default-features = false }
+flate2 = "1.1.11"
+# geteuid and access: who owns a directory, and whether this user may
+# write it, without creating a file to find out.
+libc = "0.2.191"
+minisign-verify = "0.3.0"
+serde = { version = "1.0.229", features = ["derive"] }
+# YAML output only: the reader is a dev-dependency, for the round-trip tests.
+serde-saphyr = { version = "2.2.0", default-features = false, features = [
+  "serialize"
+] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tar = { version = "0.4.46", default-features = false }
+toml = { version = "1.2.3", default-features = false, features = [
+  "parse",
+  "serde"
+] }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+minisign = "0.10.0"
+serde-saphyr = { version = "2.2.0", default-features = false, features = [
+  "serialize",
+  "deserialize"
+] }
+tempfile = "3.27.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# `cargo binstall gitignore-sync` fetches the release archive, never a third
+# party's build: quick-install is off, and the archive's minisign signature
+# (`<archive>.sig`, beside it on the release) must verify against the key below
+# — the same key as minisign.pub, install.sh and the binary
+# (tests/signing.rs). The archives go up before `cargo publish` runs, so
+# binstall never sees a version without its archive.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+disabled-strategies = ["quick-install"]
+
+[package.metadata.binstall.signing]
+algorithm = "minisign"
+pubkey = "RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C"

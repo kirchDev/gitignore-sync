@@ -1,11 +1,13 @@
 ---
 title: Ship standalone binaries as Node single executables
 description: Every stable release carries a Node single executable per platform, built from the npm bundle on a runner of that platform, so the CLI runs on a machine without Node on the same runtime the tests use.
-status: accepted
+status: superseded
 date: 2026-10-15
 ---
 
 # ADR-0010 — Ship standalone binaries as Node single executables
+
+> **Superseded by** [ADR-0011](/adr/0011-ship-one-native-rust-binary-instead-of-node-single-executables) on 2026-12-04
 
 ## Context
 

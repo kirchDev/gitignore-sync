@@ -22,7 +22,7 @@ nothing in an ordinary diff shows that it was broken.
 
 ## Decision
 
-- `src/templates/index.ts` keeps every version a stack has shipped, in
+- `src/templates/index.ts` (now `src/templates.rs`) keeps every version a stack has shipped, in
   ascending order. Reconciliation reads the version the section marker names.
   Changing a template means adding a version, never editing one.
 - `tests/templates.lock.json` records every version still in the registry

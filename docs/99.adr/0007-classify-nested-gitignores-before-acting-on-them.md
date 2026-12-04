@@ -18,7 +18,7 @@ files several times over.
 
 ## Decision
 
-`src/discover.ts` classifies every `.gitignore` a recursive scan finds into
+`src/discover.ts` (now `src/discover.rs`) classifies every `.gitignore` a recursive scan finds into
 one of four kinds:
 
 - **managed** — it carries a `# region gitignore-sync`. It is the only kind
