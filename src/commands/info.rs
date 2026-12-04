@@ -100,32 +100,19 @@ fn resolve_binary() -> Binary {
     Binary { invoked, resolved }
 }
 
-/// `[package] name` of a Cargo.toml, read structurally: a `name` under
-/// `[[bin]]` or any other table is not the package's.
+/// `package.name` of a Cargo.toml, read by a TOML parser: any valid
+/// spelling counts (`'single'` quotes, an inline table, a dotted key), and a
+/// `name` under `[[bin]]` or another table is not the package's.
 fn package_name(manifest: &str) -> Option<String> {
-    let mut in_package = false;
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_package = line == "[package]";
-            continue;
-        }
-        if !in_package {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim() == "name" {
-            let value = value.trim();
-            let value = value.split_once('#').map_or(value, |(v, _)| v).trim();
-            return value
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .map(str::to_owned);
-        }
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        package: Option<Package>,
     }
-    None
+    #[derive(serde::Deserialize)]
+    struct Package {
+        name: Option<String>,
+    }
+    toml::from_str::<Manifest>(manifest).ok()?.package?.name
 }
 
 /// The nearest directory above the binary whose `Cargo.toml` is this crate.
@@ -353,5 +340,18 @@ mod tests {
             package_name("[[bin]]\nname = \"gitignore-sync\"\n[package]\nversion = \"1\"\n"),
             None
         );
+        for valid in [
+            "[package]\nname = 'gitignore-sync'\n",
+            "package = { name = \"gitignore-sync\" }\n",
+            "package.name = \"gitignore-sync\"\n",
+            "[package]\n  name   =   \"\"\"gitignore-sync\"\"\"\n",
+        ] {
+            assert_eq!(
+                package_name(valid).as_deref(),
+                Some("gitignore-sync"),
+                "{valid}"
+            );
+        }
+        assert_eq!(package_name("not = [toml"), None);
     }
 }
