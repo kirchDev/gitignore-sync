@@ -4,8 +4,9 @@
 // later block install scripts — so the binary arrives as an optional
 // dependency that only installs where its `os` and `cpu` match.
 import { spawnSync } from 'node:child_process';
-import { chmodSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 
 const SUPPORTED = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const key = `${process.platform}-${process.arch}`;
@@ -22,16 +23,28 @@ if (!SUPPORTED.includes(key)) {
   );
 }
 
-let binary;
+// The platform package this wrapper resolves must be the one it was
+// published with: a flat node_modules can hold another version of it, and
+// running that would bring older or newer templates into a pinned project.
+const require = createRequire(import.meta.url);
+const own = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+);
+let manifestPath;
 try {
-  binary = createRequire(import.meta.url).resolve(
-    `${platformPackage}/bin/gitignore-sync`
-  );
+  manifestPath = require.resolve(`${platformPackage}/package.json`);
 } catch {
   fail(
     `${platformPackage} is not installed. It is an optional dependency: reinstall without --omit=optional / --no-optional.`
   );
 }
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+if (manifest.name !== platformPackage || manifest.version !== own.version) {
+  fail(
+    `${own.name}@${own.version} found ${manifest.name}@${manifest.version} instead of ${platformPackage}@${own.version}. Reinstall ${own.name} so the two match.`
+  );
+}
+const binary = join(dirname(manifestPath), 'bin', 'gitignore-sync');
 
 // The child gets the terminal's Ctrl+C itself and decides what it means; this
 // process only waits for it.
