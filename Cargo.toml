@@ -1,8 +1,8 @@
 [package]
 name = "gitignore-sync"
-# Not the release version: `build.rs` reads that from package.json, which
-# release-please owns. Never hand-copy it here.
-version = "0.0.0"
+# release-please owns this, together with package.json's: never hand-edit it.
+# `tests/version.rs` fails when the two disagree.
+version = "0.6.0"
 edition = "2024"
 publish = false
 description = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand"
@@ -20,9 +20,6 @@ serde_json = "1.0.154"
 
 [dev-dependencies]
 tempfile = "3.27.0"
-
-[build-dependencies]
-serde_json = "1.0.154"
 
 [profile.release]
 lto = true

@@ -13,5 +13,5 @@ pub mod js;
 pub mod templates;
 pub mod ui;
 
-/// Injected by `build.rs` from package.json.
-pub const VERSION: &str = env!("APP_VERSION");
+/// Cargo.toml's version, which release-please keeps equal to package.json's.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
