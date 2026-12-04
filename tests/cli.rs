@@ -272,3 +272,25 @@ fn a_full_disk_under_stdout_fails_the_command() {
         );
     }
 }
+
+#[test]
+fn info_fails_when_the_gitignore_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".gitignore")).unwrap();
+    let out = bin(dir.path(), &["info", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout(&out), "");
+    assert!(stderr(&out).contains(".gitignore"), "{}", stderr(&out));
+}
+
+#[test]
+fn a_failed_write_names_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = bin(dir.path(), &["init", "missing-dir", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("missing-dir/.gitignore"),
+        "{}",
+        stderr(&out)
+    );
+}

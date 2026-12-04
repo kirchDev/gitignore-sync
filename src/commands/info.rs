@@ -110,7 +110,9 @@ fn detect_build(resolved: Option<&str>) -> Build {
     }
 }
 
-fn inspect_repository(dir: &str) -> Repository {
+/// A file that cannot be read fails the command, as it did in TypeScript; a
+/// file that reads but does not parse is still worth describing.
+fn inspect_repository(dir: &str) -> std::io::Result<Repository> {
     let file = gitignore_path(dir);
     let exists = Path::new(&file).exists();
     let mut repo = Repository {
@@ -122,16 +124,9 @@ fn inspect_repository(dir: &str) -> Repository {
     };
     if !exists {
         repo.status = "no file".into();
-        return repo;
+        return Ok(repo);
     }
-    let text = match read_gitignore(dir) {
-        Ok(text) => text,
-        Err(e) => {
-            repo.status = e.to_string();
-            return repo;
-        }
-    };
-    // A file this binary cannot parse is still worth describing.
+    let text = read_gitignore(dir)?;
     match parse(&text) {
         Err(e) => repo.status = e.to_string(),
         Ok(doc) if !doc.has_region => repo.status = "no region".into(),
@@ -150,7 +145,7 @@ fn inspect_repository(dir: &str) -> Repository {
             .into();
         }
     }
-    repo
+    Ok(repo)
 }
 
 fn row(label: &str, value: &str) -> String {
@@ -235,7 +230,7 @@ pub fn run(dir: &str, json: bool) -> Outcome {
                 .map(|t| t.lines.len())
                 .sum(),
         },
-        repository: inspect_repository(dir),
+        repository: inspect_repository(dir)?,
     };
     if json {
         ui::print(&(serde_json::to_string_pretty(&info)? + "\n"));
