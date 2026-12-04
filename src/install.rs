@@ -439,10 +439,13 @@ impl Install {
             InstallKind::Cargo => {
                 let pinned = version.map_or_else(|| CRATE.to_owned(), |v| format!("{CRATE}@{v}"));
                 return Some(if binstall_available() {
+                    // --only-signed: an archive without a signature that the
+                    // crate's own key verifies is refused, never installed.
                     vec![
                         "cargo".into(),
                         "binstall".into(),
                         "--no-confirm".into(),
+                        "--only-signed".into(),
                         pinned,
                     ]
                 } else {

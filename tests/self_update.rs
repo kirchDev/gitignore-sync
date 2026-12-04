@@ -607,6 +607,19 @@ fn a_cargo_install_prefers_binstall() {
     let sb = Sandbox::new(Release::of("9.9.9"));
     let cargo = sb.fake("cargo");
     let bin = sb.place("cargo/bin/gitignore-sync");
+    // A cargo that installs what it is asked for: the version after the @.
+    std::fs::write(
+        sb.fakebin.join("cargo"),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nfor a; do v=\"${{a##*@}}\"; done\nprintf '#!/bin/sh\\necho %s\\n' \"$v\" > '{}.new' && chmod 755 '{}.new' && mv '{}.new' '{}'\n",
+            cargo.display(),
+            bin.display(),
+            bin.display(),
+            bin.display(),
+            bin.display()
+        ),
+    )
+    .unwrap();
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert!(
@@ -614,6 +627,7 @@ fn a_cargo_install_prefers_binstall() {
         "{}",
         out(&o)
     );
+    let bin = sb.place("cargo/bin/gitignore-sync");
     sb.fake("cargo-binstall");
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
@@ -624,7 +638,23 @@ fn a_cargo_install_prefers_binstall() {
     );
     assert_eq!(
         std::fs::read_to_string(cargo).unwrap(),
-        "install --locked gitignore-sync@9.9.9\nbinstall --no-confirm gitignore-sync@9.9.9\n"
+        "install --locked gitignore-sync@9.9.9\nbinstall --no-confirm --only-signed gitignore-sync@9.9.9\n"
+    );
+}
+
+/// cargo reporting success is not enough: the binary must report the
+/// version asked for.
+#[test]
+fn a_cargo_update_that_installs_another_version_fails() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    sb.fake("cargo");
+    let bin = sb.place("cargo/bin/gitignore-sync");
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains("succeeded, but") && err(&o).contains("does not report 9.9.9."),
+        "{}",
+        err(&o)
     );
 }
 

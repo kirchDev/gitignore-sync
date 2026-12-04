@@ -535,6 +535,23 @@ fn run_manager(install: &Install, latest: &str, yes: bool) -> Outcome {
     // The manager may rewrite the files this process runs from: nothing but
     // the closing line happens after it.
     match Command::new(&argv[0]).args(&argv[1..]).status() {
+        // cargo writes to the same path every time: what it put there must
+        // be the version asked for. binstall checks the archive's signature,
+        // not which release the signature was made for.
+        Ok(status)
+            if status.success()
+                && install.kind == InstallKind::Cargo
+                && install.binary.as_deref().and_then(version_at).as_deref() != Some(latest) =>
+        {
+            ui::error(&format!(
+                "{command} succeeded, but {} does not report {latest}.",
+                install
+                    .binary
+                    .as_deref()
+                    .map_or_else(String::new, |b| tilde(&b.to_string_lossy()))
+            ));
+            Ok(1)
+        }
         Ok(status) if status.success() => {
             ui::success(&format!("Updated to {latest}."));
             Ok(0)
