@@ -51,11 +51,19 @@ pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
 /// The file a write to `path` lands in: `path` itself, or the file at the
 /// end of its symlink chain — which may not exist yet, as a plain write
 /// through a dangling link would create it.
+/// As many links as Linux follows on one path (`MAXSYMLINKS`).
+const MAX_LINKS: usize = 40;
+
 fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
     let mut target = std::path::PathBuf::from(path);
-    for _ in 0..40 {
+    let mut followed = 0;
+    loop {
         match std::fs::symlink_metadata(&target) {
             Ok(m) if m.file_type().is_symlink() => {
+                if followed == MAX_LINKS {
+                    return Err(std::io::Error::other("too many levels of symbolic links"));
+                }
+                followed += 1;
                 let next = std::fs::read_link(&target)?;
                 let base = target.parent().unwrap_or(std::path::Path::new("/"));
                 target = base.join(next);
@@ -65,7 +73,6 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
             Err(e) => return Err(e),
         }
     }
-    Err(std::io::Error::other("too many levels of symbolic links"))
 }
 
 /// Replace the `.gitignore` in one step: written in full beside it, then

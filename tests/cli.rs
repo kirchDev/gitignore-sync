@@ -537,8 +537,33 @@ fn a_read_only_gitignore_is_not_replaced() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
+/// Linux follows 40 links on one path, and so does the write: the 40th
+/// leads to the file, a 41st is refused.
+#[cfg(unix)]
+#[test]
+fn a_chain_of_forty_links_is_followed_like_the_kernel_does() {
+    for (links, ok) in [(40, true), (41, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("real"), "").unwrap();
+        // .gitignore -> l1 -> l2 -> ... -> real: `links` links in all.
+        let name = |i: usize| match i {
+            0 => ".gitignore".to_owned(),
+            i if i == links => "real".to_owned(),
+            i => format!("l{i}"),
+        };
+        for i in 0..links {
+            std::os::unix::fs::symlink(name(i + 1), dir.path().join(name(i))).unwrap();
+        }
+        let out = bin(dir.path(), &["init", "--stacks=core"]);
+        assert_eq!(out.status.success(), ok, "{links}: {}", stderr(&out));
+        let written = fs::read_to_string(dir.path().join("real")).unwrap();
+        assert_eq!(written.contains("# region core@v1"), ok, "{links}");
+    }
+}
+
 /// A `.gitignore` linked to a file that does not exist yet gets that file,
 /// and keeps its link — as a direct write through the link did.
+#[cfg(unix)]
 #[test]
 fn a_dangling_link_gets_its_file() {
     let dir = tempfile::tempdir().unwrap();
