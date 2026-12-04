@@ -1,0 +1,6 @@
+# The gate (`pnpm check:rust`) needs rustfmt and clippy wherever it runs, CI
+# included, whose runners bring rustup but not every component.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
