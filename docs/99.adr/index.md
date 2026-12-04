@@ -25,3 +25,4 @@ to it.
 | [ADR-0010](/adr/0010-ship-standalone-binaries-as-node-single-executables)                   | Ship standalone binaries as Node single executables                                | superseded | 2026-12-04 |
 | [ADR-0011](/adr/0011-ship-one-native-rust-binary-instead-of-node-single-executables)        | Ship one native Rust binary instead of Node single executables                     | accepted   | 2026-12-04 |
 | [ADR-0012](/adr/0012-let-the-action-download-and-verify-the-release-binary)                 | Let the action download and verify the release binary                              | accepted   | 2026-12-04 |
+| [ADR-0013](/adr/0013-go-online-only-to-update-and-cache-outside-the-repository)             | Go online only to update, and cache outside the repository                         | accepted   | 2026-12-04 |
