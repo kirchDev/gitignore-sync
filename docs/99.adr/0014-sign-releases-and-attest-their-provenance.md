@@ -36,7 +36,9 @@ be replayed against another, or an older release served under a newer tag.
   built. While the signing key is missing, the release job fails instead of
   publishing anything unsigned.
 - Nothing writes, replaces or runs a downloaded binary before its signature
-  verifies.
+  verifies. The one deliberate exception is `install.sh --skip-signature`,
+  for a machine with neither `minisign` nor `gh`: it installs on the SHA-256
+  alone and says so on every run.
 
 ## Consequences
 

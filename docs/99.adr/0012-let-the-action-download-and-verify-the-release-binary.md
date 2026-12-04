@@ -20,8 +20,10 @@ which makes the code it executes worth checking, not just fetching.
 
 ## Decision
 
-- `action.yml` stays a composite action with the same inputs, a `status`
-  output and a job summary. It no longer uses Node.
+- `action.yml` stays a composite action with the `directory` and `version`
+  inputs, a `status` output and a job summary. It no longer uses Node, so
+  the `node-version` input is gone; a `token` input, the workflow's own by
+  default, serves the GitHub API calls that resolve, download and verify.
 - It resolves the version, downloads the platform archive from the GitHub
   release and, on every run, checks the archive against the release's
   `SHA256SUMS` and its build provenance attestation: built by this

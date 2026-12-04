@@ -29,7 +29,9 @@ people when to, needs to know the latest release.
 - It talks to GitHub's release hosts only, over HTTPS for every hop; other
   hosts are reachable only when named explicitly as a mirror.
 - What it learns lives in the user's cache directory, never in a
-  repository. An ordinary command only reads that cache.
+  repository. An ordinary command reads that cache; when a lookup is due, it
+  writes only a lock it never waits for and a marker of the attempt there,
+  so that one lookup starts per day, not one per run.
 - Templates are never fetched.
 
 ## Consequences
@@ -42,6 +44,10 @@ people when to, needs to know the latest release.
   sees one.
 - The repository is never touched by the update path, so a lookup can never
   show up as a diff.
+- The detached lookup is never waited for. Under a PID 1 that reaps no
+  orphans, as in some containers, it stays a zombie until the container
+  ends. Its deadline bounds the network, not the file system: a cache
+  directory on a hung mount can still hold a command up.
 
 ## Alternatives considered
 
