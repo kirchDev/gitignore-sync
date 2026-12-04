@@ -98,7 +98,7 @@ enum Command {
     },
     /// Update gitignore-sync the way it was installed — never with sudo
     SelfUpdate {
-        /// Only report whether a newer version exists (exit 1 when outdated)
+        /// Only report whether a newer version exists (exit 1 when outdated); changes no install, only refreshes the update notice's cache
         #[arg(long)]
         check: bool,
         /// Print the update command for this install, without going online
@@ -110,7 +110,7 @@ enum Command {
         /// Update without asking; under npm, pnpm, yarn or bun, stay with that manager
         #[arg(short, long)]
         yes: bool,
-        /// Install the latest release even if it is not newer than this one
+        /// Install the latest release even if it is not newer than this one (only a valid release version)
         #[arg(long)]
         force: bool,
     },
