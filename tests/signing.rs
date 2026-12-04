@@ -64,3 +64,12 @@ fn the_release_workflow_signs_the_trusted_comment_self_update_checks() {
         "release-please.yml signs another trusted comment than src/release.rs checks"
     );
 }
+
+#[test]
+fn install_sh_checks_the_same_trusted_comment() {
+    let expected = gitignore_sync::release::trusted_comment("${tag}", "${archive}", "${actual}");
+    assert!(
+        read("install.sh").contains(&format!("[ \"$signed\" = \"{expected}\" ]")),
+        "install.sh checks another trusted comment than release-please.yml signs"
+    );
+}

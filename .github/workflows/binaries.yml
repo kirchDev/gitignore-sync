@@ -132,30 +132,52 @@ jobs:
           KEYS="$RUNNER_TEMP/keys"
           mkdir -p "$KEYS"
           minisign -G -W -p "$KEYS/test.pub" -s "$KEYS/test.key"
-          for f in *.tar.gz; do minisign -S -s "$KEYS/test.key" -m "$f" -x "$f.sig"; done
-          sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' ../../Cargo.toml | head -n 1)"
+          SRV="$RUNNER_TEMP/srv"
+          REL="$SRV/v${version}"
+          mkdir -p "$REL"
+          cp ./*.tar.gz "$REL/"
+          # Signed the way release-please.yml signs, trusted comment included.
+          sign() {
+            ( cd "$REL" && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS )
+            for f in "$REL"/*.tar.gz; do
+              name="$(basename "$f")"
+              digest="$(sha256sum "$f" | cut -d ' ' -f 1)"
+              minisign -S -s "$KEYS/test.key" -m "$f" -x "$f.sig" -t "gitignore-sync tag=${1} file=${name} sha256=${digest}" < /dev/null
+            done
+          }
+          sign "v${version}"
           sed "s|^PUBKEY=.*|PUBKEY=\"$(tail -n 1 "$KEYS/test.pub")\"|" ../../install.sh > "$RUNNER_TEMP/install.sh"
 
-          python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$SRV" > /dev/null 2>&1 &
           trap 'kill $!' EXIT
           sleep 1
           export GITIGNORE_SYNC_RELEASE_URL=http://127.0.0.1:8765
 
-          sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/bin"
+          sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/bin" --version "$version"
           test -L "$RUNNER_TEMP/bin/gis"
           "$RUNNER_TEMP/bin/gis" --version
 
           # A swapped archive with a matching SHA256SUMS must not install.
-          cp gitignore-sync-x86_64-unknown-linux-musl.tar.gz "$RUNNER_TEMP/good.tar.gz"
+          archive="$REL/gitignore-sync-x86_64-unknown-linux-musl.tar.gz"
+          cp "$archive" "$RUNNER_TEMP/good.tar.gz"
           printf '#!/bin/sh\necho evil\n' > "$RUNNER_TEMP/gitignore-sync"
-          tar -czf gitignore-sync-x86_64-unknown-linux-musl.tar.gz -C "$RUNNER_TEMP" gitignore-sync
-          sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS
-          if sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/evil"; then
+          tar -czf "$archive" -C "$RUNNER_TEMP" gitignore-sync
+          ( cd "$REL" && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS )
+          if sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/evil" --version "$version"; then
             echo '::error::install.sh installed an archive the key did not sign'
             exit 1
           fi
           test ! -e "$RUNNER_TEMP/evil/gitignore-sync"
-          cp "$RUNNER_TEMP/good.tar.gz" gitignore-sync-x86_64-unknown-linux-musl.tar.gz
+
+          # Genuine bytes signed for another release must not install either.
+          cp "$RUNNER_TEMP/good.tar.gz" "$archive"
+          sign "v0.0.1"
+          if sh "$RUNNER_TEMP/install.sh" --dir "$RUNNER_TEMP/replay" --version "$version"; then
+            echo '::error::install.sh installed an archive signed for another release'
+            exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/replay/gitignore-sync"
 
       - uses: actions/setup-node@v7
         with:
