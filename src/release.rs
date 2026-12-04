@@ -425,8 +425,10 @@ impl Staged {
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.file);
-        let _ = std::fs::remove_dir(&self.dir);
+        crate::interrupt::untrack(&self.dir, || {
+            let _ = std::fs::remove_file(&self.file);
+            let _ = std::fs::remove_dir(&self.dir);
+        });
     }
 }
 
@@ -488,7 +490,9 @@ pub fn stage(target: &std::path::Path, bytes: &[u8]) -> Result<Staged, StageErro
             ".gitignore-sync-update.{}.{nanos}.{attempt}",
             std::process::id()
         ));
-        match std::fs::DirBuilder::new().mode(0o700).create(&candidate) {
+        match crate::interrupt::track(&candidate, || {
+            std::fs::DirBuilder::new().mode(0o700).create(&candidate)
+        }) {
             Ok(()) => {
                 dir = Some(candidate);
                 break;

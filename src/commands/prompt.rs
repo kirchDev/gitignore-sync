@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::io::{ErrorKind, IsTerminal};
-use std::sync::Once;
 
 use dialoguer::console::Term;
 use dialoguer::{Confirm, MultiSelect, Select};
@@ -28,15 +27,13 @@ fn term() -> Term {
 
 /// Ctrl+C makes the terminal library raise SIGINT (or the terminal sends it),
 /// which would kill the process with the cursor still hidden. From the first
-/// prompt on, the signal is absorbed: the prompt's read ends as an interrupt,
-/// which [`answer`] turns into a cancel. What runs after a prompt is one
-/// file write, and the handler's thread may see the signal only after the
-/// prompt returned — so it does not try to tell the two apart.
+/// prompt on, the signal is absorbed ([`crate::interrupt`]): the prompt's
+/// read ends as an interrupt, which [`answer`] turns into a cancel. What runs
+/// after a prompt is one file write, and the handler's thread may see the
+/// signal only after the prompt returned — so it does not try to tell the
+/// two apart.
 fn absorb_interrupts() {
-    static INSTALL: Once = Once::new();
-    INSTALL.call_once(|| {
-        let _ = ctrlc::set_handler(|| {});
-    });
+    crate::interrupt::install();
 }
 
 /// Run one prompt. `Ok(None)` is a cancel — Esc, `q` or Ctrl+C — and the

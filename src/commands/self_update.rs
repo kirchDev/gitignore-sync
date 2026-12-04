@@ -470,6 +470,11 @@ fn install_binary(
         ));
         return Installed::Failed;
     }
+    // A Ctrl+C absorbed by a prompt still counts: nothing is replaced.
+    if crate::interrupt::interrupted() {
+        ui::error("Interrupted. Nothing was replaced.");
+        return Installed::Failed;
+    }
     if let Err(e) = staged.commit(path) {
         ui::error(&format!(
             "Could not replace {}: {e}. Nothing was replaced.",
@@ -489,6 +494,7 @@ fn replace_in_place(install: &Install, latest: &str, yes: bool, force: bool) -> 
     if let Some(code) = confirmed(&question, yes)? {
         return Ok(code);
     }
+    let _armed = crate::interrupt::armed();
     let Some(binary) = download_verified(latest) else {
         return Ok(1);
     };
@@ -617,10 +623,14 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
     }
     let path = dir.join("gitignore-sync");
     let before = path.exists().then(|| version_at(&path)).flatten();
+    let armed = crate::interrupt::armed();
     let Some(binary) = download_verified(latest) else {
         return Ok(1);
     };
-    match install_binary(&path, &binary, latest, before.as_deref(), false) {
+    let installed = install_binary(&path, &binary, latest, before.as_deref(), false);
+    // The manager's removal below gets Ctrl+C as it always does.
+    drop(armed);
+    match installed {
         Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
         Installed::Meanwhile(now) => step(
             "install",

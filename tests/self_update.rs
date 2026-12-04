@@ -99,6 +99,8 @@ struct Release {
     /// The file the signature names, when it is not the archive's own: a
     /// genuine archive of another platform.
     signed_file: Option<String>,
+    /// The archive's executable, when it is not [`TARGET_SCRIPT`].
+    script: Option<String>,
 }
 
 impl Release {
@@ -111,6 +113,7 @@ impl Release {
             signed_as: None,
             tag_name: None,
             signed_file: None,
+            script: None,
         }
     }
 }
@@ -156,7 +159,10 @@ impl Sandbox {
             );
             let target = gitignore_sync::release::target().unwrap();
             let name = format!("gitignore-sync-{target}.tar.gz");
-            let script = TARGET_SCRIPT.replace("{VERSION}", &release.latest);
+            let script = release
+                .script
+                .clone()
+                .unwrap_or_else(|| TARGET_SCRIPT.replace("{VERSION}", &release.latest));
             let archive = tar_gz("gitignore-sync", script.as_bytes());
             let signer = release.signer.as_ref().unwrap_or(&key);
             let tag = release
@@ -1178,4 +1184,32 @@ fn a_slower_update_never_rolls_back_a_faster_one() {
         out(&o)
     );
     assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.10\n");
+}
+
+/// Ctrl+C while the update is staged: the run ends, its staging directory
+/// goes with it, and the old binary stays. The probe run presses it here,
+/// as the staged binary is the one thing that runs at that moment.
+#[test]
+fn ctrl_c_during_the_update_cleans_up_and_replaces_nothing() {
+    let sb = Sandbox::new(Release {
+        script: Some("#!/bin/sh\nkill -INT $PPID\nsleep 2\necho 9.9.9\n".into()),
+        ..Release::of("9.9.9")
+    });
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(130), "{}{}", out(&o), err(&o));
+    assert!(
+        err(&o).contains("Interrupted. Nothing was replaced."),
+        "{}",
+        err(&o)
+    );
+    assert_eq!(
+        out(&run(Command::new(&bin).arg("--version"))),
+        format!("{VERSION}\n")
+    );
+    let left: Vec<_> = std::fs::read_dir(bin.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["gitignore-sync"]);
 }

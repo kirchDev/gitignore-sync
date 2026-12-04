@@ -10,6 +10,7 @@ pub mod detect;
 pub mod discover;
 pub mod gitignore;
 pub mod install;
+pub mod interrupt;
 pub mod io;
 pub mod js;
 pub mod release;
