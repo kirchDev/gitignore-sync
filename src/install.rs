@@ -951,13 +951,13 @@ mod tests {
             locked.argv(Some("0.7.0")).is_none(),
             "install.sh is only printed"
         );
-        let open = install(InstallKind::Curl, true);
+        let mut open = install(InstallKind::Curl, true);
+        open.dir = Some(private.path().into());
         assert_eq!(open.blocker(), None);
-        assert!(
-            open.command(Some("0.7.0"))
-                .unwrap()
-                .ends_with("--dir /usr/local/bin --version 0.7.0)")
-        );
+        assert!(open.command(Some("0.7.0")).unwrap().ends_with(&format!(
+            "--dir {} --version 0.7.0)",
+            sh_quote(&private.path().to_string_lossy())
+        )));
         assert_eq!(
             open.update_hint("0.7.0").as_deref(),
             Some("gitignore-sync self-update")
