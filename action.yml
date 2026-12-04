@@ -14,7 +14,9 @@ inputs:
   version:
     description: >-
       Version of gitignore-sync to run, such as 0.7.0. Pin it so a new release
-      cannot turn a green pipeline red on its own.
+      cannot turn a green pipeline red on its own. Versions before the first
+      standalone binary are refused: pin the action itself to that version's
+      tag instead (kirchDev/gitignore-sync@v0.6.0 runs npx).
     required: false
     default: 'latest'
   token:
@@ -30,9 +32,11 @@ outputs:
     value: ${{ steps.check.outputs.status }}
 
 # A composite action that downloads the release binary: no Node, no npx, no
-# registry. The binary is checked against the release's SHA256SUMS and its
-# build provenance attestation before it is cached, and runs from the cache on
-# later jobs. The exit code of `check` is the whole result.
+# registry. Only the archive is cached. Every run checks the archive it is
+# about to use, cached or fresh, against the release's SHA256SUMS and its
+# build provenance attestation: built by this repository's release workflow
+# from the tagged commit. Then it unpacks into a fresh private directory and
+# runs from there. The exit code of `check` is the whole result.
 runs:
   using: 'composite'
   steps:
@@ -43,6 +47,9 @@ runs:
         GIS_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
+        # The first release that ships the standalone binary this action runs.
+        FIRST_BINARY_RELEASE=0.7.0
+        semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
         case "${RUNNER_OS}-${RUNNER_ARCH}" in
           Linux-X64) target=x86_64-unknown-linux-musl ;;
           Linux-ARM64) target=aarch64-unknown-linux-musl ;;
@@ -53,59 +60,101 @@ runs:
             exit 1
             ;;
         esac
+        # Validated before it reaches an output, a path or a URL: one line,
+        # `latest` or a version.
         if [ "$GIS_VERSION" = latest ]; then
-          tag="$(gh release view --repo kirchDev/gitignore-sync --json tagName --jq .tagName)"
+          version="$(gh release view --repo kirchDev/gitignore-sync --json tagName --jq .tagName)"
         else
-          tag="v${GIS_VERSION#v}"
+          version="$GIS_VERSION"
+        fi
+        version="${version#v}"
+        if [ "$(printf '%s\n' "$version" | wc -l)" -ne 1 ] || ! [[ "$version" =~ $semver ]]; then
+          echo "::error::'version' must be 'latest' or a version such as 0.7.0."
+          exit 1
+        fi
+        oldest="$(printf '%s\n%s\n' "$FIRST_BINARY_RELEASE" "${version%%-*}" | sort -V | head -n 1)"
+        if [ "${version%%-*}" != "$FIRST_BINARY_RELEASE" ] && [ "$oldest" != "$FIRST_BINARY_RELEASE" ]; then
+          echo "::error::gitignore-sync ${version} predates the standalone binary this action runs (${FIRST_BINARY_RELEASE} and later). Pin the action to that release instead, e.g. kirchDev/gitignore-sync@v${version}, or use version ${FIRST_BINARY_RELEASE} or later."
+          exit 1
+        fi
+        tag="v${version}"
+        archive="gitignore-sync-${target}.tar.gz"
+        sums="$(mktemp -d "${RUNNER_TEMP}/gitignore-sync-sums.XXXXXX")"
+        gh release download "$tag" --repo kirchDev/gitignore-sync --dir "$sums" --pattern SHA256SUMS
+        digest="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$sums/SHA256SUMS")"
+        if ! [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "::error::SHA256SUMS of ${tag} lists ${archive} not exactly once."
+          exit 1
+        fi
+        commit="$(gh api "repos/kirchDev/gitignore-sync/commits/${tag}" --jq .sha)"
+        if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::Could not resolve ${tag} to a commit."
+          exit 1
         fi
         {
           echo "tag=${tag}"
-          echo "target=${target}"
+          echo "version=${version}"
+          echo "archive=${archive}"
+          echo "digest=${digest}"
+          echo "commit=${commit}"
           echo "dir=${RUNNER_TOOL_CACHE}/gitignore-sync/${tag}/${target}"
         } >> "$GITHUB_OUTPUT"
 
+    # The archive only, keyed by its digest. A cache entry proves nothing:
+    # the next step checks whatever it restored.
     - id: cache
       uses: actions/cache@v6
       with:
         path: ${{ steps.resolve.outputs.dir }}
-        key: gitignore-sync-${{ steps.resolve.outputs.tag }}-${{ steps.resolve.outputs.target }}
+        key: gitignore-sync-${{ steps.resolve.outputs.tag }}-${{ steps.resolve.outputs.archive }}-${{ steps.resolve.outputs.digest }}
 
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - id: install
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
         TAG: ${{ steps.resolve.outputs.tag }}
-        TARGET: ${{ steps.resolve.outputs.target }}
+        VERSION: ${{ steps.resolve.outputs.version }}
+        ARCHIVE: ${{ steps.resolve.outputs.archive }}
+        DIGEST: ${{ steps.resolve.outputs.digest }}
+        COMMIT: ${{ steps.resolve.outputs.commit }}
         DIR: ${{ steps.resolve.outputs.dir }}
       run: |
         set -euo pipefail
-        archive="gitignore-sync-${TARGET}.tar.gz"
-        download="${RUNNER_TEMP}/gitignore-sync-download"
-        rm -rf "$download" && mkdir -p "$download" "$DIR"
-        gh release download "$TAG" --repo kirchDev/gitignore-sync --dir "$download" \
-          --pattern "$archive" --pattern SHA256SUMS
-        cd "$download"
-        expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS)"
-        actual="$(shasum -a 256 "$archive" | cut -d ' ' -f 1)"
-        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-          echo "::error::${archive} does not match the release's SHA256SUMS."
+        mkdir -p "$DIR"
+        if [ ! -f "$DIR/$ARCHIVE" ]; then
+          gh release download "$TAG" --repo kirchDev/gitignore-sync --dir "$DIR" --pattern "$ARCHIVE" --clobber
+        fi
+        actual="$(shasum -a 256 "$DIR/$ARCHIVE" | cut -d ' ' -f 1)"
+        if [ "$actual" != "$DIGEST" ]; then
+          echo "::error::${ARCHIVE} does not match the release's SHA256SUMS."
           exit 1
         fi
-        # Built by this repository's release workflow, not merely uploaded
-        # to its release page.
-        gh attestation verify "$archive" --repo kirchDev/gitignore-sync \
-          --signer-workflow kirchDev/gitignore-sync/.github/workflows/release-please.yml
-        tar -xzf "$archive" -C "$DIR" gitignore-sync
-        chmod 755 "$DIR/gitignore-sync"
+        # Built by this repository's release workflow, from the tagged
+        # commit, on a GitHub-hosted runner: not merely uploaded to the
+        # release page, and not another release's build.
+        gh attestation verify "$DIR/$ARCHIVE" --repo kirchDev/gitignore-sync \
+          --signer-workflow kirchDev/gitignore-sync/.github/workflows/release-please.yml \
+          --source-digest "$COMMIT" --deny-self-hosted-runners
+        run_dir="$(mktemp -d "${RUNNER_TEMP}/gitignore-sync-bin.XXXXXX")"
+        tar -xzf "$DIR/$ARCHIVE" -C "$run_dir" gitignore-sync
+        chmod 755 "$run_dir/gitignore-sync"
+        ran="$("$run_dir/gitignore-sync" --version)"
+        if [ "$ran" != "$VERSION" ]; then
+          echo "::error::${ARCHIVE} reports version ${ran}, not ${VERSION}."
+          exit 1
+        fi
+        echo "bin=${run_dir}/gitignore-sync" >> "$GITHUB_OUTPUT"
 
     - id: check
       shell: bash
       env:
-        GIS_BIN: ${{ steps.resolve.outputs.dir }}/gitignore-sync
+        GIS_BIN: ${{ steps.install.outputs.bin }}
         GIS_DIR: ${{ inputs.directory }}
       run: |
         set -o pipefail
-        if "$GIS_BIN" check "$GIS_DIR" 2>&1 | tee "${RUNNER_TEMP}/gitignore-sync.log"; then
+        # `--` ends the options: a directory named like one is still a
+        # directory.
+        if "$GIS_BIN" check -- "$GIS_DIR" 2>&1 | tee "${RUNNER_TEMP}/gitignore-sync.log"; then
           echo 'status=in-sync' >> "${GITHUB_OUTPUT}"
         else
           echo 'status=drifted' >> "${GITHUB_OUTPUT}"
