@@ -29,34 +29,48 @@ That's it. The blocks the tool owns stay current; every line you wrote yourself 
 
 ## 📦 Installation
 
+One native binary, no runtime. On Linux and macOS:
+
+<!-- x-release-please-start-version -->
+
 ```bash
-pnpm add -g @kirchdev/gitignore-sync   # npm i -g / yarn global add / bun add -g all work
+curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.6.0/install.sh | sh
 ```
 
-Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. The binary is also available as `gis`.
+<!-- x-release-please-end -->
+
+It installs `gitignore-sync` and the short name `gis` into `~/.local/bin`, after checking the archive's SHA-256 and its signature against the release key (with `minisign`, or `gh attestation verify` without it). It never runs `sudo`; `--dir` picks another directory, `--version` another release. Afterwards `gitignore-sync self-update` keeps it current.
 
 <details>
-<summary>Standalone binary — for a machine with no Node on it</summary>
+<summary>Check the script before it runs</summary>
 
-Every release also carries a standalone binary with the runtime inside it, for `darwin_arm64`, `darwin_x64`, `linux_x64` and `linux_arm64`. Download it, verify it, and put it on your `PATH`:
+The command above takes `install.sh` from the release tag in this repository. To verify the script itself first, check it against the release key:
+
+<!-- x-release-please-start-version -->
 
 ```bash
-NAME="gitignore-sync_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').tar.gz"
-curl -fsSLO "https://github.com/kirchDev/gitignore-sync/releases/latest/download/${NAME}"
-curl -fsSLO "https://github.com/kirchDev/gitignore-sync/releases/latest/download/${NAME}.sha256"
-shasum -a 256 -c "${NAME}.sha256"   # or: sha256sum -c
-tar -xzf "${NAME}"
-mkdir -p ~/.local/bin && mv gitignore-sync ~/.local/bin/   # or any directory on your PATH
-gitignore-sync info                 # reports "single executable"
+curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh
+curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh.sig
+minisign -V -P RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY -m install.sh && sh install.sh
 ```
 
-> [!NOTE]
-> The archive holds one file and installs nothing else, so any directory on your `PATH` works, and `gis` works as a name too (`ln -s ~/.local/bin/gitignore-sync ~/.local/bin/gis`). To update, run the same lines again; to uninstall, delete the file. Swap `latest/download` for `download/vX.Y.Z` to pin a release. Windows has no binary; use the npm package there.
+<!-- x-release-please-end -->
 
-> [!TIP]
-> The macOS binaries are signed ad hoc, not notarised. Downloaded with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
+The key is also in [`minisign.pub`](minisign.pub). Every archive and `SHA256SUMS` carry a signature too, whose trusted comment names the release tag, the file and its SHA-256.
 
 </details>
+
+With Rust, or through npm:
+
+```bash
+cargo binstall --only-signed gitignore-sync   # the signed release binary; or: cargo install --locked gitignore-sync
+pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun add -g all work
+```
+
+Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary.
+
+> [!TIP]
+> The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
 
 ## 🚀 Quick start
 
@@ -183,13 +197,16 @@ There is no config file. The configuration is the `# stacks:` line in the `.giti
 
 `check` writes nothing. It exits non-zero when the file has drifted from its header, and prints its findings.
 
-There is also an action, for a job summary on failure and a `status` output:
+There is also an action, for a job summary on failure and a `status` output. It runs the release binary, checked against the release's attestation on every run:
 
 ```yaml
 - uses: kirchDev/gitignore-sync@vX.Y.Z
   with:
     version: 'X.Y.Z'   # pin it, so a release cannot turn a green pipeline red
 ```
+
+> [!NOTE]
+> The action runs releases that ship the native binary. A workflow pinned to an older version keeps working by pinning the action to that version's tag too (`kirchDev/gitignore-sync@v0.6.0` runs `npx`).
 
 > [!NOTE]
 > `--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.

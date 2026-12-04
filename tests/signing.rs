@@ -73,3 +73,12 @@ fn install_sh_checks_the_same_trusted_comment() {
         "install.sh checks another trusted comment than release-please.yml signs"
     );
 }
+
+#[test]
+fn the_readme_prints_the_release_key() {
+    let key = source_key();
+    assert!(
+        read("README.md").contains(&format!("minisign -V -P {key} -m install.sh")),
+        "README.md's verify-first command differs from minisign.pub"
+    );
+}
