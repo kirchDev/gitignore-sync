@@ -169,3 +169,16 @@ fn carries_a_subdirectorys_own_ignores_down_with_it() {
     write(root.path(), "apps/web/.generated/x", "whatever\n");
     assert_eq!(found(root.path()), [".gitignore", "apps/web/.gitignore"]);
 }
+
+#[test]
+fn recognises_a_region_in_a_cr_only_file_as_managed() {
+    let root = fresh();
+    write(root.path(), "", "node_modules\n");
+    write(
+        root.path(),
+        "app",
+        "# region gitignore-sync\r# stacks: core\r# endregion\r",
+    );
+    let kinds = kinds(root.path(), true);
+    assert_eq!(kinds.get("app/.gitignore"), Some(&"managed"));
+}

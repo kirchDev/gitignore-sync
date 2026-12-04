@@ -209,3 +209,17 @@ fn sync_keeps_a_block_declared_after_a_line_separator() {
         text
     );
 }
+
+#[test]
+fn check_recursive_fails_on_a_drifted_cr_only_child() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".gitignore"), current_text()).unwrap();
+    fs::create_dir_all(root.path().join("app")).unwrap();
+    fs::write(
+        root.path().join("app").join(".gitignore"),
+        "# region gitignore-sync\r# stacks: core\r# endregion\r",
+    )
+    .unwrap();
+    let out = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+}

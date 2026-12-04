@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::gitignore::markers::is_outer_start;
+use crate::gitignore::markers::has_outer_start;
 use crate::io::read_text;
 use crate::js::{self, locale_compare, trim};
 use crate::templates::{current_template, stack_order};
@@ -122,17 +122,11 @@ pub fn is_directory_keeper(text: &str) -> bool {
     lines.iter().any(|l| *l == "*" || *l == "*.*") && lines.contains(&"!.gitignore")
 }
 
-/// `/^#\s*region\s+gitignore-sync\s*$/m`.
-fn has_region(text: &str) -> bool {
-    text.split('\n')
-        .any(|l| is_outer_start(l.strip_suffix('\r').unwrap_or(l)))
-}
-
 fn classify(rel: &str, text: Option<&str>) -> FoundKind {
     let Some(text) = text else {
         return FoundKind::Plain;
     };
-    if has_region(text) {
+    if has_outer_start(text) {
         FoundKind::Managed
     } else if is_directory_keeper(text) {
         FoundKind::Keeper
