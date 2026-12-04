@@ -75,7 +75,8 @@ jobs:
       TAG: ${{ needs.release-please.outputs.tag-name }}
       # KIRCHDEV_GITIGNORE_SYNC_MINISIGN_KEY in the kirchDev-ci project: the
       # minisign SECRET key of the release key pair (minisign.pub), both lines
-      # of the key file, without a password (`minisign -G -W`), as the job
+      # of the key file, without a password (`minisign -G -W`, or
+      # `rsign generate -W`, which seals it with an empty one), as the job
       # signs unattended. kirchDev/infrastructure mirrors it from its master in
       # the infrastructure project. It is its own secret — never the Queue App
       # PEM id AGENTS.md names. Set back to the zero id, every release stops at
@@ -139,11 +140,14 @@ jobs:
           ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY" )
           trap 'rm -f "$KEY"' EXIT
           # Bytes 3-4 of the key name its KDF: zero for a key without a
-          # password. A password-protected key would wait for a password this
-          # job cannot give, so say so instead.
+          # password (`minisign -G -W`), `Sc` for one sealed with scrypt —
+          # which is also what `rsign generate -W` writes, with an EMPTY
+          # password. minisign reads the password from stdin, so the empty
+          # line below opens that key; a real password fails with "Wrong
+          # password for that key", and anything else stops here.
           kdf="$(sed -n 2p "$KEY" | base64 -d 2>/dev/null | head -c 4 | tail -c 2 | od -An -tx1 | tr -d ' \n')"
-          if [ "$kdf" != 0000 ]; then
-            echo '::error::The minisign secret key is password-protected or malformed. The release signs unattended: store a key made with `minisign -G -W` (no password). Nothing was signed.'
+          if [ "$kdf" != 0000 ] && [ "$kdf" != 5363 ]; then
+            echo '::error::The minisign secret key is malformed. The release signs unattended: store a key without a password (`minisign -G -W` or `rsign generate -W`), both lines of the key file. Nothing was signed.'
             exit 1
           fi
           sha256sum gitignore-sync-*.tar.gz install.sh > SHA256SUMS
@@ -153,7 +157,7 @@ jobs:
           # src/release.rs (trusted_comment) and install.sh check it verbatim.
           for f in gitignore-sync-*.tar.gz install.sh SHA256SUMS; do
             digest="$(sha256sum "$f" | cut -d ' ' -f 1)"
-            minisign -S -s "$KEY" -m "$f" -x "$f.sig" -t "gitignore-sync tag=${TAG} file=${f} sha256=${digest}" < /dev/null
+            printf '\n' | minisign -S -s "$KEY" -m "$f" -x "$f.sig" -t "gitignore-sync tag=${TAG} file=${f} sha256=${digest}"
             minisign -V -q -p ../../minisign.pub -m "$f" -x "$f.sig"
           done
           ls -l
@@ -213,6 +217,10 @@ jobs:
     name: Publish to crates.io
     needs: [release-please, publish]
     runs-on: ubuntu-latest
+    # The Trusted Publisher on crates.io is bound to this environment, which
+    # kirchDev/infrastructure lets deploy from `main` only, so a branch copy
+    # of this workflow cannot publish.
+    environment: crates-io
     permissions:
       contents: read
       # crates.io Trusted Publishing: no CARGO_REGISTRY_TOKEN secret exists.
