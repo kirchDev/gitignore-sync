@@ -319,40 +319,144 @@ pub fn writable(dir: &Path) -> bool {
 /// The directory — `dir` itself or one of its ancestors — through which
 /// someone other than this user could swap what `dir` holds, if there is
 /// one: a binary there could be replaced before or after it runs.
-///
-/// A directory is exposed when another user (root aside) owns it, or when
-/// its group or everyone may write it. Two exceptions: a group that is the
-/// owner's own private group (same id as the owner, as with a umask of 002
-/// under user private groups), and an ancestor with the sticky bit, where
-/// others may not rename what is not theirs. `dir` itself gets no sticky
-/// exception: others could still add entries beside the binary.
 pub fn exposed(dir: &Path) -> Option<PathBuf> {
+    private_dir(dir).err()
+}
+
+/// `dir` as the path that was checked: links resolved, every directory on
+/// it writable by no one but this user and root. Whatever is then staged,
+/// compared or renamed goes through this path, never through the one
+/// given, whose links someone else might redirect. `Err` names the
+/// directory others could write through.
+///
+/// A directory is exposed when another user (root aside) owns it, when
+/// everyone may write it, or when its group may and that group is not
+/// shown to be this user's alone ([`group_is_mine`]). An ancestor with the
+/// sticky bit is exempt, as others may not rename what is not theirs; `dir`
+/// itself is not, since others could still add entries beside the binary.
+/// The part of `dir` not created yet will be created by this user.
+pub fn private_dir(dir: &Path) -> Result<PathBuf, PathBuf> {
+    let dir = canonical_so_far(dir);
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         // SAFETY: geteuid has no preconditions and cannot fail.
         let me = unsafe { libc::geteuid() };
-        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let mut mine: Vec<(u32, bool)> = Vec::new();
         for (depth, path) in dir.ancestors().enumerate() {
-            // Not there yet: it will be created by this user.
-            let Ok(m) = std::fs::metadata(path) else {
+            let Ok(m) = std::fs::symlink_metadata(path) else {
                 continue;
             };
             let mode = m.mode();
             let owned = m.uid() == me || m.uid() == 0;
-            let private_group = m.gid() == m.uid() && m.uid() == me;
-            let open = mode & 0o002 != 0 || (mode & 0o020 != 0 && !private_group);
+            let group_open = mode & 0o020 != 0 && {
+                let gid = m.gid();
+                let known = mine.iter().find(|(g, _)| *g == gid).map(|(_, b)| *b);
+                let private = known.unwrap_or_else(|| {
+                    let private = group_is_mine(gid, me);
+                    mine.push((gid, private));
+                    private
+                });
+                !private
+            };
+            let open = mode & 0o002 != 0 || group_open;
             let sticky = depth > 0 && mode & 0o1000 != 0;
             if !owned || (open && !sticky) {
-                return Some(path.to_path_buf());
+                return Err(path.to_path_buf());
             }
         }
-        None
     }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        None
+    Ok(dir)
+}
+
+/// `dir` with its links resolved as far as it exists, the rest appended.
+fn canonical_so_far(dir: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut at = dir.to_path_buf();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&at) {
+            return missing.iter().rev().fold(real, |p, name| p.join(name));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_owned());
+                at = parent.to_path_buf();
+            }
+            _ => return dir.to_path_buf(),
+        }
+    }
+}
+
+/// Whether group `gid` is shown to hold no one but this user: it exists,
+/// lists no other member, and is no other account's primary group. What
+/// the account databases cannot show counts as shared.
+#[cfg(unix)]
+fn group_is_mine(gid: libc::gid_t, me: libc::uid_t) -> bool {
+    use std::ffi::CStr;
+    let mut pwd_buf = vec![0 as libc::c_char; 16 * 1024];
+    // SAFETY: zeroed is a valid passwd to be filled in.
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found = std::ptr::null_mut();
+    // SAFETY: the buffer outlives every use of the pointers written into
+    // pwd; found is null or points at pwd.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            me,
+            &mut pwd,
+            pwd_buf.as_mut_ptr(),
+            pwd_buf.len(),
+            &mut found,
+        )
+    };
+    if rc != 0 || found.is_null() {
+        return false;
+    }
+    // SAFETY: getpwuid_r succeeded, so pw_name is a valid C string.
+    let my_name = unsafe { CStr::from_ptr(pwd.pw_name) }.to_owned();
+    let mut grp_buf = vec![0 as libc::c_char; 64 * 1024];
+    // SAFETY: zeroed is a valid group to be filled in.
+    let mut grp: libc::group = unsafe { std::mem::zeroed() };
+    let mut found = std::ptr::null_mut();
+    // SAFETY: as above, for the group entry.
+    let rc = unsafe {
+        libc::getgrgid_r(
+            gid,
+            &mut grp,
+            grp_buf.as_mut_ptr(),
+            grp_buf.len(),
+            &mut found,
+        )
+    };
+    if rc != 0 || found.is_null() {
+        return false;
+    }
+    let mut member = grp.gr_mem;
+    // SAFETY: gr_mem is a null-terminated array of C strings in grp_buf.
+    unsafe {
+        while !member.is_null() && !(*member).is_null() {
+            if CStr::from_ptr(*member) != my_name.as_c_str() {
+                return false;
+            }
+            member = member.add(1);
+        }
+    }
+    // SAFETY: the passwd enumeration is used by this thread alone, from
+    // setpwent to endpwent, and each entry is read before the next call.
+    unsafe {
+        libc::setpwent();
+        let mut alone = true;
+        loop {
+            let entry = libc::getpwent();
+            if entry.is_null() {
+                break;
+            }
+            if (*entry).pw_gid == gid && (*entry).pw_uid != me {
+                alone = false;
+                break;
+            }
+        }
+        libc::endpwent();
+        alone
     }
 }
 
@@ -621,6 +725,43 @@ pub fn tilde(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A group no account database knows holds no one shown to be this
+    /// user alone, so a directory it may write is exposed.
+    #[test]
+    #[cfg(unix)]
+    fn a_group_writable_directory_needs_a_group_shown_to_be_private() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        assert!(!group_is_mine(4_242_424, me));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("bin");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o770)).unwrap();
+        if std::os::unix::fs::chown(&dir, None, Some(4_242_424)).is_err() {
+            return; // Only root may hand a directory to another group.
+        }
+        assert_eq!(private_dir(&dir), Err(dir.canonicalize().unwrap()));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o750)).unwrap();
+        assert!(private_dir(&dir).is_ok());
+    }
+
+    /// The checked path is the resolved one, missing parts appended: links
+    /// in the path given play no part in anything done afterwards.
+    #[test]
+    #[cfg(unix)]
+    fn the_checked_path_resolves_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            private_dir(&link.join("not/yet")),
+            Ok(real.canonicalize().unwrap().join("not/yet"))
+        );
+    }
 
     fn probe(binary: &str, shim: Option<&str>) -> Probe {
         Probe {

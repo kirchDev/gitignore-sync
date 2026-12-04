@@ -447,6 +447,8 @@ pub fn fetch(version: &str, target: &str) -> Result<Fetched, Failure> {
 pub struct Staged {
     dir: std::path::PathBuf,
     file: std::path::PathBuf,
+    /// What the binary replaces, as the checked path names it.
+    target: std::path::PathBuf,
 }
 
 impl Staged {
@@ -455,9 +457,15 @@ impl Staged {
         &self.file
     }
 
-    /// Rename the prepared binary over `target`, atomically.
-    pub fn commit(self, target: &std::path::Path) -> std::io::Result<()> {
-        crate::interrupt::replacing(|| std::fs::rename(&self.file, target))
+    /// The target, as the checked directory names it: what [`Staged::commit`]
+    /// renames over.
+    pub fn target(&self) -> &std::path::Path {
+        &self.target
+    }
+
+    /// Rename the prepared binary over the target, atomically.
+    pub fn commit(self) -> std::io::Result<()> {
+        crate::interrupt::replacing(|| std::fs::rename(&self.file, &self.target))
         // Drop removes the then empty directory.
     }
 }
@@ -506,16 +514,19 @@ impl From<std::io::Error> for StageError {
 /// created exclusively — an entry that is already there, a symlink
 /// included, is never reused — and the file's mode is set on the open file,
 /// not by name: the mode `target` has now, or 0755 under the umask for a new
-/// install. A directory every user may write is refused.
+/// install. A directory others could write through is refused, and every
+/// later step goes through the checked path ([`crate::install::private_dir`]),
+/// not through links in the one given.
 #[cfg(unix)]
 pub fn stage(target: &std::path::Path, bytes: &[u8]) -> Result<Staged, StageError> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     let parent = target.parent().unwrap_or(std::path::Path::new("."));
     std::fs::metadata(parent)?;
-    if let Some(open) = crate::install::exposed(parent) {
-        return Err(StageError::Shared(open));
-    }
+    let parent = crate::install::private_dir(parent).map_err(StageError::Shared)?;
+    let target = parent.join(target.file_name().unwrap_or_default());
+    let target = target.as_path();
+    let parent = parent.as_path();
     // The mode a replaced binary had: its permission bits, never setuid,
     // setgid or sticky.
     let keep = std::fs::symlink_metadata(target)
@@ -551,6 +562,7 @@ pub fn stage(target: &std::path::Path, bytes: &[u8]) -> Result<Staged, StageErro
     let staged = Staged {
         file: dir.join("gitignore-sync"),
         dir,
+        target: target.to_path_buf(),
     };
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -732,7 +744,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
 
         let staged = stage(&target, b"new").unwrap();
-        staged.commit(&target).unwrap();
+        staged.commit().unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
         assert_eq!(mode(&target), 0o710);
         let left: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().collect();
@@ -770,6 +782,29 @@ mod tests {
         // With the sticky bit, others may not rename what is not theirs.
         std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
         assert!(stage(&target, b"x").is_ok());
+    }
+
+    /// Staged through a link, the binary lands where the checked path
+    /// leads, whatever the link points at by the time it is committed.
+    #[test]
+    #[cfg(unix)]
+    fn stages_and_commits_through_the_checked_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let other = tmp.path().join("other");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let staged = stage(&link.join("gitignore-sync"), b"new").unwrap();
+        let expected = real.canonicalize().unwrap().join("gitignore-sync");
+        assert_eq!(staged.target(), expected);
+        // Redirected meanwhile: the commit still goes where it was checked.
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        staged.commit().unwrap();
+        assert_eq!(std::fs::read(&expected).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&other).unwrap().count(), 0);
     }
 
     #[test]

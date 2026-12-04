@@ -75,24 +75,45 @@ free() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 # $1 as one shell word, for a command the user copies.
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-# Print the first directory — $1 or one of its ancestors — through which
-# another user could swap what $1 holds, and succeed; fail if there is none.
-# Exposed: owned by another user than you or root, or writable by everyone
-# or by a group other than the owner's own private one (gid = uid = you, as
-# a umask of 002 under user private groups leaves it). An ancestor with the
-# sticky bit is fine: others cannot rename what is not theirs.
+# Whether group $1 is shown to hold no one but this user: it exists, lists
+# no other member, and is no other account's primary group. Without getent
+# that cannot be shown, and the group counts as shared.
+group_private() {
+  command -v getent >/dev/null 2>&1 || return 1
+  entry="$(getent group "$1")" || return 1
+  name="$(id -un)"
+  for member in $(printf '%s\n' "$entry" | cut -d: -f4 | tr ',' ' '); do
+    [ "$member" = "$name" ] || return 1
+  done
+  others="$(getent passwd | awk -F: -v g="$1" -v me="$(id -u)" '$4 == g && $3 != me { print; exit }')"
+  [ -z "$others" ]
+}
+
+# Prints the directory, $1 itself (as `pwd -P` resolves it) or an ancestor,
+# through which someone other than this user could swap what $1 holds, and
+# succeeds; fails when there is none. Exposed: owned by another user than
+# you or root, writable by everyone, or writable by a group not shown to be
+# yours alone (group_private). An ancestor with the sticky bit is fine:
+# others cannot rename what is not theirs. A directory it cannot look at is
+# printed too.
 exposed() {
   me="$(id -u)"
-  path="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  if ! path="$(cd "$1" 2>/dev/null && pwd -P)"; then
+    printf '%s\n' "$1"
+    return 0
+  fi
   depth=0
   while :; do
-    line="$(ls -ldn "$path" 2>/dev/null)" || return 1
+    if ! line="$(ls -ldn "$path" 2>/dev/null)"; then
+      printf '%s\n' "$path"
+      return 0
+    fi
     perms="$(printf '%s\n' "$line" | awk '{ print $1 }')"
     uid="$(printf '%s\n' "$line" | awk '{ print $3 }')"
     gid="$(printf '%s\n' "$line" | awk '{ print $4 }')"
     open=0
     [ "$(printf '%s' "$perms" | cut -c9)" = w ] && open=1
-    if [ "$(printf '%s' "$perms" | cut -c6)" = w ] && { [ "$gid" != "$uid" ] || [ "$uid" != "$me" ]; }; then
+    if [ "$(printf '%s' "$perms" | cut -c6)" = w ] && ! group_private "$gid"; then
       open=1
     fi
     case "$(printf '%s' "$perms" | cut -c10)" in
@@ -282,6 +303,9 @@ main() {
   if open="$(exposed "$dir")"; then
     die "${open} can be written by other users. Install into a directory only you can write to."
   fi
+  # From here on the path that was checked, never links in the one given.
+  given="$dir"
+  dir="$(cd "$dir" && pwd -P)" || die "could not resolve ${dir}"
   # mv would move the binary into a directory of that name instead.
   if [ -d "${dir}/${BIN}" ]; then
     die "${dir}/${BIN} is a directory. Nothing was installed."
@@ -317,8 +341,8 @@ main() {
   fi
 
   case ":${PATH}:" in
-  *":${dir}:"*) ;;
-  *) warn "${dir} is not on your PATH. Add it, e.g.: export PATH=$(quote "$dir"):\"\$PATH\"" ;;
+  *":${dir}:"* | *":${given}:"*) ;;
+  *) warn "${given} is not on your PATH. Add it, e.g.: export PATH=$(quote "$given"):\"\$PATH\"" ;;
   esac
 
   say "installed ${BIN} ${version}"

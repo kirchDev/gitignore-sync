@@ -53,7 +53,8 @@ pub fn path() -> Option<PathBuf> {
 
 /// The cache directory, if it is this user's alone: a real directory, not a
 /// link, owned by this user, writable by no one else, below no directory
-/// others could write through ([`crate::install::exposed`]). Anyone who
+/// others could write through — as the path that was checked
+/// ([`crate::install::private_dir`]), which every later access goes through. Anyone who
 /// could write there could show a false version or hide a real one.
 /// `create` makes a missing one, private; reading never creates it.
 fn dir(create: bool) -> Option<PathBuf> {
@@ -78,7 +79,7 @@ fn dir(create: bool) -> Option<PathBuf> {
             return None;
         }
     }
-    crate::install::exposed(&dir).is_none().then_some(dir)
+    crate::install::private_dir(&dir).ok()
 }
 
 pub fn now() -> u64 {

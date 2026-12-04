@@ -498,6 +498,18 @@ fn install_binary(
     before: &Found,
     force: bool,
 ) -> Installed {
+    // From here on the checked path, never links in the one given.
+    let path = match crate::install::private_dir(path.parent().unwrap_or(Path::new("."))) {
+        Ok(dir) => dir.join(path.file_name().unwrap_or_default()),
+        Err(open) => {
+            ui::error(&format!(
+                "{} can be written by other users. Nothing was replaced.",
+                open.display()
+            ));
+            return Installed::Failed;
+        }
+    };
+    let path = path.as_path();
     let _lock = match lock_target(path) {
         Ok(lock) => lock,
         Err(e) => {
@@ -541,7 +553,7 @@ fn install_binary(
         ui::error("Interrupted. Nothing was replaced.");
         return Installed::Failed;
     }
-    if let Err(e) = staged.commit(path) {
+    if let Err(e) = staged.commit() {
         ui::error(&format!(
             "Could not replace {}: {e}. Nothing was replaced.",
             path.display()
@@ -686,8 +698,12 @@ fn standalone_dir() -> Option<PathBuf> {
         .map(|h| PathBuf::from(h).join(".local").join("bin"))
 }
 
+/// Whether `dir` is on the PATH, under any spelling that leads to it.
 fn on_path_dirs(dir: &Path) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|p| p == dir))
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let dir = real(dir);
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|p| real(&p) == dir))
 }
 
 /// Whether `entry` (a `gitignore-sync` or `gis` on the PATH or in the
@@ -845,14 +861,18 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
-    // Before anything there is run or replaced.
-    if let Some(open) = crate::install::exposed(&dir) {
-        ui::error(&format!(
-            "{} can be written by other users, so gitignore-sync will not install below it. Set GITIGNORE_SYNC_INSTALL_DIR to a directory only you can write to. Nothing was changed.",
-            open.display()
-        ));
-        return Ok(1);
-    }
+    // Before anything there is looked at or replaced; from here on the
+    // checked path, never links in the one configured.
+    let dir = match crate::install::private_dir(&dir) {
+        Ok(dir) => dir,
+        Err(open) => {
+            ui::error(&format!(
+                "{} can be written by other users, so gitignore-sync will not install below it. Set GITIGNORE_SYNC_INSTALL_DIR to a directory only you can write to. Nothing was changed.",
+                open.display()
+            ));
+            return Ok(1);
+        }
+    };
     let before = match plan_switch(install, &dir) {
         Ok(found) => found,
         Err(reason) => {
