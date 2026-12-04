@@ -36,7 +36,7 @@ set -eu
 REPO="kirchDev/gitignore-sync"
 BIN="gitignore-sync"
 ALIAS="gis"
-WORKFLOW="${REPO}/.github/workflows/release-please.yml"
+WORKFLOW="${REPO}/.github/workflows/release.yml"
 
 # The release key. Also in minisign.pub, Cargo.toml and the binary;
 # tests/signing.rs fails when they differ.

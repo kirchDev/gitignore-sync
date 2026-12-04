@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-name: Release Please
+name: Release
 
 on:
   push:
@@ -85,7 +85,7 @@ jobs:
       - name: Refuse to release without the signing key
         run: |
           if [ "$MINISIGN_SECRET_KEY_BWS_ID" = 00000000-0000-0000-0000-000000000000 ]; then
-            echo '::error::MINISIGN_SECRET_KEY_BWS_ID is still the placeholder. Create the Bitwarden secret with the minisign secret key and set its id in release-please.yml. Nothing was released to crates.io or npm.'
+            echo '::error::MINISIGN_SECRET_KEY_BWS_ID is still the placeholder. Create the Bitwarden secret with the minisign secret key and set its id in release.yml. Nothing was released to crates.io or npm.'
             exit 1
           fi
 

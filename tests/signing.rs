@@ -60,8 +60,8 @@ fn the_binary_carries_the_release_key_for_self_update() {
 fn the_release_workflow_signs_the_trusted_comment_self_update_checks() {
     let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${digest}");
     assert!(
-        read(".github/workflows/release-please.yml").contains(&format!("-t \"{expected}\"")),
-        "release-please.yml signs another trusted comment than src/release.rs checks"
+        read(".github/workflows/release.yml").contains(&format!("-t \"{expected}\"")),
+        "release.yml signs another trusted comment than src/release.rs checks"
     );
 }
 
@@ -70,7 +70,7 @@ fn install_sh_checks_the_same_trusted_comment() {
     let expected = gitignore_sync::release::trusted_comment("${tag}", "${archive}", "${actual}");
     assert!(
         read("install.sh").contains(&format!("[ \"$signed\" = \"{expected}\" ]")),
-        "install.sh checks another trusted comment than release-please.yml signs"
+        "install.sh checks another trusted comment than release.yml signs"
     );
 }
 
@@ -85,7 +85,7 @@ fn the_readme_prints_the_release_key() {
 
 #[test]
 fn the_npm_job_packs_only_archives_signed_for_this_release() {
-    let workflow = read(".github/workflows/release-please.yml");
+    let workflow = read(".github/workflows/release.yml");
     let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${have}");
     assert!(
         workflow.contains(&format!("[ \"$signed\" != \"{expected}\" ]")),
@@ -101,7 +101,7 @@ fn a_release_stays_a_draft_until_it_is_signed() {
         serde_json::from_str(&read("release-please-config.json")).unwrap();
     assert_eq!(config["draft"], true);
     assert_eq!(config["force-tag-creation"], true);
-    let workflow = read(".github/workflows/release-please.yml");
+    let workflow = read(".github/workflows/release.yml");
     assert!(workflow.contains("major-alias: false"));
     let publish = workflow
         .find("gh release edit \"$TAG\" --draft=false")

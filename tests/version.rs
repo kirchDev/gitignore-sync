@@ -64,7 +64,7 @@ fn the_readme_documents_what_this_release_ships() {
         root.join("install.sh").is_file(),
         "the raw URL needs install.sh"
     );
-    let workflow = read(".github/workflows/release-please.yml");
+    let workflow = read(".github/workflows/release.yml");
     assert!(
         workflow.contains("for f in gitignore-sync-*.tar.gz install.sh SHA256SUMS; do"),
         "the release no longer signs install.sh"

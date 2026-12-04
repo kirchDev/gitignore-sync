@@ -139,7 +139,7 @@ runs:
         # covers every archive of the release, so it must name this one with
         # this digest: another platform's archive cannot pass for it.
         attested="$(gh attestation verify "$DIR/$ARCHIVE" --repo kirchDev/gitignore-sync \
-          --signer-workflow kirchDev/gitignore-sync/.github/workflows/release-please.yml \
+          --signer-workflow kirchDev/gitignore-sync/.github/workflows/release.yml \
           --source-digest "$COMMIT" --deny-self-hosted-runners --format json \
           --jq "[.[].verificationResult.statement.subject[] | select(.name == \"${ARCHIVE}\" and .digest.sha256 == \"${actual}\")] | length")"
         if [ "${attested:-0}" -lt 1 ]; then

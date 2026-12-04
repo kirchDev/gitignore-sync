@@ -3,7 +3,7 @@
 # The release binaries, built one way for two callers: a pull request that
 # touches the build proves every platform still produces a working binary,
 # that install.sh installs it and that the npm packages run it; and
-# `release-please.yml` calls this with a tag and signs, attests and attaches
+# `release.yml` calls this with a tag and signs, attests and attaches
 # what it built. One file, so the check and the release cannot drift apart.
 
 name: Binaries
@@ -149,7 +149,7 @@ jobs:
           REL="$SRV/v${version}"
           mkdir -p "$REL"
           cp ./*.tar.gz "$REL/"
-          # Signed the way release-please.yml signs, trusted comment included.
+          # Signed the way release.yml signs, trusted comment included.
           sign() {
             ( cd "$REL" && sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS )
             for f in "$REL"/*.tar.gz; do
