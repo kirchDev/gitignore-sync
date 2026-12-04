@@ -26,3 +26,4 @@ to it.
 | [ADR-0011](/adr/0011-ship-one-native-rust-binary-instead-of-node-single-executables)        | Ship one native Rust binary instead of Node single executables                     | accepted   | 2026-12-04 |
 | [ADR-0012](/adr/0012-let-the-action-download-and-verify-the-release-binary)                 | Let the action download and verify the release binary                              | accepted   | 2026-12-04 |
 | [ADR-0013](/adr/0013-go-online-only-to-update-and-cache-outside-the-repository)             | Go online only to update, and cache outside the repository                         | accepted   | 2026-12-04 |
+| [ADR-0014](/adr/0014-sign-releases-and-attest-their-provenance)                             | Sign releases and attest their provenance                                          | accepted   | 2026-12-04 |
