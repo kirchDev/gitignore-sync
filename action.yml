@@ -13,40 +13,99 @@ inputs:
     default: '.'
   version:
     description: >-
-      Version of @kirchdev/gitignore-sync to run. Pin it so a new release cannot turn a
-      green pipeline red on its own.
+      Version of gitignore-sync to run, such as 0.7.0. Pin it so a new release
+      cannot turn a green pipeline red on its own.
     required: false
     default: 'latest'
-  node-version:
-    description: 'Node version used to run the CLI.'
+  token:
+    description: >-
+      Token for the GitHub API: resolving `latest`, downloading the release and
+      verifying its attestation. The workflow's own token is enough.
     required: false
-    default: '24'
+    default: ${{ github.token }}
 
 outputs:
   status:
     description: '"in-sync" or "drifted".'
     value: ${{ steps.check.outputs.status }}
 
-# A composite action rather than a bundled JavaScript one: this wraps a single
-# published CLI whose exit code is the whole result. Bundling the tool into
-# dist/index.js would mean shipping the same code twice and keeping the two in
-# step — see kirchDev/coverage-report for the case where bundling does earn its
-# keep, because that action writes comments and check runs of its own.
+# A composite action that downloads the release binary: no Node, no npx, no
+# registry. The binary is checked against the release's SHA256SUMS and its
+# build provenance attestation before it is cached, and runs from the cache on
+# later jobs. The exit code of `check` is the whole result.
 runs:
   using: 'composite'
   steps:
-    - uses: actions/setup-node@v7
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GIS_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64) target=x86_64-unknown-linux-musl ;;
+          Linux-ARM64) target=aarch64-unknown-linux-musl ;;
+          macOS-X64) target=x86_64-apple-darwin ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          *)
+            echo "::error::gitignore-sync ships no binary for ${RUNNER_OS} ${RUNNER_ARCH}. Use a Linux or macOS runner."
+            exit 1
+            ;;
+        esac
+        if [ "$GIS_VERSION" = latest ]; then
+          tag="$(gh release view --repo kirchDev/gitignore-sync --json tagName --jq .tagName)"
+        else
+          tag="v${GIS_VERSION#v}"
+        fi
+        {
+          echo "tag=${tag}"
+          echo "target=${target}"
+          echo "dir=${RUNNER_TOOL_CACHE}/gitignore-sync/${tag}/${target}"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v6
       with:
-        node-version: ${{ inputs.node-version }}
+        path: ${{ steps.resolve.outputs.dir }}
+        key: gitignore-sync-${{ steps.resolve.outputs.tag }}-${{ steps.resolve.outputs.target }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ steps.resolve.outputs.tag }}
+        TARGET: ${{ steps.resolve.outputs.target }}
+        DIR: ${{ steps.resolve.outputs.dir }}
+      run: |
+        set -euo pipefail
+        archive="gitignore-sync-${TARGET}.tar.gz"
+        download="${RUNNER_TEMP}/gitignore-sync-download"
+        rm -rf "$download" && mkdir -p "$download" "$DIR"
+        gh release download "$TAG" --repo kirchDev/gitignore-sync --dir "$download" \
+          --pattern "$archive" --pattern SHA256SUMS
+        cd "$download"
+        expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS)"
+        actual="$(shasum -a 256 "$archive" | cut -d ' ' -f 1)"
+        if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+          echo "::error::${archive} does not match the release's SHA256SUMS."
+          exit 1
+        fi
+        # Built by this repository's release workflow, not merely uploaded
+        # to its release page.
+        gh attestation verify "$archive" --repo kirchDev/gitignore-sync \
+          --signer-workflow kirchDev/gitignore-sync/.github/workflows/release-please.yml
+        tar -xzf "$archive" -C "$DIR" gitignore-sync
+        chmod 755 "$DIR/gitignore-sync"
 
     - id: check
       shell: bash
       env:
+        GIS_BIN: ${{ steps.resolve.outputs.dir }}/gitignore-sync
         GIS_DIR: ${{ inputs.directory }}
-        GIS_VERSION: ${{ inputs.version }}
       run: |
         set -o pipefail
-        if npx --yes "@kirchdev/gitignore-sync@${GIS_VERSION}" check "${GIS_DIR}" 2>&1 | tee "${RUNNER_TEMP}/gitignore-sync.log"; then
+        if "$GIS_BIN" check "$GIS_DIR" 2>&1 | tee "${RUNNER_TEMP}/gitignore-sync.log"; then
           echo 'status=in-sync' >> "${GITHUB_OUTPUT}"
         else
           echo 'status=drifted' >> "${GITHUB_OUTPUT}"
