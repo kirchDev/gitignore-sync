@@ -27,6 +27,15 @@ fn source_key() -> String {
 }
 
 #[test]
+fn install_sh_carries_the_release_key() {
+    let key = source_key();
+    assert!(
+        read("install.sh").contains(&format!("\nPUBKEY=\"{key}\"\n")),
+        "install.sh's PUBKEY differs from minisign.pub"
+    );
+}
+
+#[test]
 fn cargo_toml_carries_the_release_key_for_binstall() {
     let key = source_key();
     assert!(
