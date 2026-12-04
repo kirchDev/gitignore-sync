@@ -114,6 +114,9 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// The background refresh of the update notice's cache
+    #[command(name = "__refresh-update-check", hide = true)]
+    RefreshUpdateCheck,
     /// Describe this installation: version, how it was built, and the repo it sees
     Info {
         /// Repository directory
@@ -162,7 +165,16 @@ fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let outcome = match Cli::parse_from(&args).command {
+    let command = Cli::parse_from(&args).command;
+    // Machine output and self-update's own report carry no notice.
+    let notice = !matches!(
+        command,
+        Command::SelfUpdate { .. }
+            | Command::RefreshUpdateCheck
+            | Command::Audit { json: true, .. }
+            | Command::Info { json: true, .. }
+    );
+    let outcome = match command {
         Command::Init {
             dir,
             stacks,
@@ -213,7 +225,14 @@ fn run() -> ExitCode {
             force,
         }),
         Command::Info { dir, json } => commands::info::run(&dir, json),
+        Command::RefreshUpdateCheck => {
+            gitignore_sync::update_notice::refresh();
+            Ok(0)
+        }
     };
+    if notice {
+        gitignore_sync::update_notice::after_run(commands::info::build_flags);
+    }
 
     match outcome {
         Ok(0) => ExitCode::SUCCESS,

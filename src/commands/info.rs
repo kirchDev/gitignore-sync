@@ -165,7 +165,7 @@ fn detect_build(resolved: Option<&str>) -> Build {
 
 /// `(linked, built from sources without git)` for this process, which
 /// install detection needs to tell a dev build from an installed one.
-pub(crate) fn build_flags() -> (bool, bool) {
+pub fn build_flags() -> (bool, bool) {
     let build = detect_build(resolve_binary().resolved.as_deref());
     (
         build.kind == BuildKind::Linked,

@@ -62,3 +62,26 @@ pub fn write(latest: &str) {
         let _ = std::fs::remove_file(&staged);
     }
 }
+
+/// Beside the cache: touched before each background refresh, so a refresh
+/// that fails offline waits a day like one that succeeded.
+fn attempt_path() -> Option<PathBuf> {
+    Some(path()?.with_file_name("update-check.attempt"))
+}
+
+/// When the last background refresh started, in Unix seconds.
+pub fn attempted_at() -> Option<u64> {
+    let modified = std::fs::metadata(attempt_path()?).ok()?.modified().ok()?;
+    modified
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
+}
+
+pub fn mark_attempt() {
+    let Some(path) = attempt_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, now().to_string());
+}

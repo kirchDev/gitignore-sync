@@ -611,9 +611,11 @@ fn in_pty(cmd: &mut Command, keys: &str) -> Option<(Option<i32>, String)> {
         .spawn()
         .ok()?;
     let mut stdin = child.stdin.take().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    stdin.write_all(keys.as_bytes()).unwrap();
-    stdin.flush().unwrap();
+    if !keys.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let _ = stdin.write_all(keys.as_bytes());
+        let _ = stdin.flush();
+    }
     let output = child.wait_with_output().unwrap();
     drop(stdin);
     Some((
@@ -706,4 +708,161 @@ fn switching_keeps_pnpms_install_while_the_new_one_is_off_the_path() {
         "{screen}"
     );
     assert!(!pnpm.exists(), "pnpm was touched");
+}
+
+// The update notice. It needs a terminal on stderr, so these run in a pty.
+
+#[cfg(target_os = "linux")]
+fn cache(sb: &Sandbox, latest: &str, checked_at: u64) {
+    let dir = sb.root.join("cache/gitignore-sync");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("update-check.json"),
+        format!(r#"{{"checkedAt":{checked_at},"latest":"{latest}"}}"#),
+    )
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[cfg(target_os = "linux")]
+fn noticed(sb: &Sandbox, bin: &Path, args: &[&str], env: &[(&str, &str)]) -> Option<String> {
+    let mut cmd = sb.command(bin);
+    cmd.args(args).env_remove("GITIGNORE_SYNC_NO_UPDATE_CHECK");
+    for (key, value) in env {
+        cmd.env(key, value);
+    }
+    in_pty(&mut cmd, "").map(|(_, screen)| screen)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_notice_follows_the_output_in_a_terminal() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now());
+    let Some(screen) = noticed(&sb, &bin, &["list"], &[]) else {
+        return;
+    };
+    assert!(
+        screen.ends_with(&format!(
+            "ℹ gitignore-sync 9.9.9 is available (you have {VERSION}). Run gitignore-sync self-update\n"
+        )),
+        "{screen}"
+    );
+    // CI=false and CI=0 say it is not a CI.
+    for ci in ["false", "0"] {
+        let screen = noticed(&sb, &bin, &["list"], &[("CI", ci)]).unwrap();
+        assert!(screen.contains("is available"), "CI={ci}: {screen}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_notice_stays_off_where_it_would_be_noise() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now());
+    type Case<'a> = (&'a [&'a str], &'a [(&'a str, &'a str)]);
+    let quiet: &[Case] = &[
+        (&["list"], &[("CI", "true")]),
+        (&["list"], &[("TF_BUILD", "True")]),
+        (&["list"], &[("JENKINS_URL", "http://ci")]),
+        (&["list"], &[("TEAMCITY_VERSION", "2026.1")]),
+        (&["list"], &[("NO_UPDATE_NOTIFIER", "1")]),
+        (&["list"], &[("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")]),
+        (&["info", "--json"], &[]),
+        (&["audit", "--json"], &[]),
+        (&["--version"], &[]),
+        (&["self-update", "--print"], &[]),
+    ];
+    for (args, env) in quiet {
+        let Some(screen) = noticed(&sb, &bin, args, env) else {
+            return;
+        };
+        assert!(
+            !screen.contains("is available"),
+            "{args:?} {env:?}: {screen}"
+        );
+    }
+    // Nor when stderr is no terminal.
+    let o = run(sb
+        .command(&bin)
+        .arg("list")
+        .env_remove("GITIGNORE_SYNC_NO_UPDATE_CHECK"));
+    assert!(!err(&o).contains("is available"), "{}", err(&o));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_notice_skips_installs_the_user_cannot_update() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    cache(&sb, "9.9.9", now());
+    let npx =
+        sb.place("home/.npm/_npx/0a1b/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let Some(screen) = noticed(&sb, &npx, &["list"], &[]) else {
+        return;
+    };
+    assert!(!screen.contains("is available"), "{screen}");
+    let dev = noticed(
+        &sb,
+        Path::new(env!("CARGO_BIN_EXE_gitignore-sync")),
+        &["list"],
+        &[],
+    )
+    .unwrap();
+    assert!(!dev.contains("is available"), "{dev}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let file = sb.root.join("cache/gitignore-sync/update-check.json");
+    let Some(screen) = noticed(&sb, &bin, &["list"], &[]) else {
+        return;
+    };
+    // Nothing cached yet, so nothing to say; the refresh runs detached.
+    assert!(!screen.contains("is available"), "{screen}");
+    let mut text = String::new();
+    for _ in 0..250 {
+        text = std::fs::read_to_string(&file).unwrap_or_default();
+        if !text.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(text.contains(r#""latest":"9.9.9""#), "{text:?}");
+    assert!(
+        sb.root
+            .join("cache/gitignore-sync/update-check.attempt")
+            .exists()
+    );
+    // The next run reads it.
+    let screen = noticed(&sb, &bin, &["list"], &[]).unwrap();
+    assert!(screen.contains("9.9.9 is available"), "{screen}");
+
+    // A day-old cache whose refresh fails offline: tried once, then the
+    // attempt holds the next one back for a day.
+    cache(&sb, "9.9.9", now() - 2 * 24 * 60 * 60);
+    std::fs::remove_file(sb.root.join("cache/gitignore-sync/update-check.attempt")).unwrap();
+    let offline = [("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1")];
+    noticed(&sb, &bin, &["list"], &offline).unwrap();
+    let attempt = sb.root.join("cache/gitignore-sync/update-check.attempt");
+    assert!(attempt.exists());
+    let first = std::fs::metadata(&attempt).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    noticed(&sb, &bin, &["list"], &offline).unwrap();
+    assert_eq!(
+        std::fs::metadata(&attempt).unwrap().modified().unwrap(),
+        first,
+        "a second refresh started within the day"
+    );
 }
