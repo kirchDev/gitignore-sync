@@ -12,9 +12,11 @@ use gitignore_sync::VERSION;
 use sha2::{Digest, Sha256};
 
 type Routes = Arc<Mutex<HashMap<String, (u16, Vec<u8>)>>>;
+/// Run once when their path is first asked for, before the answer.
+type Hooks = Arc<Mutex<HashMap<String, Box<dyn FnOnce() + Send>>>>;
 
 /// A minimal HTTP/1.1 server: one response per connection, then close.
-fn serve(routes: Routes) -> String {
+fn serve(routes: Routes, hooks: Hooks) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -32,6 +34,10 @@ fn serve(routes: Routes) -> String {
                 }
             }
             let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let hook = hooks.lock().unwrap().remove(&path);
+            if let Some(hook) = hook {
+                hook();
+            }
             let (status, body) = routes
                 .lock()
                 .unwrap()
@@ -117,6 +123,7 @@ struct Sandbox {
     key: minisign::KeyPair,
     fakebin: PathBuf,
     routes: Routes,
+    hooks: Hooks,
 }
 
 /// The release's binary: prints its version, and leaves a mark in $HOME
@@ -129,7 +136,8 @@ impl Sandbox {
         let root = tmp.path().canonicalize().unwrap();
         let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         let routes: Routes = Arc::default();
-        let server = serve(routes.clone());
+        let hooks: Hooks = Arc::default();
+        let server = serve(routes.clone(), hooks.clone());
         {
             let mut routes = routes.lock().unwrap();
             routes.insert(
@@ -187,6 +195,7 @@ impl Sandbox {
             key,
             fakebin,
             routes,
+            hooks,
         }
     }
 
@@ -1143,4 +1152,30 @@ fn refuses_to_update_in_a_directory_every_user_may_write() {
         out(&run(Command::new(&bin).arg("--version"))),
         format!("{VERSION}\n")
     );
+}
+
+/// Two updates race: while this one downloads 9.9.9, another run puts
+/// 9.9.10 in place. This one must not roll it back.
+#[test]
+fn a_slower_update_never_rolls_back_a_faster_one() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let target = gitignore_sync::release::target().unwrap();
+    let (path, newer) = (bin.clone(), sb.root.join("newer"));
+    sb.hooks.lock().unwrap().insert(
+        format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz"),
+        Box::new(move || {
+            std::fs::write(&newer, "#!/bin/sh\necho 9.9.10\n").unwrap();
+            make_executable(&newer);
+            std::fs::rename(&newer, &path).unwrap();
+        }),
+    );
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        out(&o).contains("was updated to 9.9.10 by another run meanwhile. Nothing was replaced."),
+        "{}",
+        out(&o)
+    );
+    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.10\n");
 }

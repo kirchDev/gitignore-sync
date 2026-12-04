@@ -200,7 +200,7 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
         return Ok(code);
     }
     match install.kind {
-        InstallKind::Curl => replace_in_place(install, &latest, options.yes),
+        InstallKind::Curl => replace_in_place(install, &latest, options.yes, options.force),
         InstallKind::Cargo => run_manager(install, &latest, options.yes),
         _ => choose_npm_path(install, &latest, options.yes),
     }
@@ -383,10 +383,77 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// How [`install_binary`] ended.
+enum Installed {
+    Replaced,
+    /// Another run put `latest` or newer there since this one decided to
+    /// update: nothing was replaced. Holds the version found.
+    Meanwhile(String),
+    /// Reported; nothing was replaced.
+    Failed,
+}
+
+/// What the binary at `path` reports as its version, if it runs.
+fn version_at(path: &Path) -> Option<String> {
+    let output = Command::new(path)
+        .arg("--version")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// Updates of one install take turns: an advisory lock on its directory,
+/// held from the last look at the target to the rename. A file system
+/// without locks goes unlocked.
+fn lock_target(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let handle = std::fs::File::open(dir)?;
+    match handle.lock() {
+        Ok(()) => Ok(Some(handle)),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Put a verified binary at `path`: staged privately beside it
-/// ([`release::stage`]), run once, then renamed over it. Reports and returns
-/// `false` on failure, with `path` untouched and nothing left behind.
-fn install_binary(path: &Path, binary: &[u8], latest: &str) -> bool {
+/// ([`release::stage`]), run once, then renamed over it — under
+/// [`lock_target`], and only if `path` still holds `expected`, the version
+/// the decision to update was made on (`None`: nothing there). If another
+/// run replaced it meanwhile with `latest` or newer, nothing is replaced;
+/// with an older version, the update goes ahead. `force` replaces anyway.
+fn install_binary(
+    path: &Path,
+    binary: &[u8],
+    latest: &str,
+    expected: Option<&str>,
+    force: bool,
+) -> Installed {
+    let _lock = match lock_target(path) {
+        Ok(lock) => lock,
+        Err(e) => {
+            ui::error(&format!(
+                "Could not lock {}: {e}. Nothing was replaced.",
+                path.parent().unwrap_or(path).display()
+            ));
+            return Installed::Failed;
+        }
+    };
+    let now = path.exists().then(|| version_at(path)).flatten();
+    if now.as_deref() != expected && !force {
+        let ahead = now.as_deref().is_some_and(|v| {
+            matches!(
+                (Version::parse(v), Version::parse(latest)),
+                (Some(a), Some(b)) if a >= b
+            )
+        });
+        if let (true, Some(now)) = (ahead, now) {
+            return Installed::Meanwhile(now);
+        }
+    }
     let staged = match release::stage(path, binary) {
         Ok(staged) => staged,
         Err(e) => {
@@ -394,31 +461,26 @@ fn install_binary(path: &Path, binary: &[u8], latest: &str) -> bool {
                 "Could not prepare the update next to {}: {e}. Nothing was replaced.",
                 path.display()
             ));
-            return false;
+            return Installed::Failed;
         }
     };
-    let runs = Command::new(staged.path())
-        .arg("--version")
-        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
-        .output()
-        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == latest);
-    if !runs {
+    if version_at(staged.path()).as_deref() != Some(latest) {
         ui::error(&format!(
             "The downloaded {latest} does not run on this machine. Nothing was replaced."
         ));
-        return false;
+        return Installed::Failed;
     }
     if let Err(e) = staged.commit(path) {
         ui::error(&format!(
             "Could not replace {}: {e}. Nothing was replaced.",
             path.display()
         ));
-        return false;
+        return Installed::Failed;
     }
-    true
+    Installed::Replaced
 }
 
-fn replace_in_place(install: &Install, latest: &str, yes: bool) -> Outcome {
+fn replace_in_place(install: &Install, latest: &str, yes: bool, force: bool) -> Outcome {
     let Some(path) = install.binary.clone() else {
         ui::error("Could not tell where this binary lives. Nothing was replaced.");
         return Ok(1);
@@ -430,11 +492,20 @@ fn replace_in_place(install: &Install, latest: &str, yes: bool) -> Outcome {
     let Some(binary) = download_verified(latest) else {
         return Ok(1);
     };
-    if !install_binary(&path, &binary, latest) {
-        return Ok(1);
+    match install_binary(&path, &binary, latest, Some(crate::VERSION), force) {
+        Installed::Replaced => {
+            ui::success(&format!("Updated to {latest}."));
+            Ok(0)
+        }
+        Installed::Meanwhile(now) => {
+            ui::success(&format!(
+                "{} was updated to {now} by another run meanwhile. Nothing was replaced.",
+                tilde(&path.to_string_lossy())
+            ));
+            Ok(0)
+        }
+        Installed::Failed => Ok(1),
     }
-    ui::success(&format!("Updated to {latest}."));
-    Ok(0)
 }
 
 /// Run the owning manager's command, its output straight to the terminal.
@@ -544,14 +615,22 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
+    let path = dir.join("gitignore-sync");
+    let before = path.exists().then(|| version_at(&path)).flatten();
     let Some(binary) = download_verified(latest) else {
         return Ok(1);
     };
-    let path = dir.join("gitignore-sync");
-    if !install_binary(&path, &binary, latest) {
-        return Ok(1);
+    match install_binary(&path, &binary, latest, before.as_deref(), false) {
+        Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
+        Installed::Meanwhile(now) => step(
+            "install",
+            &dim(&format!(
+                "{} already holds {now}",
+                tilde(&path.to_string_lossy())
+            )),
+        ),
+        Installed::Failed => return Ok(1),
     }
-    step("install", &tilde(&path.to_string_lossy()));
 
     let alias = dir.join("gis");
     if alias.symlink_metadata().is_err() {
