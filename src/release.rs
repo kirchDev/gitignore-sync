@@ -53,6 +53,9 @@ const MAX_REDIRECTS: usize = 5;
 const METADATA_LIMIT: u64 = 1024 * 1024;
 /// The most a release archive, and the binary inside it, may weigh.
 const ARCHIVE_LIMIT: u64 = 64 * 1024 * 1024;
+/// The most the unpacked tar stream may weigh, headers, long names and
+/// every other entry included: the binary plus room for the rest.
+const UNPACKED_LIMIT: u64 = ARCHIVE_LIMIT + METADATA_LIMIT;
 
 const API_VAR: &str = "GITIGNORE_SYNC_API_URL";
 const DOWNLOAD_VAR: &str = "GITIGNORE_SYNC_DOWNLOAD_URL";
@@ -352,7 +355,9 @@ pub fn verify(
 
 /// The `gitignore-sync` executable inside a release archive.
 pub fn unpack(archive: &[u8]) -> Result<Vec<u8>, Failure> {
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    // Capped as a whole, not only the entry kept: tar reads a GNU long name
+    // or a PAX header into memory before any entry can be looked at.
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive).take(UNPACKED_LIMIT));
     let entries = tar.entries().map_err(|e| Failure::Archive(e.to_string()))?;
     for entry in entries {
         let mut entry = entry.map_err(|e| Failure::Archive(e.to_string()))?;
@@ -786,6 +791,36 @@ mod tests {
             .unwrap();
         let archive = builder.into_inner().unwrap().finish().unwrap();
         assert!(matches!(unpack(&archive), Err(Failure::Archive(e)) if e.contains("over")));
+    }
+
+    /// Whatever comes before the binary counts too: a stream that unpacks
+    /// past the limit ends there.
+    #[test]
+    fn unpacks_no_stream_over_the_limit() {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut header = tar::Header::new_gnu();
+        header.set_size(UNPACKED_LIMIT);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(
+                &mut header,
+                "padding",
+                std::io::repeat(0).take(UNPACKED_LIMIT),
+            )
+            .unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "gitignore-sync", &b"exe"[..])
+            .unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+        assert!(matches!(unpack(&archive), Err(Failure::Archive(_))));
     }
 
     fn tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
