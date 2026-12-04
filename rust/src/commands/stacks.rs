@@ -3,7 +3,7 @@
 //! convenience over an edit you could also make by hand.
 
 use super::report::report;
-use super::{Outcome, no_region};
+use super::{Outcome, no_region, refuse_newer};
 use crate::gitignore::markers::dedup;
 use crate::gitignore::{parse, read_stacks, reconcile, render, with_stacks};
 use crate::io::{gitignore_path, read_gitignore, write_gitignore};
@@ -30,6 +30,9 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
     let doc = parse(&text)?;
     if !doc.has_region {
         return Ok(no_region(&file));
+    }
+    if let Some(code) = refuse_newer(&file, &doc) {
+        return Ok(code);
     }
 
     if mode == Mode::Add {

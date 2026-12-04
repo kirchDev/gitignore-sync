@@ -1,5 +1,5 @@
 use super::report::report;
-use super::{Outcome, no_region};
+use super::{Outcome, newer_than_binary, no_region};
 use crate::discover::{FoundKind, Options, find_gitignores};
 use crate::gitignore::{parse, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore, read_text};
@@ -32,6 +32,10 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         for found in &managed {
             let text = read_text(&found.file)?;
             let result = reconcile(&parse(&text)?);
+            if newer_than_binary(&found.relative, &result.newer_sections) {
+                drifted += 1;
+                continue;
+            }
             report(&result);
             if render(&result.document) == text {
                 ui::success(&format!("{} is in sync.", found.relative));
@@ -56,6 +60,9 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
     }
 
     let result = reconcile(&doc);
+    if newer_than_binary(&file, &result.newer_sections) {
+        return Ok(1);
+    }
     report(&result);
 
     if render(&result.document) != text {

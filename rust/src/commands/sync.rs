@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::report::report;
-use super::{Outcome, no_region};
+use super::{Outcome, no_region, refuse_newer};
 use crate::detect::{detect, stacks_of};
 use crate::gitignore::{parse, read_stacks, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore, write_gitignore};
@@ -14,6 +14,9 @@ pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
     let doc = parse(&text)?;
     if !doc.has_region {
         return Ok(no_region(&file));
+    }
+    if let Some(code) = refuse_newer(&file, &doc) {
+        return Ok(code);
     }
 
     let result = reconcile(&doc);

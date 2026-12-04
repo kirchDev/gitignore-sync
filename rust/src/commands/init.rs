@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use super::Outcome;
 use super::prompt::{StackPrompt, can_prompt, confirm, prompt_stacks};
 use super::report::report;
+use super::{Outcome, refuse_newer};
 use crate::detect::{committed_only, detect, stacks_of};
 use crate::gitignore::markers::{DIVIDER, stacks_line};
 use crate::gitignore::{Document, parse, reconcile, render};
@@ -37,6 +37,9 @@ pub fn run(args: Args<'_>) -> Outcome {
             cyan("sync")
         ));
         return Ok(1);
+    }
+    if let Some(code) = refuse_newer(&file, &existing) {
+        return Ok(code);
     }
 
     let found = detect(dir);

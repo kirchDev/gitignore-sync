@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use super::prompt::{StackPrompt, can_prompt, prompt_stacks};
 use super::report::report;
 use super::sync::write_or_print;
-use super::{Outcome, no_region};
+use super::{Outcome, no_region, refuse_newer};
 use crate::detect::detect;
 use crate::gitignore::markers::stacks_line;
 use crate::gitignore::{parse, read_stacks, reconcile, render, with_stacks};
@@ -20,6 +20,9 @@ pub fn run(dir: &str, dry_run: bool) -> Outcome {
     // a region there is nothing to edit however you invoked this.
     if !doc.has_region {
         return Ok(no_region(&file));
+    }
+    if let Some(code) = refuse_newer(&file, &doc) {
+        return Ok(code);
     }
     if !can_prompt() {
         ui::error(&format!(

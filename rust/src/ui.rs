@@ -76,6 +76,11 @@ pub fn error(s: &str) {
     emit(std::io::stderr().lock(), &format!("{} {s}", red("✖")));
 }
 
+/// An indented follow-up line under a warning or an error, on stderr with it.
+pub fn detail(s: &str) {
+    emit(std::io::stderr().lock(), &format!("  {s}"));
+}
+
 pub fn join_with<S: AsRef<str>>(items: &[S], paint: fn(&str) -> String, sep: &str) -> String {
     items
         .iter()
