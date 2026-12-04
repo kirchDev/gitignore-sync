@@ -461,3 +461,58 @@ fn a_write_replaces_the_file_whole_and_keeps_its_mode_and_link() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// Every report with `--json` also comes as `--format yaml`: the same
+/// structure, so read back it is the same value. Strings that YAML would
+/// misread bare — a stack named `yes`, a directory named `123` or `on` —
+/// come back as strings.
+#[test]
+fn yaml_reports_read_back_as_their_json() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["123", "on", "no: way", "# not a comment", "ü"] {
+        let sub = dir.path().join(name);
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(".gitignore"), "yes\nnull\n~\n.DS_Store\n").unwrap();
+    }
+    fs::write(
+        dir.path().join(".gitignore"),
+        "# region gitignore-sync\n# stacks: core\n# ─────────────────────────────────────────\n\n# region core@v1\n.DS_Store\n# endregion\n\n# endregion\n\nyes\n",
+    )
+    .unwrap();
+    for args in [
+        &["info"][..],
+        &["audit", "--recursive", "."][..],
+        &["audit", "123", "on", "no: way", "# not a comment", "ü"][..],
+    ] {
+        let json = bin(dir.path(), &[args, &["--json"]].concat());
+        let yaml = bin(dir.path(), &[args, &["--format", "yaml"]].concat());
+        let format_json = bin(dir.path(), &[args, &["--format", "json"]].concat());
+        assert_eq!(json.status.code(), yaml.status.code(), "{args:?}");
+        assert_eq!(json.stdout, format_json.stdout, "{args:?}");
+        let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        let yaml_text = stdout(&yaml);
+        let yaml: serde_json::Value = serde_saphyr::from_str(&yaml_text).unwrap();
+        assert_eq!(yaml, json, "{args:?}\n{yaml_text}");
+    }
+}
+
+#[test]
+fn json_and_format_yaml_together_are_a_usage_error() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in [&["info"][..], &["audit"][..], &["self-update"][..]] {
+        let out = bin(
+            dir.path(),
+            &[command, &["--json", "--format", "yaml"]].concat(),
+        );
+        assert_eq!(out.status.code(), Some(2), "{command:?}");
+        assert!(
+            stderr(&out)
+                .contains("--json is short for --format json and contradicts --format yaml"),
+            "{}",
+            stderr(&out)
+        );
+        assert!(out.stdout.is_empty());
+        let out = bin(dir.path(), &[command, &["--format", "toml"]].concat());
+        assert_eq!(out.status.code(), Some(2), "{command:?}");
+    }
+}

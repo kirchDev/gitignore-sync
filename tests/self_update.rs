@@ -963,7 +963,10 @@ fn the_notice_stays_off_where_it_would_be_noise() {
         (&["list"], &[("NO_UPDATE_NOTIFIER", "1")]),
         (&["list"], &[("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")]),
         (&["info", "--json"], &[]),
+        (&["info", "--format", "json"], &[]),
+        (&["info", "--format", "yaml"], &[]),
         (&["audit", "--json"], &[]),
+        (&["audit", "--format", "yaml"], &[]),
         (&["--version"], &[]),
         (&["self-update", "--print"], &[]),
     ];
@@ -1554,4 +1557,19 @@ fn the_switch_does_not_cover_another_packages_gis() {
         "{screen}"
     );
     assert!(target.join("gis").symlink_metadata().is_err());
+}
+
+/// `--format yaml` says what `--json` says, read back.
+#[test]
+fn self_update_reports_the_same_in_yaml() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let json = run(sb.command(&bin).args(["self-update", "--json"]));
+    let yaml = run(sb.command(&bin).args(["self-update", "--format", "yaml"]));
+    assert_eq!(json.status.code(), Some(1));
+    assert_eq!(yaml.status.code(), Some(1));
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let yaml: serde_json::Value = serde_saphyr::from_str(&out(&yaml)).unwrap();
+    assert_eq!(yaml, json);
+    assert_eq!(yaml["latest"], "9.9.9");
 }

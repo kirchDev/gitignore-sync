@@ -146,7 +146,7 @@ Why the zeros: `rust` matches a root `Cargo.toml` only (the Tauri crate under `s
 - **`node_modules` and `dist` belong to `node`**, not `core` or `go`; `dist/` and `build/` stay out of `python`.
 - **`octane` and `php@v2` / `laravel@v2` use their installer's or skeleton's exact spelling**, so a fresh install is absorbed rather than reported as an equivalence. `/auth.json`, `.phpactor.json` and `/.phpstan.cache` are `php`'s; `/storage/pail` is the only `storage/` path a template may name. The skeleton's editor and agent lines (`/.codex`, `/.cursor/`, `/.nova`, `/.zed`) are in neither.
 - **Deliberately absent:** `composer.lock`, `.terraform.lock.hcl`, `Chart.lock`, a bare `charts/` (`helm` names `**/charts/*.tgz` only), `*.jar`, `*.py[cod]`, a `java` or `maven` stack (the JVM stack is `gradle`), a `prisma` stack. See [`docs/1.concepts/4.templates.md`](docs/1.concepts/4.templates.md).
-- **Measure before adding a stack:** `gitignore-sync audit <dirs…>` runs the real `reconcile` with every stack declared and reports what is left (`--json` available). Use it rather than reimplementing the semantics. A stack that moves the number by one line ships only on its tool's word; otherwise it is a free-zone rule. Steps: [`docs/2.guides/3.add-a-stack.md`](docs/2.guides/3.add-a-stack.md).
+- **Measure before adding a stack:** `gitignore-sync audit <dirs…>` runs the real `reconcile` with every stack declared and reports what is left (`--json`, or `--format json|yaml`). Use it rather than reimplementing the semantics. A stack that moves the number by one line ships only on its tool's word; otherwise it is a free-zone rule. Steps: [`docs/2.guides/3.add-a-stack.md`](docs/2.guides/3.add-a-stack.md).
 
 ## Nested `.gitignore`s
 

@@ -294,7 +294,7 @@ fn render_pretty(info: &Info) -> String {
 }
 
 /// Describe this installation: version, how it was built, and the repo it sees.
-pub fn run(dir: &str, json: bool) -> Outcome {
+pub fn run(dir: &str, format: Option<super::Format>) -> Outcome {
     let binary = resolve_binary();
     let order = stack_order();
     let build = detect_build(binary.resolved.as_deref());
@@ -337,8 +337,8 @@ pub fn run(dir: &str, json: bool) -> Outcome {
         },
         repository: inspect_repository(dir)?,
     };
-    if json {
-        ui::print(&(serde_json::to_string_pretty(&info)? + "\n"));
+    if let Some(format) = format {
+        super::emit(&info, format)?;
     } else {
         ui::print(&render_pretty(&info));
     }

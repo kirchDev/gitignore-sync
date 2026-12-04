@@ -26,6 +26,32 @@ impl<E: Display> From<E> for Failure {
 
 pub type Outcome = Result<i32, Failure>;
 
+/// A machine-readable report format: `--format json|yaml`, with `--json`
+/// short for `--format json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    Json,
+    Yaml,
+}
+
+/// `value` as `format`, ending in one newline. Both come from the same serde
+/// structure, so they carry the same keys in the same order; YAML quotes
+/// every string another reader could take for something else (`yes`, `no`,
+/// `on`, `~`, `123`, `: x`, `# x`, the empty string).
+pub fn render<T: serde::Serialize>(value: &T, format: Format) -> Result<String, Failure> {
+    let text = match format {
+        Format::Json => serde_json::to_string_pretty(value)?,
+        Format::Yaml => serde_saphyr::to_string(value)?,
+    };
+    Ok(format!("{}\n", text.trim_end_matches('\n')))
+}
+
+/// Print `value` as `format` on stdout.
+pub fn emit<T: serde::Serialize>(value: &T, format: Format) -> Result<(), Failure> {
+    crate::ui::print(&render(value, format)?);
+    Ok(())
+}
+
 /// The message every command that needs a region gives when there is none.
 pub(crate) fn no_region(file: &str) -> i32 {
     crate::ui::error(&format!(
@@ -104,4 +130,130 @@ pub fn write_checked(dir: &str, file: &str, before: &str, output: &str) -> Outco
     crate::io::write_gitignore(dir, output)?;
     crate::ui::success(&format!("Wrote {file}"));
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Strings a YAML reader would take for a boolean, a null, a number, a
+    /// date, a comment, a mapping, an anchor or a block, if left bare.
+    const TRICKY: &[&str] = &[
+        "yes",
+        "no",
+        "on",
+        "off",
+        "y",
+        "n",
+        "Y",
+        "N",
+        "true",
+        "False",
+        "~",
+        "null",
+        "NULL",
+        "",
+        " ",
+        "123",
+        "-1",
+        "1.0",
+        "1e3",
+        "0x1F",
+        "0o7",
+        ".inf",
+        "-.inf",
+        ".nan",
+        "2026-12-04",
+        "12:30",
+        ": x",
+        "a: b",
+        "a:b",
+        "# c",
+        "a #b",
+        "- x",
+        "-",
+        "? x",
+        "*a",
+        "&a",
+        "!t",
+        "%p",
+        "@at",
+        "`bt",
+        "|",
+        ">",
+        "> f",
+        "{a}",
+        "[a]",
+        "'q'",
+        "\"d\"",
+        "<<",
+        "=",
+        " lead",
+        "trail ",
+        "line\nbreak",
+        "tab\there",
+        "ü ✓ 日本 🦀",
+        "\u{feff}bom",
+        "\\back",
+    ];
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Sample<'a> {
+        strings: &'a [&'a str],
+        keyed: std::collections::BTreeMap<&'a str, &'a str>,
+        none: Option<&'a str>,
+        number: u64,
+        fraction: f64,
+        flag: bool,
+        empty: Vec<String>,
+        nested: Nested,
+    }
+
+    #[derive(serde::Serialize)]
+    struct Nested {
+        path: &'static str,
+    }
+
+    /// YAML read back is exactly what JSON says, key order included.
+    #[test]
+    fn yaml_reads_back_as_the_json_says() {
+        let sample = Sample {
+            strings: TRICKY,
+            keyed: TRICKY.iter().map(|s| (*s, *s)).collect(),
+            none: None,
+            number: 18_446_744_073_709_551_615,
+            fraction: 12.5,
+            flag: true,
+            empty: Vec::new(),
+            nested: Nested {
+                path: "/home/o'neil/my bin",
+            },
+        };
+        let json: serde_json::Value =
+            serde_json::from_str(&render(&sample, Format::Json).unwrap()).unwrap();
+        let yaml = render(&sample, Format::Yaml).unwrap();
+        let back: serde_json::Value = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(back, json, "{yaml}");
+        // serde_json's map sorts keys, so the order is read off the text:
+        // the top level, as each format writes it.
+        let json_text = render(&sample, Format::Json).unwrap();
+        let json_keys: Vec<&str> = json_text
+            .lines()
+            .filter_map(|l| l.strip_prefix("  \"")?.split_once("\":").map(|(k, _)| k))
+            .collect();
+        let yaml_keys: Vec<&str> = yaml
+            .lines()
+            .filter(|l| !l.starts_with([' ', '-']))
+            .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim_matches('"')))
+            .collect();
+        assert_eq!(yaml_keys, json_keys);
+        assert_eq!(
+            json_keys,
+            [
+                "strings", "keyed", "none", "number", "fraction", "flag", "empty", "nested"
+            ]
+        );
+        assert!(yaml.ends_with('\n') && !yaml.ends_with("\n\n"));
+    }
 }

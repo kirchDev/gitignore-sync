@@ -2,7 +2,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use gitignore_sync::commands::{self, stacks::Mode};
+use gitignore_sync::commands::{self, Format, stacks::Mode};
 use gitignore_sync::{VERSION, ui};
 
 #[derive(Parser)]
@@ -92,21 +92,19 @@ enum Command {
         /// Measure framework stubs too, instead of listing them as skipped
         #[arg(long)]
         include_stubs: bool,
-        /// Emit a machine-readable JSON report
-        #[arg(long)]
-        json: bool,
+        #[command(flatten)]
+        machine: Machine,
     },
     /// Update gitignore-sync the way it was installed — never with sudo
     SelfUpdate {
-        /// Only report whether a newer version exists (exit 1 when outdated); changes no install, only refreshes the update notice's cache
+        /// Only report whether a newer version exists (exit 1 when outdated); changes no install, only refreshes the update notice's cache. --json and --format imply it
         #[arg(long)]
         check: bool,
         /// Print the update command for this install, without going online
         #[arg(long)]
         print: bool,
-        /// Emit a machine-readable JSON report (implies --check)
-        #[arg(long)]
-        json: bool,
+        #[command(flatten)]
+        machine: Machine,
         /// Update without asking; under npm, pnpm, yarn or bun, stay with that manager
         #[arg(short, long)]
         yes: bool,
@@ -122,10 +120,44 @@ enum Command {
         /// Repository directory
         #[arg(default_value = ".")]
         dir: String,
-        /// Emit a machine-readable JSON report
-        #[arg(long)]
-        json: bool,
+        #[command(flatten)]
+        machine: Machine,
     },
+}
+
+/// `--format json|yaml`, and `--json` as its short form.
+#[derive(clap::Args)]
+struct Machine {
+    /// Emit a machine-readable report in this format
+    #[arg(long, value_enum, value_name = "FORMAT")]
+    format: Option<Format>,
+    /// Emit a machine-readable JSON report, the same as --format json
+    #[arg(long)]
+    json: bool,
+}
+
+impl Machine {
+    /// The format asked for, if any. `--json` with `--format yaml` asks for
+    /// two things at once: a usage error, as clap reports them.
+    fn format(&self) -> Option<Format> {
+        match (self.json, self.format) {
+            (true, Some(Format::Yaml)) => {
+                use clap::CommandFactory;
+                Cli::command()
+                    .error(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "--json is short for --format json and contradicts --format yaml",
+                    )
+                    .exit()
+            }
+            (true, _) => Some(Format::Json),
+            (false, format) => format,
+        }
+    }
+
+    fn wanted(&self) -> bool {
+        self.json || self.format.is_some()
+    }
 }
 
 #[derive(clap::Args)]
@@ -166,14 +198,13 @@ fn run() -> ExitCode {
     }
 
     let command = Cli::parse_from(&args).command;
-    // Machine output and self-update's own report carry no notice.
-    let notice = !matches!(
-        command,
-        Command::SelfUpdate { .. }
-            | Command::RefreshUpdateCheck
-            | Command::Audit { json: true, .. }
-            | Command::Info { json: true, .. }
-    );
+    // Machine output, in any format, and self-update's own report carry no
+    // notice.
+    let notice = match &command {
+        Command::SelfUpdate { .. } | Command::RefreshUpdateCheck => false,
+        Command::Audit { machine, .. } | Command::Info { machine, .. } => !machine.wanted(),
+        _ => true,
+    };
     let outcome = match command {
         Command::Init {
             dir,
@@ -203,28 +234,28 @@ fn run() -> ExitCode {
             min_files,
             recursive,
             include_stubs,
-            json,
+            machine,
         } => commands::audit::run(commands::audit::Args {
             dirs: &dirs,
             min_files: &min_files,
             recursive,
             include_stubs,
-            json,
+            format: machine.format(),
         }),
         Command::SelfUpdate {
             check,
             print,
-            json,
+            machine,
             yes,
             force,
         } => commands::self_update::run(&commands::self_update::Options {
             check,
             print,
-            json,
+            format: machine.format(),
             yes,
             force,
         }),
-        Command::Info { dir, json } => commands::info::run(&dir, json),
+        Command::Info { dir, machine } => commands::info::run(&dir, machine.format()),
         Command::RefreshUpdateCheck => {
             gitignore_sync::update_notice::refresh();
             Ok(0)

@@ -120,7 +120,8 @@ pub struct Args<'a> {
     pub min_files: &'a str,
     pub recursive: bool,
     pub include_stubs: bool,
-    pub json: bool,
+    /// A machine-readable report instead of the table.
+    pub format: Option<super::Format>,
 }
 
 pub fn run(args: Args<'_>) -> Outcome {
@@ -234,8 +235,8 @@ pub fn run(args: Args<'_>) -> Outcome {
         skipped,
     };
 
-    if args.json {
-        ui::print(&(serde_json::to_string_pretty(&report)? + "\n"));
+    if let Some(format) = args.format {
+        super::emit(&report, format)?;
         return Ok(0);
     }
 

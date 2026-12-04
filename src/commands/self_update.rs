@@ -21,7 +21,8 @@ use crate::version::{Version, is_outdated};
 pub struct Options {
     pub check: bool,
     pub print: bool,
-    pub json: bool,
+    /// A machine-readable report (implies `check`).
+    pub format: Option<super::Format>,
     pub yes: bool,
     pub force: bool,
 }
@@ -81,7 +82,13 @@ struct Report<'a> {
     error: Option<String>,
 }
 
-fn print_json(install: &Install, latest: Option<&str>, error: Option<String>) -> Outcome {
+/// The report `--json` / `--format` prints.
+fn print_json(
+    install: &Install,
+    latest: Option<&str>,
+    error: Option<String>,
+    format: super::Format,
+) -> Outcome {
     let outdated = latest.is_some_and(|l| is_outdated(crate::VERSION, l));
     let report = Report {
         current: crate::VERSION,
@@ -95,7 +102,7 @@ fn print_json(install: &Install, latest: Option<&str>, error: Option<String>) ->
         blocker: install.blocker(),
         error,
     };
-    ui::print(&(serde_json::to_string_pretty(&report)? + "\n"));
+    super::emit(&report, format)?;
     Ok(i32::from(outdated || report.error.is_some()))
 }
 
@@ -123,7 +130,7 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
             }
         });
     }
-    if install.kind == InstallKind::Linked && !options.check && !options.json {
+    if install.kind == InstallKind::Linked && !options.check && options.format.is_none() {
         ui::warn("This is a dev build linked from a git work tree. Update it with git pull.");
         return Ok(1);
     }
@@ -134,8 +141,8 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
             latest
         }
         Err(e) => {
-            if options.json {
-                return print_json(install, None, Some(e.to_string()));
+            if let Some(format) = options.format {
+                return print_json(install, None, Some(e.to_string()), format);
             }
             ui::error(&format!("Could not look up the latest version: {e}."));
             if let Some(command) = install.command(None) {
@@ -147,8 +154,8 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
             return Ok(1);
         }
     };
-    if options.json {
-        return print_json(install, Some(&latest), None);
+    if let Some(format) = options.format {
+        return print_json(install, Some(&latest), None, format);
     }
     let current = crate::VERSION;
     let outdated = is_outdated(current, &latest);
