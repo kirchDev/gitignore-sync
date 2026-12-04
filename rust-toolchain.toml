@@ -1,5 +1,6 @@
-# The gate (`pnpm check:rust`) needs rustfmt and clippy wherever it runs, CI
-# included, whose runners bring rustup but not every component.
+# The gate (`pnpm check`) needs rustfmt and clippy wherever it runs, CI
+# included, whose runners bring rustup but not every component. The channel
+# is `stable`, the current stable release, not a fixed compiler version.
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy"]

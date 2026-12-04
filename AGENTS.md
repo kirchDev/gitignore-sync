@@ -81,7 +81,7 @@ templates         → REGISTRY: stack → [Template]   // data, compiled into th
 - Repository files are read and written only in `src/io.rs`, `src/detect.rs`, `src/discover.rs` and the `check`, `audit` and `info` commands. Keep the commands (`init`, `edit`, `add`, `remove`, `sync`, `check`, `list`, `audit`, `info`) thin over the pure parts.
 - **Network access lives in `src/release.rs` only**, reached from `self-update` and the update notice's background refresh — GitHub's release hosts over HTTPS, every redirect hop checked ([ADR-0013](docs/99.adr/0013-go-online-only-to-update-and-cache-outside-the-repository.md)). `init`, `sync` and `check` never go online, and templates are never fetched. Tests use the local server in `tests/self_update.rs`, never the real network.
 - **The update path writes outside the repository only:** the cache in `src/update_check.rs` (`$XDG_CACHE_HOME/gitignore-sync/`), the binary being replaced (`src/release.rs` staging, `src/commands/self_update.rs`). `src/install.rs` works out how this copy was installed; `self-update` never uses `sudo`.
-- **Nothing installs or replaces a binary before its minisign signature and trusted comment verify** ([ADR-0014](docs/99.adr/0014-sign-releases-and-attest-their-provenance.md)).
+- **Nothing installs or replaces a binary before its minisign signature and trusted comment verify** ([ADR-0014](docs/99.adr/0014-sign-releases-and-attest-their-provenance.md)). The one deliberate exception is `install.sh --skip-signature` (neither `minisign` nor `gh` on the machine): SHA-256 only, said on every run. Keep it opt-in.
 - `check` is the CI gate: dry run, reports drift and duplicates, exits non-zero on deviation.
 - `info` describes the installation, not the file: `linked / dev build`, `installed release` or `single executable`.
 - `edit`, `add` and `remove` only rewrite the `# stacks:` line and re-render.
@@ -175,7 +175,7 @@ A recursive scan never walks into generated output. The skip list derives from t
 
 ## Conventions
 
-- **Rust stable, edition 2024** — the channel and components are pinned in `rust-toolchain.toml`. Run cargo with `--locked`.
+- **Rust stable, edition 2024** — `rust-toolchain.toml` sets the `stable` channel (no fixed compiler version) and its components. Run cargo with `--locked`.
 - **Node 24, pnpm 12 for the maintenance tooling only** — pinned via `.nvmrc`, `engines` and `packageManager`. Nothing that ships runs on Node except the npm launcher. Not Bun. `pnpm-workspace.yaml` sets the 3-day `minimumReleaseAge` and the isolated linker; leave `pmOnFail` unset (the file says why).
 - **oxc**, not eslint/prettier: `.oxlintrc.json`, `.oxfmtrc.json`.
 - **The TypeScript in `scripts/` and `*.config.ts` stays under `erasableSyntaxOnly`** — no enums, no parameter properties — so it runs directly on Node 24. Imports carry `.ts` extensions.
