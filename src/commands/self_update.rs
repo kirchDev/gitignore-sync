@@ -421,15 +421,13 @@ fn version_at(path: &Path) -> Option<String> {
 
 /// Updates of one install take turns: an advisory lock on its directory,
 /// held from the last look at the target to the rename. A file system
-/// without locks goes unlocked.
-fn lock_target(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+/// without locks fails here: two unlocked updates could roll each other
+/// back.
+fn lock_target(path: &Path) -> std::io::Result<std::fs::File> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let handle = std::fs::File::open(dir)?;
-    match handle.lock() {
-        Ok(()) => Ok(Some(handle)),
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
-        Err(e) => Err(e),
-    }
+    handle.lock()?;
+    Ok(handle)
 }
 
 /// Put a verified binary at `path`: staged privately beside it
@@ -455,7 +453,21 @@ fn install_binary(
             return Installed::Failed;
         }
     };
-    let now = path.exists().then(|| version_at(path)).flatten();
+    let now = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // Something is there: it must say which release it is, or what
+        // would be replaced is unknown.
+        _ => match version_at(path).filter(|v| crate::version::release_version(v).is_some()) {
+            Some(version) => Some(version),
+            None => {
+                ui::error(&format!(
+                    "{} does not run as a gitignore-sync release, so it is unclear what would be replaced. Nothing was replaced.",
+                    path.display()
+                ));
+                return Installed::Failed;
+            }
+        },
+    };
     if now.as_deref() != expected && !force {
         let ahead = now.as_deref().is_some_and(|v| {
             matches!(

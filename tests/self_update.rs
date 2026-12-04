@@ -1545,6 +1545,34 @@ fn refuses_to_update_below_a_directory_others_may_write() {
     }
 }
 
+/// While this update downloads, something that does not say which release
+/// it is takes the binary's place: what would be replaced is unclear, so
+/// nothing is.
+#[test]
+fn an_unclear_target_is_not_replaced() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let target = gitignore_sync::release::target().unwrap();
+    let (path, other) = (bin.clone(), sb.root.join("other"));
+    let there = "#!/bin/sh\nexit 3\n";
+    sb.hooks.lock().unwrap().insert(
+        format!("/dl/v9.9.9/gitignore-sync-{target}.tar.gz"),
+        Box::new(move || {
+            std::fs::write(&other, there).unwrap();
+            make_executable(&other);
+            std::fs::rename(&other, &path).unwrap();
+        }),
+    );
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains("unclear what would be replaced. Nothing was replaced."),
+        "{}",
+        err(&o)
+    );
+    assert_eq!(std::fs::read_to_string(&bin).unwrap(), there);
+}
+
 /// Two updates race: while this one downloads 9.9.9, another run puts
 /// 9.9.10 in place. This one must not roll it back.
 #[test]
