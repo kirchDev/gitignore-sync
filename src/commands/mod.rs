@@ -35,7 +35,7 @@ pub(crate) fn no_region(file: &str) -> i32 {
 }
 
 /// The command that updates this binary, for messages that ask for it.
-pub(crate) const UPDATE_COMMAND: &str = "gitignore-sync self-update";
+pub const UPDATE_COMMAND: &str = "gitignore-sync self-update";
 
 /// Refuse to rewrite a file a newer binary rendered: re-rendering it would
 /// quietly downgrade its blocks. Returns the exit code when it refused.

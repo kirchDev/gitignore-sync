@@ -38,8 +38,12 @@ try {
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.on(signal, () => {});
 
+// The wrapper's own path tells the binary which manager installed it, and
+// so what `self-update` should run: pnpm's lives under its global directory,
+// npm's under lib/node_modules, a project's under its node_modules.
+const env = { ...process.env, GITIGNORE_SYNC_NPM_BIN: process.argv[1] };
 const run = () =>
-  spawnSync(binary, process.argv.slice(2), { stdio: 'inherit' });
+  spawnSync(binary, process.argv.slice(2), { stdio: 'inherit', env });
 
 let result = run();
 // A package manager that dropped the executable bit on unpacking.
