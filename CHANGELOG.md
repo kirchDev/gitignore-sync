@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0](https://github.com/kirchDev/gitignore-sync/compare/v0.6.0...v0.7.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* gitignore-sync is now a native Rust binary for macOS and Linux (arm64, x64). The npm package no longer runs on Node: it launches a per-platform binary, so Windows is no longer supported. The GitHub Action needs release 0.7.0 or later. `info --json` no longer reports a `node` field, and command-line usage errors exit with code 2.
+
+### Features
+
+* rewrite the CLI as a native Rust binary ([#52](https://github.com/kirchDev/gitignore-sync/issues/52)) ([57bcede](https://github.com/kirchDev/gitignore-sync/commit/57bcede368a5c49d16158145586c00ff8dd2bb4b))
+
 ## [0.6.0](https://github.com/kirchDev/gitignore-sync/compare/v0.5.0...v0.6.0) (2026-10-15)
 
 
