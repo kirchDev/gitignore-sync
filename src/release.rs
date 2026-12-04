@@ -9,7 +9,7 @@
 //! this binary.
 
 use std::io::Read;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -18,9 +18,10 @@ const RELEASE_KEY_FILE: &str = include_str!("../minisign.pub");
 
 const API: &str = "https://api.github.com/repos/kirchDev/gitignore-sync";
 const DOWNLOADS: &str = "https://github.com/kirchDev/gitignore-sync/releases/download";
-/// How long asking for the latest version may take.
+/// How long asking for the latest version may take, redirects included.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long the download of one archive may take.
+/// How long downloading an archive, its SHA256SUMS and its signature may
+/// take together, redirects included.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The release archive's target triple for this build, if one is shipped.
@@ -131,10 +132,10 @@ fn redirect(from: &str, location: &str) -> String {
     format!("{dir}/{location}")
 }
 
-/// Redirects are followed by hand, each hop checked by [`check_url`].
-fn agent(timeout: Duration) -> ureq::Agent {
+/// Redirects are followed by hand, each hop checked by [`check_url`]. The
+/// time limit is set per request, from one deadline ([`get`]).
+fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
         .https_only(!cfg!(debug_assertions))
         .max_redirects(0)
         .http_status_as_error(false)
@@ -186,13 +187,41 @@ impl std::fmt::Display for Failure {
 }
 
 /// `url`'s body, at most `limit` bytes, following up to [`MAX_REDIRECTS`]
-/// redirects that each pass [`check_url`].
-fn get(agent: &ureq::Agent, url: &str, accept: &str, limit: u64) -> Result<Vec<u8>, Failure> {
-    let hosts = allowed_hosts();
+/// redirects that each pass [`check_url`] — all before `deadline`: each hop
+/// gets only the time that is left, so redirects cannot add up to more.
+fn get(
+    agent: &ureq::Agent,
+    url: &str,
+    accept: &str,
+    limit: u64,
+    deadline: Instant,
+) -> Result<Vec<u8>, Failure> {
+    get_within(agent, url, accept, limit, deadline, &allowed_hosts())
+}
+
+/// [`get`], against the given hosts.
+fn get_within(
+    agent: &ureq::Agent,
+    url: &str,
+    accept: &str,
+    limit: u64,
+    deadline: Instant,
+    hosts: &[String],
+) -> Result<Vec<u8>, Failure> {
     let mut at = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
-        check_url(&at, &hosts)?;
-        let mut response = match agent.get(&at).header("Accept", accept).call() {
+        check_url(&at, hosts)?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(Failure::Network(format!("{at} did not answer in time")));
+        }
+        let request = agent
+            .get(&at)
+            .header("Accept", accept)
+            .config()
+            .timeout_global(Some(left))
+            .build();
+        let mut response = match request.call() {
             Ok(r) => r,
             Err(ureq::Error::Timeout(_)) => {
                 return Err(Failure::Network(format!("{at} did not answer in time")));
@@ -232,10 +261,11 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str, limit: u64) -> Result<Vec<u
 pub fn latest_version() -> Result<String, Failure> {
     let url = format!("{}/releases/latest", base(API_VAR, API));
     let body = get(
-        &agent(LOOKUP_TIMEOUT),
+        &agent(),
         &url,
         "application/vnd.github+json",
         METADATA_LIMIT,
+        Instant::now() + LOOKUP_TIMEOUT,
     )?;
     let json: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|e| Failure::Network(format!("{url} sent no JSON: {e}")))?;
@@ -376,24 +406,28 @@ pub struct Fetched {
 pub fn fetch(version: &str, target: &str) -> Result<Fetched, Failure> {
     let name = archive_name(target);
     let base = format!("{}/v{version}", base(DOWNLOAD_VAR, DOWNLOADS));
-    let agent = agent(DOWNLOAD_TIMEOUT);
+    let agent = agent();
+    let deadline = Instant::now() + DOWNLOAD_TIMEOUT;
     let archive = get(
         &agent,
         &format!("{base}/{name}"),
         "application/octet-stream",
         ARCHIVE_LIMIT,
+        deadline,
     )?;
     let sums = get(
         &agent,
         &format!("{base}/SHA256SUMS"),
         "text/plain",
         METADATA_LIMIT,
+        deadline,
     )?;
     let signature = get(
         &agent,
         &format!("{base}/{name}.sig"),
         "text/plain",
         METADATA_LIMIT,
+        deadline,
     )?;
     Ok(Fetched {
         name,
@@ -614,6 +648,46 @@ mod tests {
         ] {
             assert!(check_url(bad, &hosts).is_err(), "{bad}");
         }
+    }
+
+    /// Five slow redirects must not each get the whole budget.
+    #[test]
+    #[cfg(debug_assertions)]
+    fn redirects_share_one_deadline() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 1024];
+                    let _ = stream.read(&mut buf);
+                    std::thread::sleep(Duration::from_millis(400));
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                });
+            }
+        });
+        let started = Instant::now();
+        let result = get_within(
+            &agent(),
+            &format!("http://127.0.0.1:{port}/start"),
+            "text/plain",
+            METADATA_LIMIT,
+            started + Duration::from_millis(1000),
+            &["127.0.0.1".to_owned()],
+        );
+        let took = started.elapsed();
+        match result {
+            Err(Failure::Network(e)) => assert!(e.contains("in time"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+        // It did follow redirects until the deadline, and stopped there:
+        // six hops at 400 ms each would take 2.4 s.
+        assert!(took >= Duration::from_millis(900), "{took:?}");
+        assert!(took < Duration::from_millis(1800), "{took:?}");
     }
 
     #[test]
