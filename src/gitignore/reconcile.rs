@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::markers::{match_section_marker, version_number};
 use super::parse::{parse, read_stacks};
 use super::types::{Document, ParseError, Section};
 use crate::js::{is_blank, is_comment, trim};
@@ -37,28 +38,56 @@ pub struct StaleSection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NewerSection {
     pub stack: String,
-    /// The version the marker names, e.g. 3 for `agents@v3`.
+    /// The version the marker names, e.g. 3 for `agents@v3`; saturated at
+    /// `u64::MAX`, so [`Self::marker`] is the one to show.
     pub version: u64,
+    /// The marker as written, without `# region`: `agents@v3`.
+    pub marker: String,
     /// The newest version this binary ships.
     pub known: u64,
 }
 
-/// Every section a newer binary wrote. Re-rendering one would quietly
-/// downgrade it — lines the newer template added would be "rescued" into the
-/// free zone and the marker rewritten to the older version — so the commands
-/// refuse to write, and `check` fails, while this is non-empty.
+fn newer(stack: &str, version: u64, marker: String) -> Option<NewerSection> {
+    let current = current_template(stack)?;
+    (version > current.version).then(|| NewerSection {
+        stack: stack.to_owned(),
+        version,
+        marker,
+        known: current.version,
+    })
+}
+
+/// Every section of the document a newer binary wrote. Re-rendering one would
+/// quietly downgrade it — lines the newer template added would be "rescued"
+/// into the free zone and the marker rewritten to the older version — so
+/// [`reconcile`] keeps such a block exactly as it is.
 pub fn newer_sections(doc: &Document) -> Vec<NewerSection> {
     doc.sections
         .iter()
-        .filter_map(|section| {
-            let current = current_template(&section.stack)?;
-            (section.version > current.version).then(|| NewerSection {
-                stack: section.stack.clone(),
-                version: section.version,
-                known: current.version,
-            })
-        })
+        .filter_map(|s| newer(&s.stack, s.version, format!("{}@v{}", s.stack, s.version)))
         .collect()
+}
+
+/// Every section marker anywhere in the text that names a version newer than
+/// this binary ships, spelled as written — also in a second managed region,
+/// which the parser reads as free zone. The commands refuse to write, and
+/// `check` fails, while this is non-empty.
+pub fn newer_markers(text: &str) -> Vec<NewerSection> {
+    let mut found: Vec<NewerSection> = Vec::new();
+    for line in text.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let Some((stack, digits)) = match_section_marker(line) else {
+            continue;
+        };
+        let marker = format!("{stack}@v{digits}");
+        if found.iter().any(|n| n.marker == marker) {
+            continue;
+        }
+        if let Some(n) = newer(stack, version_number(digits), marker) {
+            found.push(n);
+        }
+    }
+    found
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,12 +169,16 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     let mut rescued: Vec<String> = Vec::new();
     let mut stale_sections = Vec::new();
     let newer = newer_sections(doc);
-    let is_newer = |stack: &str| newer.iter().any(|n| n.stack == stack);
+    let is_newer = |section: &Section| {
+        newer
+            .iter()
+            .any(|n| n.stack == section.stack && n.version == section.version)
+    };
 
     for section in &doc.sections {
         // A newer binary's block: this one cannot tell that template's lines
         // from hand-written ones, so it rescues nothing and keeps the block.
-        if is_newer(&section.stack) {
+        if is_newer(section) {
             continue;
         }
         let shipped = template_at(&section.stack, section.version)
@@ -176,10 +209,15 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     // wins — `read_stacks` already deduplicates.
     let mut sections: Vec<Section> = Vec::new();
     for stack in &declared {
-        if is_newer(stack)
-            && let Some(existing) = doc.sections.iter().find(|s| &s.stack == stack)
-        {
-            sections.push(existing.clone());
+        // Every block a newer binary wrote for this stack stands in for the
+        // template: replacing it would be the downgrade.
+        let kept: Vec<&Section> = doc
+            .sections
+            .iter()
+            .filter(|s| &s.stack == stack && is_newer(s))
+            .collect();
+        if !kept.is_empty() {
+            sections.extend(kept.into_iter().cloned());
             continue;
         }
         if let Some(template) = current_template(stack) {
@@ -194,6 +232,13 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
         // block this binary simply does not understand.
         if let Some(existing) = doc.sections.iter().find(|s| &s.stack == stack) {
             sections.push(existing.clone());
+        }
+    }
+    // Not declared any more, but this binary cannot tell what dropping it
+    // would lose either: a newer block outlives its header entry here.
+    for section in &doc.sections {
+        if is_newer(section) && !declared.contains(&section.stack) {
+            sections.push(section.clone());
         }
     }
 

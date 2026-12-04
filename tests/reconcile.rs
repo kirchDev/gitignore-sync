@@ -313,3 +313,60 @@ fn reports_no_newer_section_for_a_current_or_stale_block() {
     assert!(r.newer_sections.is_empty());
     assert_eq!(r.stale_sections.len(), 1);
 }
+
+/// The whole rendered text, and a second pass that changes nothing.
+fn renders(input: &str, expected: &str) {
+    let once = common::run(input);
+    assert_eq!(once, expected);
+    assert_eq!(common::run(&once), once, "idempotent");
+}
+
+const HEAD: &str = "# region gitignore-sync\n";
+const DIV: &str = "# ─────────────────────────────────────────\n";
+
+#[test]
+fn keeps_a_newer_block_whose_stack_left_the_header() {
+    let next = gitignore_sync::templates::current_template("agents")
+        .unwrap()
+        .version
+        + 8;
+    let block = format!(
+        "# region agents@v{next}\n.claude/settings.local.json\nlocal-review-only\n# endregion\n"
+    );
+    let input = format!(
+        "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# endregion\n\n{block}\n# endregion\n"
+    );
+    renders(&input, &input);
+}
+
+#[test]
+fn keeps_the_newer_of_two_blocks_for_one_stack() {
+    let current = gitignore_sync::templates::current_template("agents")
+        .unwrap()
+        .version;
+    let next = current + 8;
+    let older =
+        format!("# region agents@v{current}\n.claude/settings.local.json\nmine\n# endregion\n");
+    let newer = format!(
+        "# region agents@v{next}\n.claude/settings.local.json\nlocal-review-only\n# endregion\n"
+    );
+    let input = format!("{HEAD}# stacks: agents\n{DIV}\n{older}\n{newer}\n# endregion\n");
+    // The older block's hand-written line is rescued as always; the newer
+    // block stands in for the template.
+    let expected = format!("{HEAD}# stacks: agents\n{DIV}\n{newer}\n# endregion\n\nmine\n");
+    renders(&input, &expected);
+}
+
+#[test]
+fn finds_a_newer_marker_anywhere_in_the_text_spelled_as_written() {
+    use gitignore_sync::gitignore::newer_markers;
+    let text = format!(
+        "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# endregion\n\n# endregion\n\n{HEAD}# region agents@v10\nx\n# endregion\n# endregion\n\n# region agents@v18446744073709551616\r\n# endregion\n"
+    );
+    let markers: Vec<String> = newer_markers(&text).into_iter().map(|n| n.marker).collect();
+    assert_eq!(
+        markers,
+        strings(&["agents@v10", "agents@v18446744073709551616"])
+    );
+    assert!(newer_markers("# region agents@v1\n# region nope@v99\n").is_empty());
+}

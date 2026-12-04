@@ -49,8 +49,9 @@ pub fn is_end(line: &str) -> bool {
     after_keyword(line, "endregion").is_some_and(only_spaces)
 }
 
-/// `^#\s*region\s+([A-Za-z0-9][\w.-]*)@v(\d+)\s*$` — a section marker.
-pub fn match_section_start(line: &str) -> Option<(String, u64)> {
+/// `^#\s*region\s+([A-Za-z0-9][\w.-]*)@v(\d+)\s*$` — a section marker, with
+/// its version digits as written.
+pub fn match_section_marker(line: &str) -> Option<(&str, &str)> {
     let rest = after_spaces(after_keyword(line, "region")?)?;
     if !rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
         return None;
@@ -67,9 +68,19 @@ pub fn match_section_start(line: &str) -> Option<(String, u64)> {
     if digits.is_empty() || !only_spaces(rest) {
         return None;
     }
-    // `Number("…")` never fails; a marker beyond u64 is not one we wrote.
-    let version = digits.parse().unwrap_or(u64::MAX);
-    Some((name.to_owned(), version))
+    Some((name, digits))
+}
+
+/// A section marker's version as a number. `Number("…")` never fails; a
+/// marker beyond u64 is not one we wrote, and saturates.
+pub fn version_number(digits: &str) -> u64 {
+    digits.parse().unwrap_or(u64::MAX)
+}
+
+/// [`match_section_marker`] with the version as a number.
+pub fn match_section_start(line: &str) -> Option<(String, u64)> {
+    let (name, digits) = match_section_marker(line)?;
+    Some((name.to_owned(), version_number(digits)))
 }
 
 pub fn outer_start_line() -> String {
