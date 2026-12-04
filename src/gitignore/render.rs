@@ -1,4 +1,4 @@
-use super::markers::{end_line, outer_start_line, section_start_line};
+use super::markers::{end_line, outer_start_line, section_marker_line};
 use super::types::Document;
 
 /// Document back to text. The managed region comes first, the free zone below
@@ -12,7 +12,7 @@ pub fn render(doc: &Document) -> String {
         out.extend(doc.header.iter().cloned());
         for section in &doc.sections {
             out.push(String::new());
-            out.push(section_start_line(&section.stack, section.version));
+            out.push(section_marker_line(section));
             out.extend(section.lines.iter().cloned());
             out.push(end_line().to_owned());
         }

@@ -7,6 +7,9 @@ pub struct Section {
     pub stack: String,
     /// Version from the marker (`node@v1` → 1), so `check` can spot a stale block.
     pub version: u64,
+    /// The marker's digits as written, kept only when they do not fit `u64`:
+    /// a block this binary carries over unchanged must keep its marker.
+    pub digits: Option<String>,
     /// Body lines, verbatim, markers excluded.
     pub lines: Vec<String>,
 }

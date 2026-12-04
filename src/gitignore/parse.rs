@@ -91,11 +91,12 @@ pub fn parse(text: &str) -> Result<Document, ParseError> {
             depth += 1;
             if depth == 2
                 && region.open.is_none()
-                && let Some((stack, version)) = match_section_start(line)
+                && let Some((stack, version, digits)) = match_section_start(line)
             {
                 region.open = Some(Section {
                     stack,
                     version,
+                    digits,
                     lines: Vec::new(),
                 });
                 continue;

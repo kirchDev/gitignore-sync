@@ -224,6 +224,7 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
             sections.push(Section {
                 stack: template.stack.to_owned(),
                 version: template.version,
+                digits: None,
                 lines: template.lines.iter().map(|l| (*l).to_owned()).collect(),
             });
             continue;

@@ -77,10 +77,17 @@ pub fn version_number(digits: &str) -> u64 {
     digits.parse().unwrap_or(u64::MAX)
 }
 
-/// [`match_section_marker`] with the version as a number.
-pub fn match_section_start(line: &str) -> Option<(String, u64)> {
+/// [`match_section_marker`] with the version as a number, and the digits as
+/// written when the number saturated.
+pub fn match_section_start(line: &str) -> Option<(String, u64, Option<String>)> {
     let (name, digits) = match_section_marker(line)?;
-    Some((name.to_owned(), version_number(digits)))
+    let version = version_number(digits);
+    let overflow = digits.parse::<u64>().is_err();
+    Some((
+        name.to_owned(),
+        version,
+        overflow.then(|| digits.to_owned()),
+    ))
 }
 
 pub fn outer_start_line() -> String {
@@ -89,6 +96,14 @@ pub fn outer_start_line() -> String {
 
 pub fn section_start_line(stack: &str, version: u64) -> String {
     format!("# region {stack}@v{version}")
+}
+
+/// A section's opening marker, with its original digits where it has them.
+pub fn section_marker_line(section: &super::types::Section) -> String {
+    match &section.digits {
+        Some(digits) => format!("# region {}@v{digits}", section.stack),
+        None => section_start_line(&section.stack, section.version),
+    }
 }
 
 pub fn end_line() -> &'static str {
@@ -174,11 +189,19 @@ mod tests {
         assert!(!is_end("# endregion x"));
         assert_eq!(
             match_section_start("# region node@v12"),
-            Some(("node".into(), 12))
+            Some(("node".into(), 12, None))
         );
         assert_eq!(
             match_section_start("# region a.b-c_d@v1 "),
-            Some(("a.b-c_d".into(), 1))
+            Some(("a.b-c_d".into(), 1, None))
+        );
+        assert_eq!(
+            match_section_start("# region future@v18446744073709552000"),
+            Some((
+                "future".into(),
+                u64::MAX,
+                Some("18446744073709552000".into())
+            ))
         );
         assert_eq!(match_section_start("# region -x@v1"), None);
         assert_eq!(match_section_start("# region node@v"), None);

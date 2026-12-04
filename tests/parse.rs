@@ -31,6 +31,7 @@ fn reads_a_section_with_its_stack_and_version() {
         vec![Section {
             stack: "node".into(),
             version: 1,
+            digits: None,
             lines: strings(&["node_modules"])
         }]
     );
