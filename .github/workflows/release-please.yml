@@ -148,10 +148,18 @@ jobs:
             dist/release/gitignore-sync-*.tar.gz
             dist/release/install.sh
 
+      # The npm job packs these very bytes, from this run, not whatever the
+      # release page holds by then.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-release
+          path: dist/release
+          if-no-files-found: error
+
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/release/* --clobber
+        run: gh release upload "$TAG" dist/release/* --clobber --repo "$GITHUB_REPOSITORY"
 
   crate:
     name: Publish to crates.io
@@ -206,15 +214,43 @@ jobs:
           fi
           npm --version
 
-      # The archives as released, checked against the signed SHA256SUMS: the
-      # npm packages carry the very bytes the release does.
-      - name: Fetch the released archives
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # The signed set from the assets job of this very run, not a fresh
+      # download from the release page, whose assets anyone with write access
+      # could have swapped in between.
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-release
+          path: dist/release
+
+      # Checked again before packing: every expected archive listed exactly
+      # once in SHA256SUMS, its digest matching, and its signature made by
+      # the committed key for this tag, this file and this digest.
+      - name: Verify the signed archives
+        working-directory: dist/release
         run: |
           set -euo pipefail
-          gh release download "$TAG" --dir dist/release --pattern 'gitignore-sync-*.tar.gz' --pattern SHA256SUMS
-          cd dist/release && sha256sum --check --ignore-missing SHA256SUMS
+          sudo apt-get update && sudo apt-get install -y minisign
+          minisign -V -q -p ../../minisign.pub -m SHA256SUMS -x SHA256SUMS.sig
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+            f="gitignore-sync-${target}.tar.gz"
+            listed="$(awk -v f="$f" '$2 == f || $2 == "*" f' SHA256SUMS | wc -l)"
+            if [ "$listed" -ne 1 ]; then
+              echo "::error::SHA256SUMS lists $f $listed times, not once."
+              exit 1
+            fi
+            want="$(awk -v f="$f" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS)"
+            have="$(sha256sum "$f" | cut -d ' ' -f 1)"
+            if [ "$want" != "$have" ]; then
+              echo "::error::$f does not match SHA256SUMS."
+              exit 1
+            fi
+            minisign -V -q -p ../../minisign.pub -m "$f" -x "$f.sig"
+            signed="$(sed -n 's/^trusted comment: //p' "$f.sig")"
+            if [ "$signed" != "gitignore-sync tag=${TAG} file=${f} sha256=${have}" ]; then
+              echo "::error::$f is signed for '$signed', not $TAG."
+              exit 1
+            fi
+          done
 
       - name: Build the packages
         run: node scripts/npm-packages.ts dist/release dist/npm

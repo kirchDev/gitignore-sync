@@ -82,3 +82,16 @@ fn the_readme_prints_the_release_key() {
         "README.md's verify-first command differs from minisign.pub"
     );
 }
+
+#[test]
+fn the_npm_job_packs_only_archives_signed_for_this_release() {
+    let workflow = read(".github/workflows/release-please.yml");
+    let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${have}");
+    assert!(
+        workflow.contains(&format!("[ \"$signed\" != \"{expected}\" ]")),
+        "the npm job checks another trusted comment than the release signs"
+    );
+    assert!(workflow.contains("name: signed-release"));
+    assert!(!workflow.contains("gh release download"));
+}
+
