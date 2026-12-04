@@ -304,6 +304,7 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
     match release::verify(
         &fetched.archive,
         &fetched.name,
+        &format!("v{latest}"),
         &fetched.sums,
         &fetched.signature,
         &key,
@@ -318,10 +319,15 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
             ),
         ),
         Err(e) => {
-            let what = if e == ReleaseFailure::Checksum {
-                format!("sha256 {}", ui::red("MISMATCH"))
-            } else {
-                format!("sha256 {}, signature {}", green("ok"), ui::red("MISMATCH"))
+            let what = match e {
+                ReleaseFailure::Checksum => format!("sha256 {}", ui::red("MISMATCH")),
+                ReleaseFailure::OtherRelease(_) => format!(
+                    "sha256 {}, signature {}, release {}",
+                    green("ok"),
+                    green("ok"),
+                    ui::red("MISMATCH")
+                ),
+                _ => format!("sha256 {}, signature {}", green("ok"), ui::red("MISMATCH")),
             };
             step("verify", &what);
             let sentence = e.to_string();

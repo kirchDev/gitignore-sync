@@ -69,6 +69,9 @@ pub enum Failure {
     Checksum,
     /// The signature does not verify against the release key.
     Signature,
+    /// Authentic, but signed for another release or file: an old archive
+    /// served under a new tag. Holds the comment it was signed with.
+    OtherRelease(String),
     /// This build carries no usable release key.
     NoKey(String),
     /// The archive could not be unpacked.
@@ -88,6 +91,9 @@ impl std::fmt::Display for Failure {
                 f,
                 "the download is not signed by the gitignore-sync release key"
             ),
+            Self::OtherRelease(signed) => {
+                write!(f, "the download is signed for another release ('{signed}')")
+            }
             Self::NoKey(e) => write!(f, "{e}"),
             Self::Archive(e) => write!(f, "the archive could not be unpacked: {e}"),
         }
@@ -150,10 +156,20 @@ pub fn release_key() -> Result<minisign_verify::PublicKey, Failure> {
         .map_err(|e| Failure::NoKey(format!("the built-in release key is unusable: {e}")))
 }
 
-/// Check `archive` against SHA256SUMS and its minisign signature. Pure.
+/// The trusted comment the release workflow signs with each file. minisign
+/// signs it together with the file, so it binds the bytes to their release
+/// tag, their name (which carries the platform) and their digest.
+pub fn trusted_comment(tag: &str, file: &str, sha256: &str) -> String {
+    format!("gitignore-sync tag={tag} file={file} sha256={sha256}")
+}
+
+/// Check `archive` against SHA256SUMS, its minisign signature and the
+/// signature's trusted comment, which must name `tag`, `name` and the
+/// archive's digest. Pure.
 pub fn verify(
     archive: &[u8],
     name: &str,
+    tag: &str,
     sums: &str,
     signature: &str,
     key: &minisign_verify::PublicKey,
@@ -174,7 +190,12 @@ pub fn verify(
     let signature =
         minisign_verify::Signature::decode(signature).map_err(|_| Failure::Signature)?;
     key.verify(archive, &signature, false)
-        .map_err(|_| Failure::Signature)
+        .map_err(|_| Failure::Signature)?;
+    let signed = signature.trusted_comment();
+    if signed != trusted_comment(tag, name, &digest) {
+        return Err(Failure::OtherRelease(signed.to_owned()));
+    }
+    Ok(())
 }
 
 /// The `gitignore-sync` executable inside a release archive.
@@ -282,53 +303,96 @@ mod tests {
         builder.into_inner().unwrap().finish().unwrap()
     }
 
-    fn signed(bytes: &[u8]) -> (minisign_verify::PublicKey, String) {
+    fn hex(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Signed the way the release workflow signs: the trusted comment names
+    /// `tag`, `file` and the digest.
+    fn signed(bytes: &[u8], tag: &str, file: &str) -> (minisign_verify::PublicKey, String) {
         let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
-        let signature = minisign::sign(None, &pair.sk, bytes, None, None).unwrap();
+        let comment = trusted_comment(tag, file, &hex(bytes));
+        let signature = minisign::sign(None, &pair.sk, bytes, Some(&comment), None).unwrap();
         let key = minisign_verify::PublicKey::from_base64(&pair.pk.to_base64()).unwrap();
         (key, signature.into_string())
     }
 
     fn sums(bytes: &[u8], name: &str) -> String {
-        let digest: String = Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        format!("{digest}  {name}\n")
+        format!("{}  {name}\n", hex(bytes))
     }
+
+    const NAME: &str = "gitignore-sync-x86_64-unknown-linux-musl.tar.gz";
 
     #[test]
     fn accepts_only_a_matching_checksum_and_signature() {
-        let name = "gitignore-sync-x86_64-unknown-linux-musl.tar.gz";
         let archive = tar_gz(&[("gitignore-sync", b"binary")]);
-        let (key, signature) = signed(&archive);
-        let good_sums = sums(&archive, name);
-        assert_eq!(verify(&archive, name, &good_sums, &signature, &key), Ok(()));
+        let (key, signature) = signed(&archive, "v0.7.0", NAME);
+        let good_sums = sums(&archive, NAME);
+        let check = |archive: &[u8], name: &str, sums: &str, signature: &str, key| {
+            verify(archive, name, "v0.7.0", sums, signature, key)
+        };
+        assert_eq!(check(&archive, NAME, &good_sums, &signature, &key), Ok(()));
 
         let mut tampered = archive.clone();
         *tampered.last_mut().unwrap() ^= 1;
         assert_eq!(
-            verify(&tampered, name, &good_sums, &signature, &key),
+            check(&tampered, NAME, &good_sums, &signature, &key),
             Err(Failure::Checksum)
         );
         // Archive and SHA256SUMS swapped together: only the signature notices.
         assert_eq!(
-            verify(&tampered, name, &sums(&tampered, name), &signature, &key),
+            check(&tampered, NAME, &sums(&tampered, NAME), &signature, &key),
             Err(Failure::Signature)
         );
-        let (other_key, _) = signed(b"other");
+        let (other_key, _) = signed(b"other", "v0.7.0", NAME);
         assert_eq!(
-            verify(&archive, name, &good_sums, &signature, &other_key),
+            check(&archive, NAME, &good_sums, &signature, &other_key),
             Err(Failure::Signature)
         );
         assert_eq!(
-            verify(&archive, "other.tar.gz", &good_sums, &signature, &key),
+            check(&archive, "other.tar.gz", &good_sums, &signature, &key),
             Err(Failure::Checksum)
         );
         assert_eq!(
-            verify(&archive, name, &good_sums, "garbage", &key),
+            check(&archive, NAME, &good_sums, "garbage", &key),
             Err(Failure::Signature)
         );
+    }
+
+    #[test]
+    fn refuses_an_authentic_archive_of_another_release_or_platform() {
+        let archive = tar_gz(&[("gitignore-sync", b"old binary")]);
+        let good_sums = sums(&archive, NAME);
+        // The 0.6.0 archive, its signature and checksum, served as 0.7.0.
+        let (key, old) = signed(&archive, "v0.6.0", NAME);
+        assert_eq!(
+            verify(&archive, NAME, "v0.7.0", &good_sums, &old, &key),
+            Err(Failure::OtherRelease(trusted_comment(
+                "v0.6.0",
+                NAME,
+                &hex(&archive)
+            )))
+        );
+        // Another platform's archive under this platform's name.
+        let other = "gitignore-sync-aarch64-apple-darwin.tar.gz";
+        let (key, signature) = signed(&archive, "v0.7.0", other);
+        assert!(matches!(
+            verify(&archive, NAME, "v0.7.0", &good_sums, &signature, &key),
+            Err(Failure::OtherRelease(_))
+        ));
+        // A comment that is not ours at all, as plain minisign writes it.
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let plain = minisign::sign(None, &pair.sk, archive.as_slice(), None, None)
+            .unwrap()
+            .into_string();
+        let key = minisign_verify::PublicKey::from_base64(&pair.pk.to_base64()).unwrap();
+        assert!(matches!(
+            verify(&archive, NAME, "v0.7.0", &good_sums, &plain, &key),
+            Err(Failure::OtherRelease(_))
+        ));
     }
 
     #[test]

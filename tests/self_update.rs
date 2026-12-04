@@ -76,6 +76,9 @@ struct Release {
     signer: Option<minisign::KeyPair>,
     break_checksum: bool,
     without_archive: bool,
+    /// The tag the signature names, when it is not the release's own: an
+    /// older archive replayed under a newer tag.
+    signed_as: Option<String>,
 }
 
 impl Release {
@@ -85,6 +88,7 @@ impl Release {
             signer: None,
             break_checksum: false,
             without_archive: false,
+            signed_as: None,
         }
     }
 }
@@ -121,9 +125,15 @@ impl Sandbox {
             let script = TARGET_SCRIPT.replace("{VERSION}", &release.latest);
             let archive = tar_gz("gitignore-sync", script.as_bytes());
             let signer = release.signer.as_ref().unwrap_or(&key);
-            let signature = minisign::sign(None, &signer.sk, archive.as_slice(), None, None)
-                .unwrap()
-                .into_string();
+            let tag = release
+                .signed_as
+                .clone()
+                .unwrap_or_else(|| format!("v{}", release.latest));
+            let comment = gitignore_sync::release::trusted_comment(&tag, &name, &hex(&archive));
+            let signature =
+                minisign::sign(None, &signer.sk, archive.as_slice(), Some(&comment), None)
+                    .unwrap()
+                    .into_string();
             let digest = if release.break_checksum {
                 "0".repeat(64)
             } else {
@@ -314,6 +324,27 @@ fn a_foreign_signature_replaces_nothing() {
     assert_eq!(
         err(&o),
         "✖ The download is not signed by the gitignore-sync release key. Nothing was replaced.\n  If this keeps happening, please report it: https://github.com/kirchDev/gitignore-sync/security\n"
+    );
+    assert_untouched(&bin);
+}
+
+#[test]
+fn an_older_release_replayed_under_the_new_tag_replaces_nothing() {
+    let mut release = Release::of("9.9.9");
+    release.signed_as = Some("v9.9.8".into());
+    let sb = Sandbox::new(release);
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        out(&o).contains("  verify    sha256 ok, signature ok, release MISMATCH\n"),
+        "{}",
+        out(&o)
+    );
+    assert!(
+        err(&o).starts_with("✖ The download is signed for another release ('gitignore-sync tag=v9.9.8 file=gitignore-sync-"),
+        "{}",
+        err(&o)
     );
     assert_untouched(&bin);
 }

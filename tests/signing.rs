@@ -55,3 +55,12 @@ fn the_binary_carries_the_release_key_for_self_update() {
         "the binary does not embed minisign.pub's key"
     );
 }
+
+#[test]
+fn the_release_workflow_signs_the_trusted_comment_self_update_checks() {
+    let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${digest}");
+    assert!(
+        read(".github/workflows/release-please.yml").contains(&format!("-t \"{expected}\"")),
+        "release-please.yml signs another trusted comment than src/release.rs checks"
+    );
+}

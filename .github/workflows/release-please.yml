@@ -122,8 +122,13 @@ jobs:
           ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY" )
           trap 'rm -f "$KEY"' EXIT
           sha256sum gitignore-sync-*.tar.gz install.sh > SHA256SUMS
+          # The trusted comment is signed with the file. It binds the bytes to
+          # this tag, their name (which carries the platform) and their digest,
+          # so an older release's archive cannot pass for this one.
+          # src/release.rs (trusted_comment) and install.sh check it verbatim.
           for f in gitignore-sync-*.tar.gz install.sh SHA256SUMS; do
-            minisign -S -s "$KEY" -m "$f" -x "$f.sig" -t "gitignore-sync ${TAG} ${f}" < /dev/null
+            digest="$(sha256sum "$f" | cut -d ' ' -f 1)"
+            minisign -S -s "$KEY" -m "$f" -x "$f.sig" -t "gitignore-sync tag=${TAG} file=${f} sha256=${digest}" < /dev/null
             minisign -V -q -p ../../minisign.pub -m "$f" -x "$f.sig"
           done
           ls -l
