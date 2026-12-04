@@ -14,13 +14,15 @@ use crate::ui::{self, bold, cyan, dim, green, yellow};
 const CRATE_NAME: &str = "gitignore-sync";
 const BIN_NAME: &str = "gitignore-sync";
 
-/// `linked` = built from a git work tree of this crate; `release` = a binary
-/// with no such work tree around it.
+/// `linked` = built inside a git work tree of this crate; `release` = built
+/// from this crate's sources without one; `standalone` = a single executable
+/// with no sources of this crate around it.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum BuildKind {
     Linked,
     Release,
+    Standalone,
 }
 
 #[derive(Serialize)]
@@ -76,14 +78,39 @@ fn resolve_binary() -> Binary {
     Binary { invoked, resolved }
 }
 
-/// The nearest directory above the binary whose `Cargo.toml` names this crate.
+/// `[package] name` of a Cargo.toml, read structurally: a `name` under
+/// `[[bin]]` or any other table is not the package's.
+fn package_name(manifest: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if !in_package {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "name" {
+            let value = value.trim();
+            let value = value.split_once('#').map_or(value, |(v, _)| v).trim();
+            return value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .map(str::to_owned);
+        }
+    }
+    None
+}
+
+/// The nearest directory above the binary whose `Cargo.toml` is this crate.
 fn find_crate_root(start: &Path) -> Option<PathBuf> {
     start.ancestors().find_map(|dir| {
         let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
-        manifest
-            .lines()
-            .any(|l| l.replace(' ', "") == format!("name=\"{CRATE_NAME}\""))
-            .then(|| dir.to_path_buf())
+        (package_name(&manifest).as_deref() == Some(CRATE_NAME)).then(|| dir.to_path_buf())
     })
 }
 
@@ -91,20 +118,22 @@ fn detect_build(resolved: Option<&str>) -> Build {
     let crate_root = resolved.and_then(|r| find_crate_root(Path::new(r).parent()?));
     let Some(root) = crate_root else {
         return Build {
-            kind: BuildKind::Release,
+            kind: BuildKind::Standalone,
             package_root: None,
-            reason: "standalone binary, no work tree of this crate above it".into(),
+            reason: "single executable, no sources of this crate around it".into(),
         };
     };
-    let in_git_tree = root.ancestors().any(|d| d.join(".git").exists());
+    // The crate's own work tree, not some repository that happens to contain
+    // a copy of it (a vendored install under a consumer's checkout).
+    let own_git = root.join(".git").exists();
     Build {
-        kind: if in_git_tree {
+        kind: if own_git {
             BuildKind::Linked
         } else {
             BuildKind::Release
         },
         package_root: Some(root.to_string_lossy().into_owned()),
-        reason: if in_git_tree {
+        reason: if own_git {
             format!("built from a git work tree of {CRATE_NAME}")
         } else {
             format!("built from a {CRATE_NAME} crate with no git work tree")
@@ -112,8 +141,6 @@ fn detect_build(resolved: Option<&str>) -> Build {
     }
 }
 
-/// A file that cannot be read fails the command, as it did in TypeScript; a
-/// file that reads but does not parse is still worth describing.
 fn inspect_repository(dir: &str) -> std::io::Result<Repository> {
     let file = gitignore_path(dir);
     let exists = Path::new(&file).exists();
@@ -158,6 +185,7 @@ fn render_pretty(info: &Info) -> String {
     let label = match info.build.kind {
         BuildKind::Linked => "linked / dev build",
         BuildKind::Release => "installed release",
+        BuildKind::Standalone => "single executable",
     };
     let mut out = format!(
         "{} {} {}\n",
@@ -240,4 +268,25 @@ pub fn run(dir: &str, json: bool) -> Outcome {
         ui::print(&render_pretty(&info));
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::package_name;
+
+    #[test]
+    fn reads_the_package_name_from_the_package_table_only() {
+        assert_eq!(
+            package_name("[package]\nname = \"gitignore-sync\" # x\n").as_deref(),
+            Some("gitignore-sync")
+        );
+        assert_eq!(
+            package_name("[package]\nname = \"other\"\n[[bin]]\nname = \"gitignore-sync\"\n"),
+            Some("other".into())
+        );
+        assert_eq!(
+            package_name("[[bin]]\nname = \"gitignore-sync\"\n[package]\nversion = \"1\"\n"),
+            None
+        );
+    }
 }

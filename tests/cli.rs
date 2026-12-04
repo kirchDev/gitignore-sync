@@ -316,3 +316,57 @@ fn a_failed_write_names_the_file() {
         stderr(&out)
     );
 }
+
+fn info_build_kind(binary: &Path) -> String {
+    let out = Command::new(binary)
+        .args(["info", "--json"])
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    info["build"]["kind"].as_str().unwrap().to_owned()
+}
+
+fn copy_binary(to: &Path) -> std::path::PathBuf {
+    fs::create_dir_all(to).unwrap();
+    let target = to.join("gitignore-sync");
+    fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &target).unwrap();
+    target
+}
+
+#[test]
+fn info_tells_a_single_executable_from_a_vendored_copy_and_a_dev_build() {
+    let root = tempfile::tempdir().unwrap();
+
+    let loose = copy_binary(&root.path().join("loose"));
+    assert_eq!(info_build_kind(&loose), "standalone");
+
+    // Installed into a consumer's checkout: the consumer's .git is not ours.
+    let consumer = root.path().join("consumer");
+    fs::create_dir_all(consumer.join(".git")).unwrap();
+    let vendored = consumer.join("vendor").join("gitignore-sync");
+    fs::create_dir_all(&vendored).unwrap();
+    fs::write(
+        vendored.join("Cargo.toml"),
+        "[package]\nname = \"gitignore-sync\"\n",
+    )
+    .unwrap();
+    let copy = copy_binary(&vendored.join("target"));
+    assert_eq!(info_build_kind(&copy), "release");
+
+    // Another package that only names a binary gitignore-sync.
+    let other = root.path().join("other");
+    fs::create_dir_all(other.join(".git")).unwrap();
+    fs::write(
+        other.join("Cargo.toml"),
+        "[package]\nname = \"other\"\n\n[[bin]]\nname = \"gitignore-sync\"\n",
+    )
+    .unwrap();
+    let foreign = copy_binary(&other.join("target"));
+    assert_eq!(info_build_kind(&foreign), "standalone");
+
+    // Our own work tree.
+    fs::create_dir_all(vendored.join(".git")).unwrap();
+    assert_eq!(info_build_kind(&copy), "linked");
+}
