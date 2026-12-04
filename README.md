@@ -220,8 +220,11 @@ Without the action, any installed copy does the same: `gitignore-sync check`, or
 > `--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.
 
 > [!TIP]
-> Repos whose CI derives its task list from `package.json` need neither — add
-> `gitignore-sync check` to your `check` script and it comes along.
+> Repos whose CI derives its task list from `package.json` need neither: add a
+> `"check:gitignore": "gitignore-sync check"` script and call it from `check`
+> as `pnpm check:gitignore`. A bare `gitignore-sync check` inside `check` is
+> not enough — `kirchDev/workflows`' check runs only the named `pnpm` scripts
+> it finds there, and would skip it.
 
 ## 🤝 Contributing
 

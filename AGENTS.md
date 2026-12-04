@@ -171,7 +171,7 @@ A recursive scan never walks into generated output. The skip list derives from t
 - **Releases stay a draft until signed:** `binaries` → `assets` (signs with minisign, attaches, attests) → `publish` → crates.io and npm. The release job **fails while `minisign.pub` or `MINISIGN_SECRET_KEY_BWS_ID` is a placeholder** — never weaken that to an unsigned release.
 - **The public key appears in `minisign.pub`, `install.sh`, `Cargo.toml` (binstall) and the README;** `tests/signing.rs` fails when they differ. The trusted comment is `gitignore-sync tag=<tag> file=<file> sha256=<digest>`, checked by `src/release.rs`, `install.sh` and the npm job alike — change all three together.
 - **`GITIGNORE_SYNC_TEST_PUBKEY` works in debug builds only;** `binaries.yml` proves the release binary does not contain it.
-- **GitHub Action:** `action.yml` is a **composite** action that downloads the release binary and verifies it against `SHA256SUMS` and its build provenance on every run, cache hit included — no Node, no `npx` ([ADR-0012](docs/99.adr/0012-let-the-action-download-and-verify-the-release-binary.md)). Most repos just add `gitignore-sync check` to their `check` script, which `_ci-check.yml` picks up.
+- **GitHub Action:** `action.yml` is a **composite** action that downloads the release binary and verifies it against `SHA256SUMS` and its build provenance on every run, cache hit included — no Node, no `npx` ([ADR-0012](docs/99.adr/0012-let-the-action-download-and-verify-the-release-binary.md)). Most repos add a `"check:gitignore": "gitignore-sync check"` script and call it from `check` as `pnpm check:gitignore` — `_ci-check.yml` runs only the named `pnpm` scripts in `check`, so a bare command there is skipped.
 
 ## Conventions
 
