@@ -434,7 +434,15 @@ fn an_unreachable_release_fails_with_the_command_to_run() {
         "{}",
         err(&o)
     );
-    assert!(err(&o).contains("  Update it yourself: curl -fsSL "));
+    // Checked before it runs, never piped into a shell, never with sudo.
+    assert!(
+        err(&o).contains(&format!(
+            "  Update it yourself:\n  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh\n  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v{VERSION}/install.sh.sig\n  minisign -V -P "
+        )),
+        "{}",
+        err(&o)
+    );
+    assert!(!err(&o).contains("| sh") && !err(&o).contains("sudo"));
 }
 
 #[test]

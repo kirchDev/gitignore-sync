@@ -136,6 +136,11 @@ pub fn latest_version() -> Result<String, Failure> {
     Ok(tag.strip_prefix('v').unwrap_or(tag).to_owned())
 }
 
+/// The release key as minisign.pub spells it, for commands a user runs.
+pub fn release_key_text() -> &'static str {
+    RELEASE_KEY_FILE.lines().nth(1).unwrap_or("").trim()
+}
+
 /// The release public key: the second line of minisign.pub.
 ///
 /// Debug builds — the test suite — may swap it with

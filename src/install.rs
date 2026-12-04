@@ -15,9 +15,35 @@ use serde::Serialize;
 pub const NPM_PACKAGE: &str = "@kirchdev/gitignore-sync";
 /// The crate cargo installs.
 pub const CRATE: &str = "gitignore-sync";
-/// What `curl … | sh` runs.
-pub const INSTALL_SH: &str =
-    "https://github.com/kirchDev/gitignore-sync/releases/latest/download/install.sh";
+/// Where a release's files are.
+const RELEASES: &str = "https://github.com/kirchDev/gitignore-sync/releases/download";
+
+/// `s` as one POSIX `sh` word: as is when it is plainly safe, otherwise in
+/// single quotes with every `'` closed, escaped and reopened.
+pub fn sh_quote(s: &str) -> String {
+    let plain = !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&b));
+    if plain {
+        s.to_owned()
+    } else {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
+}
+
+/// Install `version`'s release binary into `dir` (already a shell word) the
+/// way that never runs an unchecked script: install.sh and its signature
+/// are downloaded, checked against the release key, and only then run.
+pub fn verified_install(version: &str, dir: &str) -> String {
+    let base = format!("{RELEASES}/v{version}");
+    format!(
+        "curl -fsSLO {base}/install.sh\ncurl -fsSLO {base}/install.sh.sig\nminisign -V -P {} -m install.sh && sh install.sh --dir {dir} --version {version}",
+        sh_quote(crate::release::release_key_text())
+    )
+}
+
+/// A directory the user owns, as a shell word that expands there.
+pub const OWN_DIR: &str = "\"$HOME/.local/bin\"";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -337,22 +363,22 @@ impl Install {
         Some(words.into_iter().map(str::to_owned).chain([at]).collect())
     }
 
-    /// The command that updates this install, as a user would type it.
-    /// For a release binary that is install.sh, which this tool only ever
-    /// prints (with `sudo` when the directory is not writable for you).
+    /// The command that updates this install, as a user would type it,
+    /// every dynamic word quoted for `sh`. For a release binary that is the
+    /// checked install.sh ([`verified_install`]), which this tool only ever
+    /// prints: into its own directory when that is writable, otherwise into
+    /// one the user owns. Never with sudo. Several lines for that one.
     pub fn command(&self, version: Option<&str>) -> Option<String> {
         if self.kind != InstallKind::Curl {
-            return self.argv(version).map(|a| a.join(" "));
+            return self
+                .argv(version)
+                .map(|a| a.iter().map(|w| sh_quote(w)).collect::<Vec<_>>().join(" "));
         }
-        let sudo = if self.writable { "" } else { "sudo " };
-        let mut cmd = format!("curl -fsSL {INSTALL_SH} | {sudo}sh");
-        if let Some(dir) = &self.dir {
-            cmd += &format!(" -s -- --dir {}", dir.to_string_lossy());
-            if let Some(v) = version {
-                cmd += &format!(" --version {v}");
-            }
-        }
-        Some(cmd)
+        let dir = match &self.dir {
+            Some(dir) if self.writable => sh_quote(&dir.to_string_lossy()),
+            _ => OWN_DIR.to_owned(),
+        };
+        Some(verified_install(version.unwrap_or(crate::VERSION), &dir))
     }
 
     /// What ends an npm-family global install, for the switch to the
@@ -584,16 +610,18 @@ mod tests {
     }
 
     #[test]
-    fn never_runs_sudo_but_says_how() {
+    fn never_runs_sudo_and_checks_the_script_first() {
+        let key = sh_quote(crate::release::release_key_text());
+        let base = "https://github.com/kirchDev/gitignore-sync/releases/download/v0.7.0";
         let locked = install(InstallKind::Curl, false);
         assert_eq!(
             locked.blocker().as_deref(),
             Some("/usr/local/bin is not writable for you, and gitignore-sync never runs sudo")
         );
         assert_eq!(
-            locked.command(Some("0.7.0")).as_deref(),
-            Some(
-                "curl -fsSL https://github.com/kirchDev/gitignore-sync/releases/latest/download/install.sh | sudo sh -s -- --dir /usr/local/bin --version 0.7.0"
+            locked.command(Some("0.7.0")).unwrap(),
+            format!(
+                "curl -fsSLO {base}/install.sh\ncurl -fsSLO {base}/install.sh.sig\nminisign -V -P {key} -m install.sh && sh install.sh --dir \"$HOME/.local/bin\" --version 0.7.0"
             )
         );
         assert!(
@@ -602,10 +630,48 @@ mod tests {
         );
         let open = install(InstallKind::Curl, true);
         assert_eq!(open.blocker(), None);
+        assert!(
+            open.command(Some("0.7.0"))
+                .unwrap()
+                .ends_with("--dir /usr/local/bin --version 0.7.0")
+        );
         assert_eq!(
             open.update_hint("0.7.0").as_deref(),
             Some("gitignore-sync self-update")
         );
+        for install in [locked, open] {
+            assert!(!install.command(None).unwrap().contains("sudo"));
+        }
+    }
+
+    #[test]
+    fn quotes_every_dynamic_word_for_sh() {
+        assert_eq!(sh_quote("/usr/local/bin"), "/usr/local/bin");
+        assert_eq!(sh_quote("/home/me/my bin"), "'/home/me/my bin'");
+        assert_eq!(sh_quote("/home/o'neil/bin"), r"'/home/o'\''neil/bin'");
+        assert_eq!(sh_quote("$(reboot)"), "'$(reboot)'");
+        assert_eq!(sh_quote(""), "''");
+        let mut odd = install(InstallKind::Curl, true);
+        odd.dir = Some("/home/o'neil/my bin".into());
+        let command = odd.command(Some("0.7.0")).unwrap();
+        assert!(
+            command.ends_with(r"--dir '/home/o'\''neil/my bin' --version 0.7.0"),
+            "{command}"
+        );
+        // What sh makes of it: exactly the directory, one word.
+        let last = command.lines().last().unwrap();
+        let word = last
+            .split(" --dir ")
+            .nth(1)
+            .unwrap()
+            .split(" --version")
+            .next()
+            .unwrap();
+        let out = std::process::Command::new("sh")
+            .args(["-c", &format!("printf '%s' {word}")])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "/home/o'neil/my bin");
     }
 
     #[test]

@@ -139,7 +139,10 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
             }
             ui::error(&format!("Could not look up the latest version: {e}."));
             if let Some(command) = install.command(None) {
-                ui::detail(&format!("Update it yourself: {}", cyan(&command)));
+                ui::detail("Update it yourself:");
+                for line in command.lines() {
+                    ui::detail(&cyan(line));
+                }
             }
             return Ok(1);
         }
@@ -218,10 +221,10 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
             ui::warn(
                 "This install's layout was not recognised, so gitignore-sync does not know what would update it.",
             );
-            ui::detail(&format!(
-                "Reinstall the standalone binary: {}",
-                cyan(&format!("curl -fsSL {} | sh", crate::install::INSTALL_SH))
-            ));
+            ui::detail("Reinstall the standalone binary, checked before it runs:");
+            for line in crate::install::verified_install(latest, crate::install::OWN_DIR).lines() {
+                ui::detail(&cyan(line));
+            }
         }
         InstallKind::Curl if release::target().is_none() => {
             ui::warn(&format!(
@@ -243,8 +246,20 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
                 "{dir} is not writable for you, and gitignore-sync never runs sudo."
             ));
             if let Some(command) = command {
-                ui::detail("Update it yourself:");
-                ui::detail(&cyan(&command));
+                if install.kind == InstallKind::Curl {
+                    ui::detail("Install into a directory you own instead, checked before it runs:");
+                } else {
+                    ui::detail("Update it yourself:");
+                }
+                for line in command.lines() {
+                    ui::detail(&cyan(line));
+                }
+                if install.kind == InstallKind::Curl {
+                    ui::detail(&format!(
+                        "Or run the last line with --dir {} and the rights that directory needs.",
+                        crate::install::sh_quote(&dir)
+                    ));
+                }
             }
         }
     }
@@ -412,7 +427,11 @@ fn run_manager(install: &Install, latest: &str, yes: bool) -> Outcome {
     let Some(argv) = install.argv(Some(latest)) else {
         return Ok(1);
     };
-    let command = argv.join(" ");
+    let command = argv
+        .iter()
+        .map(|w| crate::install::sh_quote(w))
+        .collect::<Vec<_>>()
+        .join(" ");
     row("run", &cyan(&command));
     if let Some(code) = confirmed("Run it?", yes)? {
         return Ok(code);
@@ -551,7 +570,10 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         ui::detail(&format!(
             "Add it, e.g. {}, then run: {}",
-            cyan(&format!("export PATH=\"{}:$PATH\"", dir.display())),
+            cyan(&format!(
+                "export PATH={}:\"$PATH\"",
+                crate::install::sh_quote(&dir.to_string_lossy())
+            )),
             cyan(&removal_text)
         ));
         return Ok(1);
