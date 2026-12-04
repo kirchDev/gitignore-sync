@@ -79,6 +79,8 @@ struct Release {
     /// The tag the signature names, when it is not the release's own: an
     /// older archive replayed under a newer tag.
     signed_as: Option<String>,
+    /// What the API names as the latest tag, when it is not `v{latest}`.
+    tag_name: Option<String>,
 }
 
 impl Release {
@@ -89,6 +91,7 @@ impl Release {
             break_checksum: false,
             without_archive: false,
             signed_as: None,
+            tag_name: None,
         }
     }
 }
@@ -117,7 +120,14 @@ impl Sandbox {
                 "/api/releases/latest".into(),
                 (
                     200,
-                    format!("{{\"tag_name\":\"v{}\"}}", release.latest).into_bytes(),
+                    serde_json::json!({
+                        "tag_name": release
+                            .tag_name
+                            .clone()
+                            .unwrap_or_else(|| format!("v{}", release.latest))
+                    })
+                    .to_string()
+                    .into_bytes(),
                 ),
             );
             let target = gitignore_sync::release::target().unwrap();
@@ -904,4 +914,46 @@ fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
         first,
         "a second refresh started within the day"
     );
+}
+
+/// What the API answers is checked as a release tag before anything uses
+/// it: not reported as up to date, not cached, never handed to a manager.
+#[test]
+fn a_tag_that_is_no_release_version_is_refused() {
+    for tag in ["stable", "v1.2.3 ", "vnpm:evil@1.0.0", "1.2.3", "v01.2.3"] {
+        let sb = Sandbox::new(Release {
+            tag_name: Some(tag.into()),
+            ..Release::of("9.9.9")
+        });
+        let bin = sb.place(CURL);
+        let o = run(sb.command(&bin).args(["self-update", "--check"]));
+        assert_eq!(o.status.code(), Some(1), "{tag}: {}", out(&o));
+        assert!(
+            err(&o).contains("which is no release tag"),
+            "{tag}: {}",
+            err(&o)
+        );
+        assert!(!out(&o).contains("latest version"), "{tag}");
+        assert!(
+            !sb.root
+                .join("cache/gitignore-sync/update-check.json")
+                .exists(),
+            "{tag} was cached"
+        );
+
+        let npm = sb.fake("npm");
+        let wrapper = sb
+            .root
+            .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/bin/gitignore-sync.mjs");
+        std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+        std::fs::write(&wrapper, "").unwrap();
+        let global = sb
+            .place("prefix/lib/node_modules/@kirchdev/gitignore-sync-linux-x64/bin/gitignore-sync");
+        let o = run(sb
+            .command(&global)
+            .env("GITIGNORE_SYNC_NPM_BIN", &wrapper)
+            .args(["self-update", "--yes", "--force"]));
+        assert_eq!(o.status.code(), Some(1), "{tag}");
+        assert!(!npm.exists(), "{tag} reached npm");
+    }
 }

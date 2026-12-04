@@ -39,7 +39,11 @@ pub fn now() -> u64 {
 /// The cached result. Missing, unreadable or malformed reads as none.
 pub fn read() -> Option<Cache> {
     let text = std::fs::read_to_string(path()?).ok()?;
-    serde_json::from_str(&text).ok()
+    let cache: Cache = serde_json::from_str(&text).ok()?;
+    // Written only with a checked version, but the file is not this
+    // binary's alone: anything else in it reads as no cache.
+    crate::version::release_version(&cache.latest)?;
+    Some(cache)
 }
 
 /// Record a lookup. Failing to is not worth an error: the cache only saves

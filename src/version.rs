@@ -56,6 +56,40 @@ impl Version {
     }
 }
 
+/// `text` if it is exactly a release version as this project tags them —
+/// `1.2.3` or `1.2.3-rc.1`, no `v`, no build metadata, no space, no leading
+/// zeros — and `None` otherwise. What the release API answers goes through
+/// this before anything uses it: the text ends up in a URL, in a package
+/// manager's argument and in the cache, where `latest`, a path or an npm
+/// alias such as `npm:other@1.0.0` must never arrive.
+pub fn release_version(text: &str) -> Option<&str> {
+    let numeric = |id: &str| {
+        !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+            && (id == "0" || !id.starts_with('0'))
+            && id.parse::<u64>().is_ok()
+    };
+    let (core, pre) = match text.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (text, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 || !parts.iter().all(|p| numeric(p)) {
+        return None;
+    }
+    if let Some(pre) = pre {
+        let valid = |id: &str| {
+            !id.is_empty()
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && (!id.bytes().all(|b| b.is_ascii_digit()) || numeric(id))
+        };
+        if !pre.split('.').all(valid) {
+            return None;
+        }
+    }
+    Some(text)
+}
+
 fn compare_pre(a: &[String], b: &[String]) -> Ordering {
     // A release outranks any prerelease of the same version.
     match (a.is_empty(), b.is_empty()) {
@@ -105,6 +139,41 @@ pub fn is_outdated(current: &str, latest: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_only_exact_release_versions() {
+        for good in [
+            "0.7.0",
+            "1.22.333",
+            "1.0.0-rc.1",
+            "1.0.0-alpha-2.0",
+            "10.0.0-0",
+        ] {
+            assert_eq!(release_version(good), Some(good), "{good}");
+        }
+        for bad in [
+            "",
+            "latest",
+            "stable",
+            "v1.2.3",
+            " 1.2.3",
+            "1.2.3\n",
+            "1.2",
+            "1.2.3.4",
+            "01.2.3",
+            "1.2.3-01",
+            "1.2.3+build",
+            "1.2.3-",
+            "1.2.3-rc..1",
+            "1.2.3-rc_1",
+            "npm:evil@1.0.0",
+            "1.2.3 --registry=https://x",
+            "file:../x",
+            "99999999999999999999.0.0",
+        ] {
+            assert_eq!(release_version(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn orders_like_semver() {

@@ -124,7 +124,10 @@ fn get(agent: &ureq::Agent, url: &str, accept: &str) -> Result<Vec<u8>, Failure>
         .map_err(|e| Failure::Network(format!("{url}: {e}")))
 }
 
-/// The latest release's version, without a `v`.
+/// The latest release's version, without a `v`: the tag checked as exactly
+/// `v` and a release version ([`crate::version::release_version`]), so
+/// nothing else the API might answer reaches a URL, a package manager or
+/// the cache.
 pub fn latest_version() -> Result<String, Failure> {
     let url = format!("{}/releases/latest", base("GITIGNORE_SYNC_API_URL", API));
     let body = get(&agent(LOOKUP_TIMEOUT), &url, "application/vnd.github+json")?;
@@ -133,7 +136,15 @@ pub fn latest_version() -> Result<String, Failure> {
     let tag = json["tag_name"]
         .as_str()
         .ok_or_else(|| Failure::Network(format!("{url} named no tag")))?;
-    Ok(tag.strip_prefix('v').unwrap_or(tag).to_owned())
+    tag.strip_prefix('v')
+        .and_then(crate::version::release_version)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            Failure::Network(format!(
+                "{url} named {}, which is no release tag",
+                serde_json::Value::from(tag)
+            ))
+        })
 }
 
 /// The release key as minisign.pub spells it, for commands a user runs.
