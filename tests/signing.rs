@@ -1,0 +1,36 @@
+//! The release key lives in four places, because each consumer reads it on
+//! its own: minisign.pub (the source), install.sh (runs before any binary
+//! exists), Cargo.toml (cargo-binstall) and the binary (`self-update`). A
+//! rotated key that misses one of them breaks that path, or worse, keeps
+//! trusting the old key there.
+
+use std::path::Path;
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+        .unwrap_or_else(|e| panic!("reads {rel}: {e}"))
+}
+
+fn source_key() -> String {
+    let text = read("minisign.pub");
+    let mut lines = text.lines();
+    assert!(
+        lines
+            .next()
+            .is_some_and(|l| l.starts_with("untrusted comment:")),
+        "minisign.pub starts with its comment line"
+    );
+    lines
+        .next()
+        .expect("minisign.pub has a key line")
+        .to_owned()
+}
+
+#[test]
+fn cargo_toml_carries_the_release_key_for_binstall() {
+    let key = source_key();
+    assert!(
+        read("Cargo.toml").contains(&format!("\npubkey = \"{key}\"\n")),
+        "Cargo.toml's binstall pubkey differs from minisign.pub"
+    );
+}

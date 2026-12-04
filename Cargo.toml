@@ -4,9 +4,25 @@ name = "gitignore-sync"
 # `tests/version.rs` fails when the two disagree.
 version = "0.6.0"
 edition = "2024"
+# Flipped to true once the release pipeline and the signing key are in place.
 publish = false
 description = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand"
 license = "MIT"
+repository = "https://github.com/kirchDev/gitignore-sync"
+homepage = "https://github.com/kirchDev/gitignore-sync#readme"
+readme = "README.md"
+keywords = ["gitignore", "git", "cli", "developer-tools"]
+categories = ["command-line-utilities", "development-tools"]
+# The repo also holds the npm wrapper and the maintenance tooling; the crate
+# needs only its sources, the release key and the license.
+include = [
+  "/src/**/*.rs",
+  "/minisign.pub",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/LICENSE",
+  "/README.md"
+]
 
 [[bin]]
 name = "gitignore-sync"
@@ -26,3 +42,19 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# `cargo binstall gitignore-sync` fetches the release archive, never a third
+# party's build: quick-install is off, and the archive's minisign signature
+# (`<archive>.sig`, beside it on the release) must verify against the key below
+# — the same key as minisign.pub, install.sh and the binary
+# (tests/signing.rs). The archives go up before `cargo publish` runs, so
+# binstall never sees a version without its archive.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ target }{ archive-suffix }"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+disabled-strategies = ["quick-install"]
+
+[package.metadata.binstall.signing]
+algorithm = "minisign"
+pubkey = "RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY"
