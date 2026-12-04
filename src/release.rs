@@ -52,7 +52,7 @@ const MAX_REDIRECTS: usize = 5;
 /// The most an API answer, SHA256SUMS or a signature may weigh.
 const METADATA_LIMIT: u64 = 1024 * 1024;
 /// The most a release archive, and the binary inside it, may weigh.
-const ARCHIVE_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const ARCHIVE_LIMIT: u64 = 64 * 1024 * 1024;
 /// The most the unpacked tar stream may weigh, headers, long names and
 /// every other entry included: the binary plus room for the rest.
 const UNPACKED_LIMIT: u64 = ARCHIVE_LIMIT + METADATA_LIMIT;

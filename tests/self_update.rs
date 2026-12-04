@@ -1761,19 +1761,28 @@ fn the_switch_refuses_the_managers_own_command_directory() {
 fn the_switch_never_replaces_a_newer_or_foreign_binary() {
     for (there, expected) in [
         (
-            "#!/bin/sh\necho 10.0.0\n",
+            format!("#!/bin/sh\n# {}\necho 10.0.0\n", release_key_line()),
             "already holds gitignore-sync 10.0.0, newer than 9.9.9",
         ),
         (
-            "#!/bin/sh\nexit 3\n",
+            format!("#!/bin/sh\n# {}\nexit 3\n", release_key_line()),
+            "is taken by something that is not gitignore-sync",
+        ),
+        // Without the release key it is never even started.
+        (
+            format!(
+                "#!/bin/sh\ntouch \"{}\"\necho 9.9.8\n",
+                std::env::temp_dir().join("gis-foreign-ran").display()
+            ),
             "is taken by something that is not gitignore-sync",
         ),
     ] {
+        let _ = std::fs::remove_file(std::env::temp_dir().join("gis-foreign-ran"));
         let sb = Sandbox::new(Release::of("9.9.9"));
         let pnpm = sb.fake("pnpm");
         let target = sb.root.join("home/.local/bin");
         std::fs::create_dir_all(&target).unwrap();
-        std::fs::write(target.join("gitignore-sync"), there).unwrap();
+        std::fs::write(target.join("gitignore-sync"), &there).unwrap();
         make_executable(&target.join("gitignore-sync"));
         let Some((code, screen)) = switch(&sb, &target, &[]) else {
             return;
@@ -1785,6 +1794,10 @@ fn the_switch_never_replaces_a_newer_or_foreign_binary() {
             there
         );
         assert!(!pnpm.exists(), "pnpm ran");
+        assert!(
+            !std::env::temp_dir().join("gis-foreign-ran").exists(),
+            "a foreign binary was started"
+        );
     }
 }
 
@@ -1822,7 +1835,11 @@ fn a_switch_resumes_after_a_failed_uninstall() {
     let pnpm = sb.fake("pnpm");
     let target = sb.root.join("home/.local/bin");
     std::fs::create_dir_all(&target).unwrap();
-    std::fs::write(target.join("gitignore-sync"), "#!/bin/sh\necho 9.9.9\n").unwrap();
+    std::fs::write(
+        target.join("gitignore-sync"),
+        format!("#!/bin/sh\n# {}\necho 9.9.9\n", release_key_line()),
+    )
+    .unwrap();
     make_executable(&target.join("gitignore-sync"));
     let Some((code, screen)) = switch(&sb, &target, &[]) else {
         return;
@@ -1881,4 +1898,11 @@ fn self_update_reports_the_same_in_yaml() {
     let yaml: serde_json::Value = serde_saphyr::from_str(&out(&yaml)).unwrap();
     assert_eq!(yaml, json);
     assert_eq!(yaml["latest"], "9.9.9");
+}
+
+/// The key line of minisign.pub, as a release binary carries it.
+fn release_key_line() -> String {
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("minisign.pub"))
+        .unwrap();
+    text.lines().nth(1).unwrap().trim().to_owned()
 }

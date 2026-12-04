@@ -714,6 +714,44 @@ fn shadowed_by(install: &Install, dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Whether `path` could be a gitignore-sync this user put there, judged
+/// without running it: a plain file (a link is followed) owned by this user
+/// or root, at most a release archive's weight, carrying this tool's release
+/// key. Only then is it asked for its `--version`; anything else in the
+/// install directory is never started.
+fn looks_like_ours(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() > release::ARCHIVE_LIMIT {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        if meta.uid() != me && meta.uid() != 0 {
+            return false;
+        }
+    }
+    let key = release::release_key_text().as_bytes();
+    let mut bytes = Vec::new();
+    if key.is_empty()
+        || file
+            .take(release::ARCHIVE_LIMIT)
+            .read_to_end(&mut bytes)
+            .is_err()
+    {
+        return false;
+    }
+    bytes.windows(key.len()).any(|w| w == key)
+}
+
 /// What the switch does at `path`, decided before anything changes.
 enum Target {
     /// Nothing there yet.
@@ -749,7 +787,7 @@ fn plan_switch(install: &Install, dir: &Path, latest: &str) -> Result<Target, St
     let target = if path.symlink_metadata().is_err() {
         Target::Free
     } else {
-        match version_at(&path) {
+        match looks_like_ours(&path).then(|| version_at(&path)).flatten() {
             None => {
                 return Err(format!(
                     "{} is taken by something that is not gitignore-sync",
