@@ -85,6 +85,21 @@ fn writing_commands_refuse_a_file_a_newer_binary_rendered() {
 }
 
 #[test]
+fn a_users_own_versioned_region_is_not_a_newer_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = "# region node@v99\nlocal-rule\n# endregion\n";
+    fs::write(dir.path().join(".gitignore"), own).unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(text.ends_with(&format!("\n\n{own}")), "{text}");
+    for args in [&["sync"][..], &["check"], &["add", "agents"]] {
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
+    }
+}
+
+#[test]
 fn a_newer_block_in_a_second_region_is_refused_too() {
     let dir = tempfile::tempdir().unwrap();
     let first = current_text();

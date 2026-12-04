@@ -358,10 +358,10 @@ fn keeps_the_newer_of_two_blocks_for_one_stack() {
 }
 
 #[test]
-fn finds_a_newer_marker_anywhere_in_the_text_spelled_as_written() {
+fn finds_newer_markers_in_every_managed_region_spelled_as_written() {
     use gitignore_sync::gitignore::newer_markers;
     let text = format!(
-        "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# endregion\n\n# endregion\n\n{HEAD}# region agents@v10\nx\n# endregion\n# endregion\n\n# region agents@v18446744073709551616\r\n# endregion\n"
+        "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# endregion\n\n# endregion\n\n{HEAD}# region agents@v10\nx\n# endregion\r\n# region agents@v18446744073709551616\r\n# endregion\n# endregion\n"
     );
     let markers: Vec<String> = newer_markers(&text).into_iter().map(|n| n.marker).collect();
     assert_eq!(
@@ -369,4 +369,16 @@ fn finds_a_newer_marker_anywhere_in_the_text_spelled_as_written() {
         strings(&["agents@v10", "agents@v18446744073709551616"])
     );
     assert!(newer_markers("# region agents@v1\n# region nope@v99\n").is_empty());
+}
+
+#[test]
+fn a_users_own_region_is_no_version_marker() {
+    use gitignore_sync::gitignore::newer_markers;
+    // Outside any gitignore-sync region, and nested one level too deep.
+    let own = "# region node@v99\nlocal-rule\n# endregion\n";
+    assert!(newer_markers(own).is_empty());
+    let nested = format!(
+        "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# region agents@v99\n# endregion\n# endregion\n\n# endregion\n\n{own}"
+    );
+    assert!(newer_markers(&nested).is_empty());
 }

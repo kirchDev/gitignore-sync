@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use super::markers::{match_section_marker, version_number};
+use super::markers::{is_any_start, is_end, is_outer_start, match_section_marker, version_number};
 use super::parse::{parse, read_stacks};
 use super::types::{Document, ParseError, Section};
 use crate::js::{is_blank, is_comment, trim};
@@ -68,14 +68,35 @@ pub fn newer_sections(doc: &Document) -> Vec<NewerSection> {
         .collect()
 }
 
-/// Every section marker anywhere in the text that names a version newer than
-/// this binary ships, spelled as written — also in a second managed region,
-/// which the parser reads as free zone. The commands refuse to write, and
-/// `check` fails, while this is non-empty.
+/// Every section marker in a managed region that names a version newer than
+/// this binary ships, spelled as written — in every `gitignore-sync` region,
+/// also a second one, which the parser reads as free zone. Only a block
+/// directly inside such a region counts: a user's own `# region node@v99`
+/// elsewhere in the file is content, not a marker. The commands refuse to
+/// write, and `check` fails, while this is non-empty.
 pub fn newer_markers(text: &str) -> Vec<NewerSection> {
     let mut found: Vec<NewerSection> = Vec::new();
+    // Depth inside a gitignore-sync region; 0 is outside any.
+    let mut depth = 0usize;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
+        if depth == 0 {
+            if is_outer_start(line) {
+                depth = 1;
+            }
+            continue;
+        }
+        if is_end(line) {
+            depth -= 1;
+            continue;
+        }
+        if !is_any_start(line) {
+            continue;
+        }
+        depth += 1;
+        if depth != 2 {
+            continue;
+        }
         let Some((stack, digits)) = match_section_marker(line) else {
             continue;
         };
