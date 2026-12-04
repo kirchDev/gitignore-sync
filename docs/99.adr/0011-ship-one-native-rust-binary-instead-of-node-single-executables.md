@@ -1,6 +1,6 @@
 ---
 title: Ship one native Rust binary instead of Node single executables
-description: gitignore-sync is a Rust program; every install path — curl, cargo, npm, the action — runs the same static binary, and Node is left to the repository's own upkeep.
+description: gitignore-sync is a Rust program; every install path — curl, cargo, npm, the action — runs the same native binary, and Node is left to the repository's own upkeep.
 status: accepted
 date: 2026-12-04
 ---
@@ -30,9 +30,10 @@ anything.
   implementation. It replaced the TypeScript one only after rendering the
   shared fixtures, thousands of real `.gitignore` files and the audit reports
   of the estate identically.
-- Every release builds one static binary per platform. curl, `cargo
-  binstall`, the npm package and the GitHub Action all run that binary; `cargo
-  install` builds the same crate.
+- Every release builds one native binary per platform — static on Linux
+  (musl), linked only against the system libraries on macOS, as Apple
+  requires. curl, `cargo binstall`, the npm package and the GitHub Action all
+  run that binary; `cargo install` builds the same crate.
 - The npm package is a thin launcher plus one optional dependency per
   platform that carries the binary. It contains no implementation.
 - Where the old implementation's output depended on JavaScript semantics —
