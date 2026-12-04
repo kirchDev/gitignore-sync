@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::Outcome;
 use crate::gitignore::{newer_markers, parse, read_stacks, reconcile, render};
+use crate::install::{Install, InstallKind, Probe};
 use crate::io::{gitignore_path, read_gitignore};
 use crate::templates::{current_template, stack_order};
 use crate::ui::{self, bold, cyan, dim, green, yellow};
@@ -57,13 +58,34 @@ struct Repository {
     status: String,
 }
 
+/// What the last lookup found, read from the cache only: `info` never goes
+/// online.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Update {
+    latest: String,
+    outdated: bool,
+    checked_at: u64,
+    /// What to run, when outdated and there is something to run.
+    command: Option<String>,
+}
+
+#[derive(Serialize)]
+struct InstallInfo {
+    kind: InstallKind,
+    path: Option<String>,
+}
+
 #[derive(Serialize)]
 struct Info {
     version: &'static str,
     build: Build,
+    install: InstallInfo,
     binary: Binary,
     runtime: String,
     templates: Templates,
+    /// `null` until a lookup has been cached.
+    update: Option<Update>,
     repository: Repository,
 }
 
@@ -188,7 +210,7 @@ fn inspect_repository(dir: &str) -> std::io::Result<Repository> {
 }
 
 fn row(label: &str, value: &str) -> String {
-    format!("  {} {value}\n", dim(&format!("{label:<9}")))
+    format!("  {} {value}\n", dim(&format!("{label:<10}")))
 }
 
 fn render_pretty(info: &Info) -> String {
@@ -203,6 +225,7 @@ fn render_pretty(info: &Info) -> String {
         cyan(&format!("v{}", info.version)),
         dim(&format!("({label})"))
     );
+    out += &row("installed", info.install.kind.label());
     out += &row("build", &dim(&info.build.reason));
     if let Some(root) = &info.build.package_root {
         out += &row("crate", root);
@@ -221,6 +244,17 @@ fn render_pretty(info: &Info) -> String {
         out += &row("", &dim(&format!("via {invoked}")));
     }
     out += &row("runtime", &info.runtime);
+    out += &row(
+        "update",
+        &match &info.update {
+            None => dim("not checked yet"),
+            Some(u) if u.outdated => match &u.command {
+                Some(command) => format!("{} available, {}", yellow(&u.latest), cyan(command)),
+                None => format!("{} available", yellow(&u.latest)),
+            },
+            Some(u) => dim(&format!("none, {} is the latest known", u.latest)),
+        },
+    );
 
     out += &format!("\n{}\n", bold("templates"));
     out += &row(
@@ -253,10 +287,31 @@ fn render_pretty(info: &Info) -> String {
 pub fn run(dir: &str, json: bool) -> Outcome {
     let binary = resolve_binary();
     let order = stack_order();
+    let build = detect_build(binary.resolved.as_deref());
+    let install = Install::detect(&Probe::current(
+        build.kind == BuildKind::Linked,
+        build.kind == BuildKind::Release,
+    ));
+    let update = crate::update_check::read().map(|cache| {
+        let outdated = crate::version::is_outdated(crate::VERSION, &cache.latest);
+        Update {
+            command: outdated
+                .then(|| install.update_hint(&cache.latest))
+                .flatten(),
+            latest: cache.latest,
+            outdated,
+            checked_at: cache.checked_at,
+        }
+    });
     let info = Info {
         version: crate::VERSION,
-        build: detect_build(binary.resolved.as_deref()),
+        build,
+        install: InstallInfo {
+            kind: install.kind,
+            path: install.path.clone(),
+        },
         binary,
+        update,
         runtime: format!(
             "native ({}-{})",
             std::env::consts::ARCH,

@@ -537,6 +537,42 @@ fn a_dev_build_points_at_git_without_going_online() {
     );
 }
 
+#[test]
+fn info_shows_the_install_path_and_the_cached_update() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).arg("info"));
+    assert!(
+        out(&o).contains("  update     not checked yet\n"),
+        "{}",
+        out(&o)
+    );
+
+    let cache = sb.root.join("cache/gitignore-sync");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(
+        cache.join("update-check.json"),
+        r#"{"checkedAt":1,"latest":"9.9.9"}"#,
+    )
+    .unwrap();
+    let o = run(sb
+        .command(&bin)
+        .arg("info")
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"));
+    let stdout = out(&o);
+    assert!(stdout.contains("  installed  curl\n"), "{stdout}");
+    assert!(
+        stdout.contains("  update     9.9.9 available, gitignore-sync self-update\n"),
+        "{stdout}"
+    );
+    let o = run(sb.command(&bin).args(["info", "--json"]));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(json["install"]["kind"], "curl");
+    assert_eq!(json["update"]["latest"], "9.9.9");
+    assert_eq!(json["update"]["outdated"], true);
+    assert_eq!(json["update"]["command"], "gitignore-sync self-update");
+}
+
 /// Run under a pseudo-terminal (util-linux `script`), typing `keys`.
 /// `None` where there is no such `script`.
 #[cfg(target_os = "linux")]
