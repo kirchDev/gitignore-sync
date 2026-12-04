@@ -539,6 +539,26 @@ pub fn megabytes(bytes: usize) -> String {
 mod tests {
     use super::*;
 
+    /// Runs under `cargo test --release` only: there the test key variable
+    /// must change nothing (binaries.yml also checks the built binary never
+    /// names it).
+    #[test]
+    #[cfg(not(debug_assertions))]
+    fn a_release_build_ignores_the_test_key() {
+        let test_key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        // SAFETY: this test reads no other variable while it sets this one.
+        unsafe { std::env::set_var("GITIGNORE_SYNC_TEST_PUBKEY", test_key.pk.to_base64()) };
+        let built_in = release_key_text();
+        match release_key() {
+            Ok(key) => assert_eq!(
+                Some(key),
+                minisign_verify::PublicKey::from_base64(built_in).ok()
+            ),
+            Err(Failure::NoKey(_)) => assert!(built_in.contains("PLACEHOLDER")),
+            Err(e) => panic!("{e}"),
+        }
+    }
+
     #[test]
     fn requests_only_https_to_github_or_the_mirror() {
         let hosts: Vec<String> = GITHUB_HOSTS

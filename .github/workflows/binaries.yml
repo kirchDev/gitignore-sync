@@ -84,6 +84,13 @@ jobs:
           env -i PATH=/usr/bin:/bin "$BIN" --version
           env -i PATH=/usr/bin:/bin "$BIN" info
           env -i PATH=/usr/bin:/bin "$BIN" list > /dev/null
+          # The test suite's key override exists in debug builds only: a
+          # release binary that even names the variable could be made to
+          # trust another key.
+          if grep -q GITIGNORE_SYNC_TEST_PUBKEY "$BIN"; then
+            echo '::error::the release binary reads GITIGNORE_SYNC_TEST_PUBKEY'
+            exit 1
+          fi
           if [ "$RUNNER_OS" = Linux ]; then
             file "$BIN" | grep -q 'static' || { file "$BIN"; echo '::error::not a static binary'; exit 1; }
           fi
