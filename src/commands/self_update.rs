@@ -709,27 +709,42 @@ fn on_path_dirs(dir: &Path) -> bool {
 /// Whether `entry` (a `gitignore-sync` or `gis` on the PATH or in the
 /// target directory) is this install's own, which goes when its manager
 /// removes the package: a link into the wrapper package, or a manager's
-/// small shim script that execs its launcher. Any other package in
-/// the same `node_modules` is not.
+/// shim script that execs a file inside it — pnpm writes
+/// `exec node "$basedir/…/node_modules/@kirchdev/gitignore-sync/bin/…" "$@"`.
+/// A file that only mentions the package, in a comment or anywhere but an
+/// `exec` line, is not; nor is any other package in the same
+/// `node_modules`.
 fn manager_owns(install: &Install, entry: &Path) -> bool {
+    let Some(wrapper) = install.wrapper.as_deref() else {
+        return false;
+    };
     let real = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    if install
-        .wrapper
-        .as_deref()
-        .is_some_and(|w| real.starts_with(w))
-    {
+    if real.starts_with(wrapper) {
         return true;
     }
-    // pnpm writes a shell script that execs the launcher by its path: a
-    // small script, `#!` first, naming the launcher itself. A file that
-    // merely mentions the package is not one.
-    let launcher = format!("node_modules/{NPM_PACKAGE}/bin/gitignore-sync.mjs");
-    std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.len() < 64 * 1024)
-        && std::fs::read_to_string(&real)
-            .is_ok_and(|s| s.starts_with("#!") && s.contains(&launcher))
+    let Some(text) =
+        crate::io::read_plain(&real, 64 * 1024).and_then(|b| String::from_utf8(b).ok())
+    else {
+        return false;
+    };
+    if !text.starts_with("#!") {
+        return false;
+    }
+    let basedir = real.parent().unwrap_or(Path::new("/"));
+    text.lines()
+        .filter(|line| line.trim_start().starts_with("exec "))
+        // The quoted words of the line: every second piece between quotes.
+        .flat_map(|line| line.split('"').skip(1).step_by(2))
+        .filter_map(|word| match word.strip_prefix("$basedir/") {
+            Some(rest) => Some(basedir.join(rest)),
+            None => Path::new(word).is_absolute().then(|| PathBuf::from(word)),
+        })
+        .filter_map(|path| path.canonicalize().ok())
+        .any(|path| path.is_file() && path.starts_with(wrapper))
 }
 
-/// Every `name` on the PATH but the one in `dir`, in PATH order.
+/// Every executable `name` on the PATH but the one in `dir`, in PATH order:
+/// a plain file without the execute bit is no command.
 fn others_on_path(name: &str, dir: &Path) -> Vec<PathBuf> {
     let Some(path) = std::env::var_os("PATH") else {
         return Vec::new();
@@ -738,8 +753,21 @@ fn others_on_path(name: &str, dir: &Path) -> Vec<PathBuf> {
     std::env::split_paths(&path)
         .filter(|entry| entry.canonicalize().unwrap_or_else(|_| entry.clone()) != dir)
         .map(|entry| entry.join(name))
-        .filter(|candidate| candidate.is_file())
+        .filter(|candidate| executable(candidate))
         .collect()
+}
+
+/// A file the shell would run.
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
 }
 
 /// Whether the manager on the PATH manages the `node_modules` this copy
@@ -791,7 +819,7 @@ fn shadowed_by(install: &Install, dir: &Path) -> Option<PathBuf> {
             return None;
         }
         let candidate = entry.join("gitignore-sync");
-        if candidate.is_file() && !manager_owns(install, &candidate) {
+        if executable(&candidate) && !manager_owns(install, &candidate) {
             return Some(candidate);
         }
     }

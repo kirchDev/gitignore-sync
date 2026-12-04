@@ -1910,19 +1910,30 @@ fn the_switch_does_not_cover_another_packages_gis() {
 
 /// pnpm's own `gis` shim goes with the package, so the alias may take its
 /// place — unless a foreign `gis` behind it on the PATH would then run, or
-/// the file only mentions the package and is no shim of it.
+/// the file only mentions the package and is no shim of it. A file without
+/// the execute bit is no command and takes no name.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_switch_weighs_every_gis_on_the_path() {
-    let pnpm_shim = "#!/bin/sh\nbasedir=$(dirname \"$0\")\nexec node \"$basedir/../global/v11/abc/node_modules/@kirchdev/gitignore-sync/bin/gitignore-sync.mjs\" \"$@\"\n";
-    for (first, foreign_later, alias) in [
-        (pnpm_shim, false, true),
-        (pnpm_shim, true, false),
+    let launcher = "node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs";
+    let pnpm_shim = format!(
+        "#!/bin/sh\nbasedir=$(dirname \"$0\")\nexec node \"$basedir/../global/v11/abc/{launcher}\" \"$@\"\n"
+    );
+    let commented = format!(
+        "#!/bin/sh\n# exec node \"$basedir/../global/v11/abc/{launcher}\" \"$@\"\nexec other-tool \"$@\"\n"
+    );
+    let foreign = "#!/bin/sh\necho other\n";
+    // (first gis, later gis and whether it may run, alias expected)
+    for (first, later, alias) in [
+        (pnpm_shim.as_str(), None, true),
+        (pnpm_shim.as_str(), Some((foreign, true)), false),
+        (pnpm_shim.as_str(), Some((foreign, false)), true),
         (
             "see node_modules/@kirchdev/gitignore-sync/ for help\n",
-            false,
+            None,
             false,
         ),
+        (commented.as_str(), None, false),
     ] {
         let sb = Sandbox::new(Release::of("9.9.9"));
         sb.fake("pnpm");
@@ -1931,10 +1942,12 @@ fn the_switch_weighs_every_gis_on_the_path() {
         std::fs::create_dir_all(&pnpm_bin).unwrap();
         std::fs::write(pnpm_bin.join("gis"), first).unwrap();
         make_executable(&pnpm_bin.join("gis"));
-        if foreign_later {
+        if let Some((text, runs)) = later {
             // fakebin comes after the target on the PATH.
-            std::fs::write(sb.fakebin.join("gis"), "#!/bin/sh\necho other\n").unwrap();
-            make_executable(&sb.fakebin.join("gis"));
+            std::fs::write(sb.fakebin.join("gis"), text).unwrap();
+            if runs {
+                make_executable(&sb.fakebin.join("gis"));
+            }
         }
         let Some((code, screen)) = switch(&sb, &target, &[&pnpm_bin]) else {
             return;
@@ -1943,7 +1956,7 @@ fn the_switch_weighs_every_gis_on_the_path() {
         assert_eq!(
             target.join("gis").symlink_metadata().is_ok(),
             alias,
-            "{first:?}, foreign later: {foreign_later}\n{screen}"
+            "{first:?}, later: {later:?}\n{screen}"
         );
         if !alias {
             assert!(
