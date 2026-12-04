@@ -30,7 +30,7 @@ concurrency:
 # public release: a crate whose archive is missing makes binstall quietly
 # build from source.
 #
-# There are no npm prereleases any more: they were built from the TypeScript
+# There are no npm prereleases any more: they were built from the former TypeScript
 # sources, and a binary prerelease would need its own signed archives.
 
 jobs:

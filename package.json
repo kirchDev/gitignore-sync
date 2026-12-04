@@ -3,7 +3,7 @@
   "name": "@kirchdev/gitignore-sync",
   "version": "0.6.0",
   "private": true,
-  "description": "CLI that keeps a repo's .gitignore maintained — curated blocks inside a managed region, re-rendered idempotently, nothing outside it touched.",
+  "description": "Maintenance tooling for gitignore-sync, a Rust CLI that keeps a repo's .gitignore maintained. The npm package itself is built from npm/.",
   "keywords": [
     "cli",
     "developer-tools",
@@ -11,7 +11,7 @@
     "git",
     "gitignore",
     "kirchdev",
-    "nodejs"
+    "rust"
   ],
   "homepage": "https://github.com/kirchDev/gitignore-sync#readme",
   "bugs": {
@@ -23,54 +23,40 @@
     "type": "git",
     "url": "git+https://github.com/kirchDev/gitignore-sync.git"
   },
-  "bin": {
-    "gis": "./dist/bin/gitignore-sync.mjs",
-    "gitignore-sync": "./dist/bin/gitignore-sync.mjs"
-  },
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "dev": "vite build --watch",
-    "link": "pnpm build && pnpm link --global .",
-    "unlink": "pnpm uninstall -g @kirchdev/gitignore-sync && git checkout pnpm-workspace.yaml",
+    "build": "cargo build --release --locked",
+    "link": "sh scripts/link.sh",
+    "unlink": "sh scripts/link.sh --remove",
     "lint": "oxlint . --deny-warnings",
     "lint:fix": "oxlint . --fix --deny-warnings",
+    "lint:rust": "cargo clippy --locked --all-targets -- -D warnings",
     "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
+    "format:fix": "oxfmt . && cargo fmt",
+    "format:rust": "cargo fmt --check",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
-    "templates:lock": "node scripts/templates-lock.ts",
-    "check": "pnpm check:rust && pnpm lint && pnpm format && pnpm typecheck && pnpm check:policy && pnpm test && pnpm build && pnpm check:gitignore",
+    "test": "cargo test --locked --all-targets",
+    "templates:lock": "cargo run --quiet --locked --example templates-lock && oxfmt tests/templates.lock.json",
+    "check": "pnpm format:rust && pnpm lint:rust && pnpm test && pnpm lint && pnpm format && pnpm typecheck && pnpm check:policy && pnpm check:gitignore",
     "check:fix": "pnpm lint:fix && pnpm format:fix",
-    "check:gitignore": "node dist/bin/gitignore-sync.mjs check",
+    "check:gitignore": "cargo run --quiet --locked -- check",
     "check:policy": "node scripts/check-policy-parity.ts",
-    "check:rust": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --all-targets",
     "skills:update": "pnpm dlx skills@latest update -p -y",
     "taze": "taze",
     "taze:w": "taze -w",
     "prepare": "husky"
-  },
-  "dependencies": {
-    "citty": "^0.2.2",
-    "consola": "^3.4.2",
-    "pathe": "^2.0.3"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@commitlint/types": "^21.2.3",
     "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.1",
     "oxfmt": "0.79.0",
     "oxlint": "1.94.0",
     "taze": "^21.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=24"

@@ -2,8 +2,8 @@
 //! reader: VSCode folds `#region`, so a 40-line managed block collapses to a
 //! single line — and the nested form folds at both levels.
 //!
-//! The matchers are hand-written equivalents of the regexes the TypeScript
-//! implementation used, with JavaScript's `\s` and ASCII `\w`.
+//! The matchers are hand-written equivalents of the regexes the former
+//! TypeScript implementation used, with JavaScript's `\s` and ASCII `\w`.
 
 use crate::js::{is_space, is_word};
 

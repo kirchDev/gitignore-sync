@@ -1,6 +1,7 @@
-//! The JavaScript semantics the TypeScript implementation relied on, spelled
-//! out so both produce byte-identical files: `String.prototype.trim`, regex
-//! `\s` and `\w`, pathe's path handling and ICU's `localeCompare`.
+//! The JavaScript semantics the former TypeScript implementation relied on,
+//! spelled out so files it wrote come out byte-identical now:
+//! `String.prototype.trim`, regex `\s` and `\w`, pathe's path handling and
+//! ICU's `localeCompare`.
 
 use std::cmp::Ordering;
 

@@ -15,7 +15,7 @@ fn lines(stack: &str) -> Vec<&'static str> {
 /// A shipped template version is immutable: once a `.gitignore` carries
 /// `# region node@v1`, that marker is a claim about which lines the tool
 /// wrote. To change a template, add a version. Editing one in place fails
-/// here, against the lock both implementations share.
+/// here, against `tests/templates.lock.json` (`pnpm templates:lock` writes it).
 #[test]
 fn every_locked_version_is_unchanged() {
     let text = std::fs::read_to_string(common::shared("templates.lock.json")).unwrap();

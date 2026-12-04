@@ -1,5 +1,5 @@
-//! Fixture pairs (`<name>.in` / `<name>.out`), shared with the TypeScript
-//! suite: both implementations must render every pair byte for byte.
+//! Fixture pairs (`<name>.in` / `<name>.out`): every pair must render byte
+//! for byte, and rendering the output again must change nothing.
 
 mod common;
 
