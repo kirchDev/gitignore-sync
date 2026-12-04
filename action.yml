@@ -15,8 +15,9 @@ inputs:
     description: >-
       Version of gitignore-sync to run, such as 0.7.0. Pin it so a new release
       cannot turn a green pipeline red on its own. Versions before the first
-      standalone binary are refused: pin the action itself to that version's
-      tag instead (kirchDev/gitignore-sync@v0.6.0 runs npx).
+      standalone binary are refused: pin the action to that version's tag and
+      this input together instead (kirchDev/gitignore-sync@v0.6.0 with
+      version 0.6.0 runs npx; the old tag alone runs npm's latest).
     required: false
     default: 'latest'
   token:
@@ -72,9 +73,12 @@ runs:
           echo "::error::'version' must be 'latest' or a version such as 0.7.0."
           exit 1
         fi
-        oldest="$(printf '%s\n%s\n' "$FIRST_BINARY_RELEASE" "${version%%-*}" | sort -V | head -n 1)"
-        if [ "${version%%-*}" != "$FIRST_BINARY_RELEASE" ] && [ "$oldest" != "$FIRST_BINARY_RELEASE" ]; then
-          echo "::error::gitignore-sync ${version} predates the standalone binary this action runs (${FIRST_BINARY_RELEASE} and later). Pin the action to that release instead, e.g. kirchDev/gitignore-sync@v${version}, or use version ${FIRST_BINARY_RELEASE} or later."
+        # Below the first binary release: an older X.Y.Z, and a prerelease of
+        # the first one itself (0.7.0-rc.1 comes before 0.7.0).
+        core="${version%%-*}"
+        oldest="$(printf '%s\n%s\n' "$FIRST_BINARY_RELEASE" "$core" | sort -V | head -n 1)"
+        if [ "$oldest" != "$FIRST_BINARY_RELEASE" ] || { [ "$core" = "$FIRST_BINARY_RELEASE" ] && [ "$core" != "$version" ]; }; then
+          echo "::error::gitignore-sync ${version} predates the standalone binary this action runs (${FIRST_BINARY_RELEASE} and later). Pin the action and its version input to that release together, e.g. 'uses: kirchDev/gitignore-sync@v${version}' with 'version: ${version}' (the old tag alone runs npm's latest), or use version ${FIRST_BINARY_RELEASE} or later."
           exit 1
         fi
         tag="v${version}"
