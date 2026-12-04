@@ -103,6 +103,15 @@ pub struct Probe {
     pub binary_path: Option<PathBuf>,
     /// The npm shim that started it (`GITIGNORE_SYNC_NPM_BIN`), as invoked.
     pub shim: Option<String>,
+    /// The npm wrapper package's directory, when `shim` is a file inside
+    /// it (`…/node_modules/@kirchdev/gitignore-sync`), links resolved.
+    pub wrapper: Option<PathBuf>,
+    /// `shim` names no wrapper of this package, or the binary is no
+    /// platform package's: two origins that disagree.
+    pub shim_conflict: bool,
+    /// The `lib` above the binary's `node_modules` is a project (it holds a
+    /// package.json), not npm's global `{prefix}/lib`.
+    pub lib_project: bool,
     /// `npm_config_user_agent`, set by whichever manager ran the shim.
     pub user_agent: Option<String>,
     pub home: Option<String>,
@@ -122,12 +131,24 @@ impl Probe {
     pub fn current(linked: bool, source_build: bool) -> Self {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
         let binary_path = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
+        let shim = var("GITIGNORE_SYNC_NPM_BIN");
+        let wrapper = shim.as_deref().and_then(|s| wrapper_package(Path::new(s)));
+        let platform = binary_path.as_deref().is_some_and(in_platform_package);
+        let lib_project = binary_path.as_deref().is_some_and(|b| {
+            b.ancestors()
+                .find(|a| a.file_name().is_some_and(|n| n == "node_modules"))
+                .and_then(Path::parent)
+                .is_some_and(|lib| lib.ends_with("lib") && lib.join("package.json").exists())
+        });
         Self {
+            shim_conflict: shim.is_some() && (wrapper.is_none() || !platform),
+            wrapper,
+            lib_project,
             binary: binary_path
                 .as_deref()
                 .map(|p| p.to_string_lossy().into_owned()),
             binary_path,
-            shim: var("GITIGNORE_SYNC_NPM_BIN"),
+            shim,
             user_agent: var("npm_config_user_agent"),
             home: var("HOME"),
             cargo_home: var("CARGO_HOME"),
@@ -138,6 +159,31 @@ impl Probe {
             source_build,
         }
     }
+}
+
+/// The wrapper package's directory, if `shim` is an existing file inside
+/// `…/node_modules/@kirchdev/gitignore-sync/`, links resolved.
+fn wrapper_package(shim: &Path) -> Option<PathBuf> {
+    let real = shim.canonicalize().ok().filter(|p| p.is_file())?;
+    real.ancestors()
+        .find(|a| a.ends_with(Path::new("node_modules").join(NPM_PACKAGE)))
+        .map(Path::to_path_buf)
+}
+
+/// Whether `binary` sits in one of the platform packages,
+/// `…/node_modules/@kirchdev/gitignore-sync-<platform>/`.
+fn in_platform_package(binary: &Path) -> bool {
+    let (scope, name) = NPM_PACKAGE.split_once('/').unwrap_or(("", NPM_PACKAGE));
+    binary.ancestors().any(|a| {
+        a.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with(&format!("{name}-")))
+            && a.parent().is_some_and(|p| {
+                p.file_name().is_some_and(|n| n == scope)
+                    && p.parent()
+                        .is_some_and(|nm| nm.file_name().is_some_and(|n| n == "node_modules"))
+            })
+    })
 }
 
 fn has_segment(path: &str, segment: &str) -> bool {
@@ -183,7 +229,7 @@ pub fn classify(probe: &Probe) -> InstallKind {
     if probe.linked {
         return InstallKind::Linked;
     }
-    if probe.source_build {
+    if probe.source_build || probe.shim_conflict {
         return InstallKind::Unknown;
     }
     let Some(binary) = probe.binary.as_deref() else {
@@ -219,7 +265,7 @@ pub fn classify(probe: &Probe) -> InstallKind {
         {
             return InstallKind::YarnGlobal;
         }
-        if binary.contains("/lib/node_modules/")
+        if (binary.contains("/lib/node_modules/") && !probe.lib_project)
             || paths.iter().any(|p| under(p, probe.npm_prefix.as_deref()))
         {
             return InstallKind::NpmGlobal;
@@ -300,6 +346,14 @@ pub struct Install {
     /// The manager that ran a devDependency's shim, from its user agent.
     #[serde(skip)]
     pub project_manager: &'static str,
+    /// The npm wrapper package's directory, links resolved: what is this
+    /// install's own, and goes when its manager removes it.
+    #[serde(skip)]
+    pub wrapper: Option<PathBuf>,
+    /// Where a global manager puts the package's commands (`gitignore-sync`,
+    /// `gis`), when that is known from the paths alone.
+    #[serde(skip)]
+    pub manager_bin: Option<PathBuf>,
 }
 
 /// The `node_modules` directory closest to the package, read from the npm
@@ -346,6 +400,24 @@ impl Install {
             k if k.package_manager().is_some() => probe.shim.clone().or(probe.binary.clone()),
             _ => probe.binary.clone(),
         };
+        let home_bin = |var: Option<&str>, fallback: &str| {
+            var.map(PathBuf::from)
+                .or_else(|| probe.home.as_ref().map(|h| Path::new(h).join(fallback)))
+                .map(|p| p.join("bin"))
+        };
+        let manager_bin = match kind {
+            // `{prefix}/lib/node_modules` → `{prefix}/bin`.
+            InstallKind::NpmGlobal => dir
+                .as_deref()
+                .and_then(Path::parent)
+                .filter(|lib| lib.ends_with("lib"))
+                .and_then(Path::parent)
+                .map(|prefix| prefix.join("bin"))
+                .or_else(|| probe.npm_prefix.as_ref().map(|p| Path::new(p).join("bin"))),
+            InstallKind::PnpmGlobal => probe.pnpm_home.as_ref().map(PathBuf::from),
+            InstallKind::BunGlobal => home_bin(probe.bun_install.as_deref(), ".bun"),
+            _ => None,
+        };
         Self {
             kind,
             path,
@@ -353,6 +425,8 @@ impl Install {
             dir,
             writable,
             project_manager,
+            wrapper: probe.wrapper.clone(),
+            manager_bin,
         }
     }
 
@@ -613,6 +687,25 @@ mod tests {
         for (probe, kind) in cases {
             assert_eq!(classify(&probe), kind, "{:?}", probe.binary);
         }
+        // A wrapper path that is no wrapper of this package's, or a binary
+        // that is no platform package's: origins that disagree.
+        let conflict = Probe {
+            shim_conflict: true,
+            ..probe(
+                &format!("/usr/local/lib/node_modules/{PLATFORM}"),
+                Some("/usr/local/bin/something-else"),
+            )
+        };
+        assert_eq!(classify(&conflict), InstallKind::Unknown);
+        // A project that happens to be called `lib` is no npm prefix.
+        let project = Probe {
+            lib_project: true,
+            ..probe(
+                &format!("/home/me/lib/node_modules/{PLATFORM}"),
+                Some(&format!("/home/me/lib/node_modules/{WRAPPER}")),
+            )
+        };
+        assert_eq!(classify(&project), InstallKind::DevDependency);
     }
 
     #[test]
@@ -642,6 +735,8 @@ mod tests {
             dir: Some("/usr/local/bin".into()),
             writable,
             project_manager: "pnpm",
+            wrapper: None,
+            manager_bin: None,
         }
     }
 

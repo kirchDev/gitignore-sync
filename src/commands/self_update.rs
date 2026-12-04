@@ -525,6 +525,10 @@ fn run_manager(install: &Install, latest: &str, yes: bool) -> Outcome {
         .collect::<Vec<_>>()
         .join(" ");
     row("run", &cyan(&command));
+    if let Err(reason) = manager_agrees(install) {
+        ui::error(&format!("{}. Nothing was run.", capitalized(&reason)));
+        return Ok(1);
+    }
     if let Some(code) = confirmed("Run it?", yes)? {
         return Ok(code);
     }
@@ -593,19 +597,156 @@ fn on_path_dirs(dir: &Path) -> bool {
     std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|p| p == dir))
 }
 
-/// Whether `gis` on the PATH is the npm package's own, which goes with it.
-fn gis_belongs_to(install: &Install, gis: &Path) -> bool {
-    let real = gis.canonicalize().unwrap_or_else(|_| gis.to_path_buf());
-    if install.dir.as_deref().is_some_and(|d| real.starts_with(d)) {
+/// Whether `entry` (a `gitignore-sync` or `gis` on the PATH or in the
+/// target directory) is this install's own, which goes when its manager
+/// removes the package: a link into the wrapper package, or a manager's
+/// small shim script naming that package's directory. Any other package in
+/// the same `node_modules` is not.
+fn manager_owns(install: &Install, entry: &Path) -> bool {
+    let real = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
+    if install
+        .wrapper
+        .as_deref()
+        .is_some_and(|w| real.starts_with(w))
+    {
         return true;
     }
-    // pnpm's and bun's shims are small scripts naming the package.
-    std::fs::metadata(&real).is_ok_and(|m| m.len() < 64 * 1024)
-        && std::fs::read_to_string(&real).is_ok_and(|s| s.contains(NPM_PACKAGE))
+    let package_dir = format!("node_modules/{NPM_PACKAGE}/");
+    std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.len() < 64 * 1024)
+        && std::fs::read_to_string(&real).is_ok_and(|s| s.contains(&package_dir))
+}
+
+/// Whether the manager on the PATH manages the `node_modules` this copy
+/// lives in: `npm root -g`, `pnpm root -g`, `yarn global dir`. A manager
+/// that answers for another prefix would update or remove another install.
+/// bun has no such question; its paths alone placed it.
+fn manager_agrees(install: &Install) -> Result<(), String> {
+    let (program, args, below): (&str, &[&str], &str) = match install.kind {
+        InstallKind::NpmGlobal => ("npm", &["root", "-g"], ""),
+        InstallKind::PnpmGlobal => ("pnpm", &["root", "-g"], ""),
+        InstallKind::YarnGlobal => ("yarn", &["global", "dir"], "node_modules"),
+        _ => return Ok(()),
+    };
+    let Some(dir) = install.dir.as_deref() else {
+        return Err("could not tell which node_modules this copy lives in".into());
+    };
+    let answer = Command::new(program)
+        .args(args)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| format!("{program} {} did not answer", args.join(" ")))?;
+    let root = Path::new(&answer).join(below);
+    let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if same(&root, dir) {
+        Ok(())
+    } else {
+        Err(format!(
+            "the {program} on your PATH manages {}, not {}, where this copy lives",
+            root.display(),
+            dir.display()
+        ))
+    }
+}
+
+/// A `gitignore-sync` earlier on the PATH than `dir` that is not this
+/// install's own: it would still run once the manager's install is gone.
+fn shadowed_by(install: &Install, dir: &Path) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    for entry in std::env::split_paths(&path) {
+        if entry.canonicalize().unwrap_or_else(|_| entry.clone()) == dir {
+            return None;
+        }
+        let candidate = entry.join("gitignore-sync");
+        if candidate.is_file() && !manager_owns(install, &candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// What the switch does at `path`, decided before anything changes.
+enum Target {
+    /// Nothing there yet.
+    Free,
+    /// An older standalone binary: replace it.
+    Older(String),
+    /// The requested version is there already, from an earlier switch that
+    /// could not remove the manager's install: only that is left to do.
+    Done,
+}
+
+/// Everything that would make the switch go wrong, checked before the
+/// first change. `Err` carries the reason, worded for a person.
+fn plan_switch(install: &Install, dir: &Path, latest: &str) -> Result<Target, String> {
+    let manager = install.kind.package_manager().unwrap_or("npm");
+    manager_agrees(install)?;
+    let path = dir.join("gitignore-sync");
+    // The manager's own command directory, or its commands already there:
+    // removing the package would take the new binary with it.
+    let same_dir = install
+        .manager_bin
+        .as_deref()
+        .is_some_and(|bin| bin.canonicalize().ok() == dir.canonicalize().ok());
+    let owned = ["gitignore-sync", "gis"]
+        .iter()
+        .any(|name| manager_owns(install, &dir.join(name)));
+    if same_dir || owned {
+        return Err(format!(
+            "{} is where {manager} keeps its own gitignore-sync and gis, so removing the {manager} install would take the new binary with it. Set GITIGNORE_SYNC_INSTALL_DIR to another directory on your PATH",
+            dir.display()
+        ));
+    }
+    let target = if path.symlink_metadata().is_err() {
+        Target::Free
+    } else {
+        match version_at(&path) {
+            None => {
+                return Err(format!(
+                    "{} is taken by something that is not gitignore-sync",
+                    path.display()
+                ));
+            }
+            Some(there) if there == latest => Target::Done,
+            Some(there) => {
+                let newer = matches!(
+                    (Version::parse(&there), Version::parse(latest)),
+                    (Some(a), Some(b)) if a > b
+                );
+                if newer {
+                    return Err(format!(
+                        "{} already holds gitignore-sync {there}, newer than {latest}",
+                        path.display()
+                    ));
+                }
+                Target::Older(there)
+            }
+        }
+    };
+    // Another copy earlier on the PATH would still run after the switch.
+    if on_path_dirs(dir)
+        && let Some(other) = shadowed_by(install, dir)
+    {
+        return Err(format!(
+            "{} comes before {} on your PATH and would still run after the switch",
+            other.display(),
+            dir.display()
+        ));
+    }
+    Ok(target)
 }
 
 /// Put the standalone binary down first, then remove the manager's install:
-/// never two installs on the PATH, never a moment without the tool.
+/// never two installs on the PATH, never a moment without the tool. What
+/// could go wrong is checked before the first change ([`plan_switch`]), and
+/// the result after the last: the command on the PATH must be the new one.
 fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
     let manager = install.kind.package_manager().unwrap_or("npm");
     let Some(dir) = standalone_dir() else {
@@ -621,31 +762,52 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
         ));
         return Ok(1);
     }
-    let path = dir.join("gitignore-sync");
-    let before = path.exists().then(|| version_at(&path)).flatten();
-    let armed = crate::interrupt::armed();
-    let Some(binary) = download_verified(latest) else {
-        return Ok(1);
+    let target = match plan_switch(install, &dir, latest) {
+        Ok(target) => target,
+        Err(reason) => {
+            ui::error(&format!("{}. Nothing was changed.", capitalized(&reason)));
+            return Ok(1);
+        }
     };
-    let installed = install_binary(&path, &binary, latest, before.as_deref(), false);
-    // The manager's removal below gets Ctrl+C as it always does.
-    drop(armed);
-    match installed {
-        Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
-        Installed::Meanwhile(now) => step(
+    let path = dir.join("gitignore-sync");
+    match target {
+        Target::Done => step(
             "install",
             &dim(&format!(
-                "{} already holds {now}",
+                "{} already holds {latest}",
                 tilde(&path.to_string_lossy())
             )),
         ),
-        Installed::Failed => return Ok(1),
+        Target::Free | Target::Older(_) => {
+            let before = match &target {
+                Target::Older(v) => Some(v.as_str()),
+                _ => None,
+            };
+            let armed = crate::interrupt::armed();
+            let Some(binary) = download_verified(latest) else {
+                return Ok(1);
+            };
+            let installed = install_binary(&path, &binary, latest, before, false);
+            // The manager's removal below gets Ctrl+C as it always does.
+            drop(armed);
+            match installed {
+                Installed::Replaced => step("install", &tilde(&path.to_string_lossy())),
+                Installed::Meanwhile(now) => step(
+                    "install",
+                    &dim(&format!(
+                        "{} already holds {now}",
+                        tilde(&path.to_string_lossy())
+                    )),
+                ),
+                Installed::Failed => return Ok(1),
+            }
+        }
     }
 
     let alias = dir.join("gis");
     if alias.symlink_metadata().is_err() {
         match on_path("gis") {
-            Some(other) if !gis_belongs_to(install, &other) => step(
+            Some(other) if !manager_owns(install, &other) => step(
                 "alias",
                 &dim(&format!(
                     "skipped: 'gis' is already taken ({})",
@@ -666,7 +828,11 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
     }
 
     let removal = install.removal().unwrap_or_default();
-    let removal_text = removal.join(" ");
+    let removal_text = removal
+        .iter()
+        .map(|w| crate::install::sh_quote(w))
+        .collect::<Vec<_>>()
+        .join(" ");
     if !on_path_dirs(&dir) {
         ui::warn(&format!(
             "{} is not on your PATH, so the {manager} install stays for now.",
@@ -694,6 +860,27 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
             "The standalone binary is installed, but the {manager} install is still there. Remove it yourself: {}",
             cyan(&removal_text)
         ));
+        ui::detail(&format!(
+            "Or run {} again: it picks up where this run stopped.",
+            cyan(UPDATE_COMMAND)
+        ));
+        return Ok(1);
+    }
+    // What a new shell will run now.
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+    let reached = on_path("gitignore-sync").and_then(|p| p.canonicalize().ok());
+    if reached.as_deref() != Some(canonical.as_path())
+        || version_at(&canonical).as_deref() != Some(latest)
+    {
+        ui::error(&format!(
+            "The {manager} install is gone, but gitignore-sync on your PATH is {}, not {latest} at {}.",
+            reached.map_or_else(|| "missing".into(), |p| p.display().to_string()),
+            tilde(&path.to_string_lossy())
+        ));
+        ui::detail("Install it again, checked before it runs:");
+        for line in crate::install::verified_install(latest, crate::install::OWN_DIR).lines() {
+            ui::detail(&cyan(line));
+        }
         return Ok(1);
     }
     ui::success(&format!(

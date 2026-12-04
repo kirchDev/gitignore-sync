@@ -213,17 +213,41 @@ impl Sandbox {
         path
     }
 
-    /// A fake command on the PATH that records its arguments.
+    /// A fake command on the PATH that records its arguments. As a package
+    /// manager it answers `root -g` / `global dir` with what [`Self::manages`]
+    /// set, and nothing before that.
     fn fake(&self, name: &str) -> PathBuf {
         let log = self.root.join(format!("{name}.log"));
+        let root = self.root.join(format!("{name}.root"));
         let path = self.fakebin.join(name);
         std::fs::write(
             &path,
-            format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+            format!(
+                "#!/bin/sh\ncase \"$*\" in\n  'root -g'|'global dir') cat '{}' 2> /dev/null; exit ;;\nesac\necho \"$@\" >> '{}'\n",
+                root.display(),
+                log.display()
+            ),
         )
         .unwrap();
         make_executable(&path);
         log
+    }
+
+    /// Make the fake `manager` answer that it manages `dir`.
+    fn manages(&self, manager: &str, dir: &Path) {
+        std::fs::write(
+            self.root.join(format!("{manager}.root")),
+            format!("{}\n", dir.display()),
+        )
+        .unwrap();
+    }
+
+    /// The npm wrapper at `rel`, as an existing file.
+    fn wrapper(&self, rel: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "// the npm wrapper\n").unwrap();
+        path
     }
 
     fn command(&self, binary: &Path) -> Command {
@@ -499,8 +523,7 @@ fn print_stays_offline_and_prints_only_the_command() {
         .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1")
         .env(
             "GITIGNORE_SYNC_NPM_BIN",
-            sb.root
-                .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
+            sb.wrapper("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
         ));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&o), "npm install -g @kirchdev/gitignore-sync@latest\n");
@@ -510,10 +533,10 @@ fn print_stays_offline_and_prints_only_the_command() {
 fn a_global_npm_install_updates_with_npm_under_yes() {
     let sb = Sandbox::new(Release::of("9.9.9"));
     let npm = sb.fake("npm");
+    sb.manages("npm", &sb.root.join("prefix/lib/node_modules"));
     let bin = sb.place("prefix/lib/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
-    let shim = sb
-        .root
-        .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs");
+    let shim =
+        sb.wrapper("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs");
     let o = run(sb
         .command(&bin)
         .args(["self-update", "--yes"])
@@ -551,8 +574,7 @@ fn a_dev_dependency_is_bumped_in_package_json() {
         .env("npm_config_user_agent", "pnpm/11.0.0 npm/? node/v24.0.0")
         .env(
             "GITIGNORE_SYNC_NPM_BIN",
-            sb.root
-                .join("node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
+            sb.wrapper("node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
         ));
     assert_eq!(o.status.code(), Some(1));
     assert!(
@@ -710,11 +732,11 @@ fn in_pty(cmd: &mut Command, keys: &str) -> Option<(Option<i32>, String)> {
 #[cfg(target_os = "linux")]
 fn pnpm_global(sb: &Sandbox) -> (PathBuf, PathBuf) {
     let base = "pnpm/global/v11/abc/node_modules/@kirchdev";
+    sb.manages("pnpm", &sb.root.join("pnpm/global/v11/abc/node_modules"));
     let bin = sb.place(&format!("{base}/gitignore-sync-x/bin/gitignore-sync"));
     (
         bin,
-        sb.root
-            .join(format!("{base}/gitignore-sync/npm/gitignore-sync.mjs")),
+        sb.wrapper(&format!("{base}/gitignore-sync/npm/gitignore-sync.mjs")),
     )
 }
 
@@ -976,9 +998,8 @@ fn a_tag_that_is_no_release_version_is_refused() {
         );
 
         let npm = sb.fake("npm");
-        let wrapper = sb
-            .root
-            .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/bin/gitignore-sync.mjs");
+        let wrapper =
+            sb.wrapper("prefix/lib/node_modules/@kirchdev/gitignore-sync/bin/gitignore-sync.mjs");
         std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
         std::fs::write(&wrapper, "").unwrap();
         let global = sb
@@ -1212,4 +1233,245 @@ fn ctrl_c_during_the_update_cleans_up_and_replaces_nothing() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(left, ["gitignore-sync"]);
+}
+
+/// A manager that answers for another prefix would update another install:
+/// nothing runs.
+#[test]
+fn a_manager_managing_another_prefix_is_not_run() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let npm = sb.fake("npm");
+    sb.manages("npm", &sb.root.join("elsewhere/lib/node_modules"));
+    std::fs::create_dir_all(sb.root.join("elsewhere/lib/node_modules")).unwrap();
+    let bin = sb.place("prefix/lib/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let shim =
+        sb.wrapper("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs");
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--yes"])
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains("The npm on your PATH manages"),
+        "{}",
+        err(&o)
+    );
+    assert!(
+        err(&o).ends_with("where this copy lives. Nothing was run.\n"),
+        "{}",
+        err(&o)
+    );
+    assert!(!npm.exists(), "npm ran");
+}
+
+/// A wrapper path that names no wrapper of this package is a conflicting
+/// origin: no manager is guessed from it.
+#[test]
+fn a_wrapper_path_that_is_no_wrapper_is_not_believed() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let npm = sb.fake("npm");
+    let bin = sb.place("home/.local/bin/gitignore-sync");
+    for shim in [
+        sb.root
+            .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/missing.mjs"),
+        sb.wrapper("prefix/lib/node_modules/other/npm/gitignore-sync.mjs"),
+    ] {
+        let o = run(sb
+            .command(&bin)
+            .args(["self-update", "--yes"])
+            .env("GITIGNORE_SYNC_NPM_BIN", &shim));
+        assert_eq!(o.status.code(), Some(1));
+        assert!(out(&o).contains("installed via  unknown"), "{}", out(&o));
+        assert!(!npm.exists(), "npm ran");
+        assert_eq!(
+            out(&run(Command::new(&bin).arg("--version"))),
+            format!("{VERSION}\n")
+        );
+    }
+}
+
+/// The switch, under a pty: pnpm global, choosing the standalone binary.
+#[cfg(target_os = "linux")]
+fn switch(sb: &Sandbox, target: &Path, path_before: &[&Path]) -> Option<(Option<i32>, String)> {
+    let (bin, shim) = pnpm_global(sb);
+    let path: Vec<String> = path_before
+        .iter()
+        .map(|p| p.display().to_string())
+        .chain([
+            target.display().to_string(),
+            sb.fakebin.display().to_string(),
+            "/usr/bin:/bin".into(),
+        ])
+        .collect();
+    let mut cmd = sb.command(&bin);
+    cmd.arg("self-update")
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim)
+        .env("GITIGNORE_SYNC_INSTALL_DIR", target)
+        .env("PATH", path.join(":"));
+    in_pty(&mut cmd, "\r")
+}
+
+/// npm's global prefix at ~/.local puts its own gitignore-sync and gis in
+/// ~/.local/bin, the switch's target: uninstalling would take the new
+/// binary along. Refused before anything changes.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_refuses_the_managers_own_command_directory() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let npm = sb.fake("npm");
+    let prefix = sb.root.join("home/.local");
+    sb.manages("npm", &prefix.join("lib/node_modules"));
+    let bin =
+        sb.place("home/.local/lib/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let shim =
+        sb.wrapper("home/.local/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs");
+    let target = prefix.join("bin");
+    std::fs::create_dir_all(&target).unwrap();
+    std::os::unix::fs::symlink(&shim, target.join("gitignore-sync")).unwrap();
+    std::os::unix::fs::symlink(&shim, target.join("gis")).unwrap();
+    let mut cmd = sb.command(&bin);
+    cmd.arg("self-update")
+        .env("GITIGNORE_SYNC_NPM_BIN", target.join("gitignore-sync"))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                target.display(),
+                sb.fakebin.display()
+            ),
+        );
+    let Some((code, screen)) = in_pty(&mut cmd, "\r") else {
+        return;
+    };
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(
+        screen.contains("is where npm keeps its own gitignore-sync and gis, so removing the npm install would take the new binary with it."),
+        "{screen}"
+    );
+    assert!(screen.contains("Nothing was changed."), "{screen}");
+    assert!(!npm.exists(), "npm ran");
+    assert!(
+        target
+            .join("gitignore-sync")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        !sb.root.join("home/probe-ran").exists(),
+        "something was downloaded and run"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_never_replaces_a_newer_or_foreign_binary() {
+    for (there, expected) in [
+        (
+            "#!/bin/sh\necho 10.0.0\n",
+            "already holds gitignore-sync 10.0.0, newer than 9.9.9",
+        ),
+        (
+            "#!/bin/sh\nexit 3\n",
+            "is taken by something that is not gitignore-sync",
+        ),
+    ] {
+        let sb = Sandbox::new(Release::of("9.9.9"));
+        let pnpm = sb.fake("pnpm");
+        let target = sb.root.join("home/.local/bin");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("gitignore-sync"), there).unwrap();
+        make_executable(&target.join("gitignore-sync"));
+        let Some((code, screen)) = switch(&sb, &target, &[]) else {
+            return;
+        };
+        assert_eq!(code, Some(1), "{screen}");
+        assert!(screen.contains(expected), "{screen}");
+        assert_eq!(
+            std::fs::read_to_string(target.join("gitignore-sync")).unwrap(),
+            there
+        );
+        assert!(!pnpm.exists(), "pnpm ran");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_refuses_when_another_copy_comes_first_on_the_path() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let pnpm = sb.fake("pnpm");
+    let target = sb.root.join("home/.local/bin");
+    let earlier = sb.root.join("opt/bin");
+    std::fs::create_dir_all(&earlier).unwrap();
+    std::fs::write(earlier.join("gitignore-sync"), "#!/bin/sh\necho 1.0.0\n").unwrap();
+    make_executable(&earlier.join("gitignore-sync"));
+    let Some((code, screen)) = switch(&sb, &target, &[&earlier]) else {
+        return;
+    };
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(
+        screen.contains("comes before") && screen.contains("would still run after the switch"),
+        "{screen}"
+    );
+    assert!(!target.join("gitignore-sync").exists());
+    assert!(!pnpm.exists(), "pnpm ran");
+}
+
+/// A switch whose uninstall failed is picked up by the next run: the
+/// standalone binary is already there, so only the removal is left.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_switch_resumes_after_a_failed_uninstall() {
+    let sb = Sandbox::new(Release {
+        without_archive: true,
+        ..Release::of("9.9.9")
+    });
+    let pnpm = sb.fake("pnpm");
+    let target = sb.root.join("home/.local/bin");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("gitignore-sync"), "#!/bin/sh\necho 9.9.9\n").unwrap();
+    make_executable(&target.join("gitignore-sync"));
+    let Some((code, screen)) = switch(&sb, &target, &[]) else {
+        return;
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(
+        screen.contains("~/.local/bin/gitignore-sync already holds 9.9.9"),
+        "{screen}"
+    );
+    assert!(!screen.contains("download"), "{screen}");
+    assert_eq!(
+        std::fs::read_to_string(pnpm).unwrap(),
+        "remove -g @kirchdev/gitignore-sync\n"
+    );
+    assert!(
+        screen.contains("✔ Switched to the standalone binary, version 9.9.9."),
+        "{screen}"
+    );
+}
+
+/// Only the package's own `gis` goes with it. Another package's `gis` in
+/// the same node_modules stays reachable: no alias is put in front of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_does_not_cover_another_packages_gis() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    sb.fake("pnpm");
+    let target = sb.root.join("home/.local/bin");
+    let others = sb
+        .root
+        .join("pnpm/global/v11/abc/node_modules/other-gis/bin");
+    std::fs::create_dir_all(&others).unwrap();
+    std::fs::write(others.join("gis"), "#!/bin/sh\necho other\n").unwrap();
+    make_executable(&others.join("gis"));
+    let Some((code, screen)) = switch(&sb, &target, &[&others]) else {
+        return;
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(
+        screen.contains("skipped: 'gis' is already taken"),
+        "{screen}"
+    );
+    assert!(target.join("gis").symlink_metadata().is_err());
 }
