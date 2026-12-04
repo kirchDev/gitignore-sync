@@ -75,7 +75,9 @@ jobs:
       TAG: ${{ needs.release-please.outputs.tag-name }}
       # TODO: the Bitwarden secret holding the minisign SECRET key of the
       # release key pair (minisign.pub). It does not exist yet: create it and
-      # put its id here. It is its own secret — not the kirchDev Queue App PEM
+      # put its id here. The job signs unattended, so the key must carry no
+      # password: generate the pair with `minisign -G -W` and store the whole
+      # secret key file (both lines) as the secret's value. It is its own secret — not the kirchDev Queue App PEM
       # id AGENTS.md names for the Queue App. While this is the zero id, every
       # release stops at the first step below, never ships unsigned.
       MINISIGN_SECRET_KEY_BWS_ID: 00000000-0000-0000-0000-000000000000
@@ -136,6 +138,14 @@ jobs:
           KEY="$RUNNER_TEMP/minisign.key"
           ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY" )
           trap 'rm -f "$KEY"' EXIT
+          # Bytes 3-4 of the key name its KDF: zero for a key without a
+          # password. A password-protected key would wait for a password this
+          # job cannot give, so say so instead.
+          kdf="$(sed -n 2p "$KEY" | base64 -d 2>/dev/null | head -c 4 | tail -c 2 | od -An -tx1 | tr -d ' \n')"
+          if [ "$kdf" != 0000 ]; then
+            echo '::error::The minisign secret key is password-protected or malformed. The release signs unattended: store a key made with `minisign -G -W` (no password). Nothing was signed.'
+            exit 1
+          fi
           sha256sum gitignore-sync-*.tar.gz install.sh > SHA256SUMS
           # The trusted comment is signed with the file. It binds the bytes to
           # this tag, their name (which carries the platform) and their digest,
