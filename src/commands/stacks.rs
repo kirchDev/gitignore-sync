@@ -3,10 +3,10 @@
 //! convenience over an edit you could also make by hand.
 
 use super::report::report;
-use super::{Outcome, no_region, refuse_newer};
+use super::{Outcome, no_region, refuse_newer, write_checked};
 use crate::gitignore::markers::dedup;
 use crate::gitignore::{parse, read_stacks, reconcile, render, with_stacks};
-use crate::io::{gitignore_path, read_gitignore, write_gitignore};
+use crate::io::{gitignore_path, read_gitignore};
 use crate::js::locale_compare;
 use crate::templates::{is_known_stack, known_stacks, stack_order};
 use crate::ui::{self, cyan, dim, join_with, yellow};
@@ -31,7 +31,7 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
     if !doc.has_region {
         return Ok(no_region(&file));
     }
-    if let Some(code) = refuse_newer(&file, &doc) {
+    if let Some(code) = refuse_newer(&file, &text) {
         return Ok(code);
     }
 
@@ -100,7 +100,5 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
         ui::log(&output);
         return Ok(0);
     }
-    write_gitignore(dir, &output)?;
-    ui::success(&format!("Wrote {file}"));
-    Ok(0)
+    write_checked(dir, &file, &text, &output)
 }

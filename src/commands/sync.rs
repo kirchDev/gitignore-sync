@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
 use super::report::report;
-use super::{Outcome, no_region, refuse_newer};
+use super::{Outcome, no_region, refuse_newer, write_checked};
 use crate::detect::{detect, stacks_of};
 use crate::gitignore::{parse, read_stacks, reconcile, render};
-use crate::io::{gitignore_path, read_gitignore, write_gitignore};
+use crate::io::{gitignore_path, read_gitignore};
 use crate::ui::{self, cyan, join_with};
 
 /// Read the header, re-render the managed blocks from it. Detects nothing.
@@ -15,7 +15,7 @@ pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
     if !doc.has_region {
         return Ok(no_region(&file));
     }
-    if let Some(code) = refuse_newer(&file, &doc) {
+    if let Some(code) = refuse_newer(&file, &text) {
         return Ok(code);
     }
 
@@ -62,7 +62,5 @@ pub(crate) fn write_or_print(
         ui::success(&format!("{file} is already in sync."));
         return Ok(0);
     }
-    write_gitignore(dir, output)?;
-    ui::success(&format!("Wrote {file}"));
-    Ok(0)
+    write_checked(dir, file, before, output)
 }

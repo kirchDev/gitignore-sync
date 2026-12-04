@@ -31,11 +31,11 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         let mut drifted = 0;
         for found in &managed {
             let text = read_text(&found.file)?;
-            let result = reconcile(&parse(&text)?);
-            if newer_than_binary(&found.relative, &result.newer_sections) {
+            if newer_than_binary(&found.relative, &text) {
                 drifted += 1;
                 continue;
             }
+            let result = reconcile(&parse(&text)?);
             report(&result);
             if render(&result.document) == text {
                 ui::success(&format!("{} is in sync.", found.relative));
@@ -59,10 +59,10 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         return Ok(no_region(&file));
     }
 
-    let result = reconcile(&doc);
-    if newer_than_binary(&file, &result.newer_sections) {
+    if newer_than_binary(&file, &text) {
         return Ok(1);
     }
+    let result = reconcile(&doc);
     report(&result);
 
     if render(&result.document) != text {

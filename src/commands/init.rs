@@ -2,11 +2,11 @@ use std::collections::HashSet;
 
 use super::prompt::{StackPrompt, can_prompt, confirm, prompt_stacks};
 use super::report::report;
-use super::{Outcome, refuse_newer};
+use super::{Outcome, refuse_newer, write_checked};
 use crate::detect::{committed_only, detect, stacks_of};
 use crate::gitignore::markers::{DIVIDER, stacks_line};
 use crate::gitignore::{Document, parse, reconcile, render};
-use crate::io::{gitignore_path, read_gitignore, write_gitignore};
+use crate::io::{gitignore_path, read_gitignore};
 use crate::templates::stack_order;
 use crate::ui::{self, cyan, dim, join_with};
 
@@ -30,6 +30,11 @@ pub fn run(args: Args<'_>) -> Outcome {
     let text = read_gitignore(dir)?;
     let existing = parse(&text)?;
 
+    // Before the region conflict: its advice (edit, sync, --force) would all
+    // end in this same refusal.
+    if let Some(code) = refuse_newer(&file, &text) {
+        return Ok(code);
+    }
     if existing.has_region && !args.force {
         ui::error(&format!(
             "{file} already carries a managed region. Use {} to change it, {} to re-render, or pass --force to start over.",
@@ -37,9 +42,6 @@ pub fn run(args: Args<'_>) -> Outcome {
             cyan("sync")
         ));
         return Ok(1);
-    }
-    if let Some(code) = refuse_newer(&file, &existing) {
-        return Ok(code);
     }
 
     let found = detect(dir);
@@ -134,7 +136,5 @@ pub fn run(args: Args<'_>) -> Outcome {
         ui::log(&output);
         return Ok(0);
     }
-    write_gitignore(dir, &output)?;
-    ui::success(&format!("Wrote {file}"));
-    Ok(0)
+    write_checked(dir, &file, &text, &output)
 }

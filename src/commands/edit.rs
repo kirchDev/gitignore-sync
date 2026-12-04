@@ -21,7 +21,7 @@ pub fn run(dir: &str, dry_run: bool) -> Outcome {
     if !doc.has_region {
         return Ok(no_region(&file));
     }
-    if let Some(code) = refuse_newer(&file, &doc) {
+    if let Some(code) = refuse_newer(&file, &text) {
         return Ok(code);
     }
     if !can_prompt() {

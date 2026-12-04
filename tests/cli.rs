@@ -21,9 +21,27 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Far past the newest `agents` version, not just one step: the guard is a
+/// comparison, not an off-by-one.
+fn far_agents() -> u64 {
+    current_template("agents").unwrap().version + 8
+}
+
+/// What `init --stacks=core,agents` writes.
+fn current_text() -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::read_to_string(dir.path().join(".gitignore")).unwrap()
+}
+
 /// A `.gitignore` whose `agents` block a newer binary rendered.
 fn newer_repo() -> (tempfile::TempDir, String) {
-    let next = current_template("agents").unwrap().version + 1;
+    let next = far_agents();
     let text = format!(
         "# region gitignore-sync\n# stacks: core, agents\n# ─────────────────────────────────────────\n\n# region core@v1\n.DS_Store\n# endregion\n\n# region agents@v{next}\n.claude/settings.local.json\n.claude/worktrees/\n.codex/config.toml\n.opencode/auth.json\n# endregion\n\n# endregion\n"
     );
@@ -41,21 +59,121 @@ fn writing_commands_refuse_a_file_a_newer_binary_rendered() {
         &["remove", "agents"],
         &["edit"],
         &["init", "--force", "--yes"],
+        &["init", "--yes"],
+        &["init", "--stacks=core"],
     ];
     for args in runs {
         let (dir, text) = newer_repo();
         let out = bin(dir.path(), args);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
         let err = stderr(&out);
-        assert!(err.contains("@v"), "{args:?} names the version: {err}");
+        let marker = format!("agents@v{}", far_agents());
+        assert!(err.contains(&marker), "{args:?} names {marker}: {err}");
+        assert!(
+            !err.contains("already carries a managed region"),
+            "{args:?} gives no advice that ends in the same refusal: {err}"
+        );
         assert!(err.contains("Nothing was written."), "{args:?}: {err}");
         assert!(
             err.contains("gitignore-sync self-update"),
             "{args:?}: {err}"
         );
+        assert_eq!(stdout(&out), "", "{args:?} prints no preview");
         let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
         assert_eq!(after, text, "{args:?} left the file alone");
     }
+}
+
+#[test]
+fn a_newer_block_in_a_second_region_is_refused_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = current_text();
+    let second = first.replace(
+        &format!("agents@v{}", current_template("agents").unwrap().version),
+        &format!("agents@v{}", far_agents()),
+    );
+    let text = format!(
+        "{first}
+{second}"
+    );
+    fs::write(dir.path().join(".gitignore"), &text).unwrap();
+    for args in [&["sync"][..], &["check"][..]] {
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+    }
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[test]
+fn check_recursive_fails_on_a_newer_child_below_a_current_root() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".gitignore"), current_text()).unwrap();
+    let child = root.path().join("apps").join("web");
+    fs::create_dir_all(&child).unwrap();
+    let (newer, text) = newer_repo();
+    fs::write(child.join(".gitignore"), text).unwrap();
+    drop(newer);
+
+    let out = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("apps/web/.gitignore"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(
+        stdout(&out).contains(".gitignore is in sync."),
+        "root passes"
+    );
+}
+
+#[test]
+fn a_write_is_refused_when_the_file_changed_after_it_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".gitignore");
+    let before = current_text();
+    let d = dir.path().to_str().unwrap();
+    let file = path.to_str().unwrap();
+
+    // A newer version landed while the prompt was open.
+    let (_, newer) = newer_repo();
+    fs::write(&path, &newer).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+
+    // Any other change, too.
+    fs::write(&path, format!("{before}local\n")).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 1);
+
+    // Unchanged: written.
+    fs::write(&path, &before).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "x\n");
+}
+
+#[test]
+fn info_does_not_call_a_newer_file_in_sync() {
+    let (dir, _) = newer_repo();
+    let out = bin(dir.path(), &["info", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["repository"]["status"], "newer version");
+}
+
+#[test]
+fn audit_counts_a_newer_block_s_unknown_line_as_left_over() {
+    let (dir, _) = newer_repo();
+    let out = bin(dir.path(), &["audit", "--json", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report["files"][0]["leftovers"],
+        serde_json::json!([".opencode/auth.json"])
+    );
 }
 
 #[test]

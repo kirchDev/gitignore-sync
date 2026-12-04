@@ -39,15 +39,15 @@ pub(crate) const UPDATE_COMMAND: &str = "gitignore-sync self-update";
 
 /// Refuse to rewrite a file a newer binary rendered: re-rendering it would
 /// quietly downgrade its blocks. Returns the exit code when it refused.
-pub(crate) fn refuse_newer(file: &str, doc: &crate::gitignore::Document) -> Option<i32> {
-    let newer = crate::gitignore::newer_sections(doc);
+pub(crate) fn refuse_newer(file: &str, text: &str) -> Option<i32> {
+    let newer = crate::gitignore::newer_markers(text);
     if newer.is_empty() {
         return None;
     }
     for n in &newer {
         crate::ui::error(&format!(
             "{file} names {}, but this gitignore-sync ({}) only knows {} up to v{}.",
-            crate::ui::cyan(&format!("{}@v{}", n.stack, n.version)),
+            crate::ui::cyan(&n.marker),
             crate::VERSION,
             n.stack,
             n.known
@@ -63,14 +63,15 @@ pub(crate) fn refuse_newer(file: &str, doc: &crate::gitignore::Document) -> Opti
 
 /// `check`'s side of [`refuse_newer`]: the gate fails rather than report a
 /// drift that is really this binary being too old.
-pub(crate) fn newer_than_binary(file: &str, newer: &[crate::gitignore::NewerSection]) -> bool {
+pub(crate) fn newer_than_binary(file: &str, text: &str) -> bool {
+    let newer = crate::gitignore::newer_markers(text);
     if newer.is_empty() {
         return false;
     }
-    for n in newer {
+    for n in &newer {
         crate::ui::error(&format!(
             "{file} names {}, newer than this gitignore-sync ({}) knows.",
-            crate::ui::cyan(&format!("{}@v{}", n.stack, n.version)),
+            crate::ui::cyan(&n.marker),
             crate::VERSION
         ));
     }
@@ -79,4 +80,24 @@ pub(crate) fn newer_than_binary(file: &str, newer: &[crate::gitignore::NewerSect
         crate::ui::cyan(UPDATE_COMMAND)
     ));
     true
+}
+
+/// Write `output` over the `.gitignore` that read as `before` — unless the
+/// file changed in between. A prompt can stay open for minutes, and whatever
+/// landed meanwhile (a newer version's blocks, a teammate's pull) would
+/// otherwise be overwritten from the stale read.
+pub fn write_checked(dir: &str, file: &str, before: &str, output: &str) -> Outcome {
+    let now = crate::io::read_gitignore(dir)?;
+    if let Some(code) = refuse_newer(file, &now) {
+        return Ok(code);
+    }
+    if now != before {
+        crate::ui::error(&format!(
+            "{file} changed while this command ran. Nothing was written — run it again."
+        ));
+        return Ok(1);
+    }
+    crate::io::write_gitignore(dir, output)?;
+    crate::ui::success(&format!("Wrote {file}"));
+    Ok(0)
 }
