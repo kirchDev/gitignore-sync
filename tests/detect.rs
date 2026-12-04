@@ -165,3 +165,17 @@ fn committed_only_drops_every_machine_signal() {
     }
     assert_eq!(stacks_of(&committed_only(&found)), ["core", "node"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn reads_a_dot_dot_through_a_symlink_lexically_like_the_write_target() {
+    let root = fresh();
+    touch(root.path(), "project/package.json");
+    touch(root.path(), "other/project/go.mod");
+    fs::create_dir_all(root.path().join("other/child")).unwrap();
+    std::os::unix::fs::symlink(root.path().join("other/child"), root.path().join("link")).unwrap();
+    let dir = format!("{}/link/../project", root.path().to_str().unwrap());
+    let found = stacks_of(&detect_with(&dir, &quiet()));
+    assert!(found.contains(&"node".into()), "{found:?}");
+    assert!(!found.contains(&"go".into()), "{found:?}");
+}

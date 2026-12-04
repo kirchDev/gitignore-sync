@@ -317,7 +317,11 @@ pub fn detect(dir: &str) -> Vec<Detected> {
 
 /// Returns registry order, so the header reads the same on every run.
 pub fn detect_with(dir: &str, machine: &Machine) -> Vec<Detected> {
-    let dir = Path::new(dir);
+    // Lexically, as pathe.join did: `link/../project` is `project`, wherever
+    // the symlink `link` points. Following it first would fingerprint another
+    // repo than the one whose .gitignore gets written.
+    let dir = crate::js::normalize(dir);
+    let dir = Path::new(&dir);
     stack_order()
         .into_iter()
         .filter_map(|stack| {
