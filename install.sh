@@ -253,8 +253,14 @@ main() {
       die "gh could not look up ${tag}. Log in with 'gh auth login', or install minisign."
     gh attestation verify "${tmp}/${archive}" --repo "$REPO" \
       --signer-workflow "$WORKFLOW" --source-digest "$commit" \
-      --deny-self-hosted-runners >/dev/null 2>&1 ||
+      --deny-self-hosted-runners --format json \
+      --jq "[.[].verificationResult.statement.subject[] | select(.name == \"${archive}\" and .digest.sha256 == \"${actual}\")] | length" \
+      >"${tmp}/attested" 2>/dev/null ||
       die "gh could not confirm that ${REPO}'s release workflow built ${archive} from ${tag}. Nothing was installed. If you are not logged in, run 'gh auth login', or install minisign."
+    # The attestation covers all four archives of the release: it must name
+    # this one, so another platform's archive cannot pass for it.
+    [ "$(cat "${tmp}/attested")" -ge 1 ] 2>/dev/null ||
+      die "the attestation does not name ${archive} with this SHA-256. Nothing was installed. Please report it: https://github.com/${REPO}/security"
     say "verify    sha256 ok, provenance ok (gh attestation, ${tag})"
     ;;
   none)

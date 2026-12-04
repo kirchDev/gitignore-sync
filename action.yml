@@ -131,10 +131,17 @@ runs:
         fi
         # Built by this repository's release workflow, from the tagged
         # commit, on a GitHub-hosted runner: not merely uploaded to the
-        # release page, and not another release's build.
-        gh attestation verify "$DIR/$ARCHIVE" --repo kirchDev/gitignore-sync \
+        # release page, and not another release's build. The attestation
+        # covers every archive of the release, so it must name this one with
+        # this digest: another platform's archive cannot pass for it.
+        attested="$(gh attestation verify "$DIR/$ARCHIVE" --repo kirchDev/gitignore-sync \
           --signer-workflow kirchDev/gitignore-sync/.github/workflows/release-please.yml \
-          --source-digest "$COMMIT" --deny-self-hosted-runners
+          --source-digest "$COMMIT" --deny-self-hosted-runners --format json \
+          --jq "[.[].verificationResult.statement.subject[] | select(.name == \"${ARCHIVE}\" and .digest.sha256 == \"${actual}\")] | length")"
+        if [ "${attested:-0}" -lt 1 ]; then
+          echo "::error::The attestation does not name ${ARCHIVE} with this SHA-256."
+          exit 1
+        fi
         run_dir="$(mktemp -d "${RUNNER_TEMP}/gitignore-sync-bin.XXXXXX")"
         tar -xzf "$DIR/$ARCHIVE" -C "$run_dir" gitignore-sync
         chmod 755 "$run_dir/gitignore-sync"
