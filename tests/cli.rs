@@ -223,3 +223,52 @@ fn check_recursive_fails_on_a_drifted_cr_only_child() {
     let out = bin(root.path(), &["check", "--recursive"]);
     assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
 }
+
+#[test]
+fn a_failing_check_stays_failed_when_stderr_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("check")
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[test]
+fn a_closed_stdout_pipe_ends_quietly_with_the_command_s_own_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("list")
+        .current_dir(dir.path())
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stderr(&out), "");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_under_stdout_fails_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [&["info", "--json"][..], &["list"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+            .args(args)
+            .current_dir(dir.path())
+            .stdout(fs::File::create("/dev/full").unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&out).contains("could not write to stdout"),
+            "{args:?}"
+        );
+    }
+}

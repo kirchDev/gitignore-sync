@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -120,6 +121,17 @@ struct StackArgs {
 }
 
 fn main() -> ExitCode {
+    let code = run();
+    // An output error turns any result into a failure: a gate whose report
+    // could not be written must not pass.
+    if let Some(message) = ui::write_error() {
+        let _ = writeln!(std::io::stderr(), "✖ {message}");
+        return ExitCode::FAILURE;
+    }
+    code
+}
+
+fn run() -> ExitCode {
     // `gitignore-sync --version` prints the bare version, as before.
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw == ["--version"] {

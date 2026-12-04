@@ -1,9 +1,62 @@
 //! Terminal output in consola's shape: info, success and plain lines on
-//! stdout, warnings and errors on stderr. A closed pipe (`| head`) ends the
-//! process quietly, the way every other CLI in a pipe stops.
+//! stdout, warnings and errors on stderr.
+//!
+//! A write that fails is never swallowed into a success: `main` turns it into
+//! exit 1 (a full disk under `info --json > file`, a closed stderr under a
+//! failing `check`). The one quiet case is a stdout pipe its reader closed
+//! (`| head`): later output is dropped, the command's own exit code stands.
 
 use std::io::{ErrorKind, IsTerminal, Write};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
+static WRITE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Out,
+    Err,
+}
+
+fn record(stream: Stream, result: std::io::Result<()>) {
+    let Err(e) = result else { return };
+    if matches!(stream, Stream::Out) && e.kind() == ErrorKind::BrokenPipe {
+        STDOUT_CLOSED.store(true, Ordering::Relaxed);
+        return;
+    }
+    let what = match stream {
+        Stream::Out => "stdout",
+        Stream::Err => "stderr",
+    };
+    let mut slot = WRITE_ERROR.lock().unwrap_or_else(|p| p.into_inner());
+    slot.get_or_insert_with(|| format!("could not write to {what}: {e}"));
+}
+
+fn write_to(stream: Stream, bytes: &[u8]) {
+    let result = match stream {
+        Stream::Out => {
+            if STDOUT_CLOSED.load(Ordering::Relaxed) {
+                return;
+            }
+            let mut out = std::io::stdout().lock();
+            out.write_all(bytes).and_then(|()| out.flush())
+        }
+        Stream::Err => {
+            let mut err = std::io::stderr().lock();
+            err.write_all(bytes).and_then(|()| err.flush())
+        }
+    };
+    record(stream, result);
+}
+
+/// The first output error of this run, if any. `main` makes it exit 1.
+pub fn write_error() -> Option<String> {
+    WRITE_ERROR
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone()
+}
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -42,43 +95,34 @@ pub fn cyan(s: &str) -> String {
     paint(36, 39, s)
 }
 
-fn emit(mut stream: impl Write, s: &str) {
-    if let Err(e) = writeln!(stream, "{s}")
-        && e.kind() == ErrorKind::BrokenPipe
-    {
-        std::process::exit(0);
-    }
+fn line(stream: Stream, s: &str) {
+    write_to(stream, format!("{s}\n").as_bytes());
 }
 
 /// Raw text to stdout, no newline added — for `--json` and `info`.
 pub fn print(s: &str) {
-    let mut out = std::io::stdout().lock();
-    if let Err(e) = out.write_all(s.as_bytes()).and_then(|()| out.flush())
-        && e.kind() == ErrorKind::BrokenPipe
-    {
-        std::process::exit(0);
-    }
+    write_to(Stream::Out, s.as_bytes());
 }
 
 pub fn log(s: &str) {
-    emit(std::io::stdout().lock(), s);
+    line(Stream::Out, s);
 }
 pub fn info(s: &str) {
-    emit(std::io::stdout().lock(), &format!("{} {s}", cyan("ℹ")));
+    line(Stream::Out, &format!("{} {s}", cyan("ℹ")));
 }
 pub fn success(s: &str) {
-    emit(std::io::stdout().lock(), &format!("{} {s}", green("✔")));
+    line(Stream::Out, &format!("{} {s}", green("✔")));
 }
 pub fn warn(s: &str) {
-    emit(std::io::stderr().lock(), &format!("{} {s}", yellow("⚠")));
+    line(Stream::Err, &format!("{} {s}", yellow("⚠")));
 }
 pub fn error(s: &str) {
-    emit(std::io::stderr().lock(), &format!("{} {s}", red("✖")));
+    line(Stream::Err, &format!("{} {s}", red("✖")));
 }
 
 /// An indented follow-up line under a warning or an error, on stderr with it.
 pub fn detail(s: &str) {
-    emit(std::io::stderr().lock(), &format!("  {s}"));
+    line(Stream::Err, &format!("  {s}"));
 }
 
 pub fn join_with<S: AsRef<str>>(items: &[S], paint: fn(&str) -> String, sep: &str) -> String {
