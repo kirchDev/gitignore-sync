@@ -90,6 +90,9 @@ struct Release {
     signed_as: Option<String>,
     /// What the API names as the latest tag, when it is not `v{latest}`.
     tag_name: Option<String>,
+    /// The file the signature names, when it is not the archive's own: a
+    /// genuine archive of another platform.
+    signed_file: Option<String>,
 }
 
 impl Release {
@@ -101,6 +104,7 @@ impl Release {
             without_archive: false,
             signed_as: None,
             tag_name: None,
+            signed_file: None,
         }
     }
 }
@@ -115,7 +119,9 @@ struct Sandbox {
     routes: Routes,
 }
 
-const TARGET_SCRIPT: &str = "#!/bin/sh\necho {VERSION}\n";
+/// The release's binary: prints its version, and leaves a mark in $HOME
+/// when it ran, so a test can tell whether the probe run happened.
+const TARGET_SCRIPT: &str = "#!/bin/sh\n: > \"$HOME/probe-ran\"\necho {VERSION}\n";
 
 impl Sandbox {
     fn new(release: Release) -> Self {
@@ -149,7 +155,9 @@ impl Sandbox {
                 .signed_as
                 .clone()
                 .unwrap_or_else(|| format!("v{}", release.latest));
-            let comment = gitignore_sync::release::trusted_comment(&tag, &name, &hex(&archive));
+            let signed_file = release.signed_file.clone().unwrap_or_else(|| name.clone());
+            let comment =
+                gitignore_sync::release::trusted_comment(&tag, &signed_file, &hex(&archive));
             let signature =
                 minisign::sign(None, &signer.sk, archive.as_slice(), Some(&comment), None)
                     .unwrap()
@@ -1037,4 +1045,102 @@ fn updates_a_binary_whose_path_is_not_utf8() {
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
     assert!(!sb.root.join("bin-\u{FFFD}").exists());
+}
+
+/// Nothing that failed verification is ever run, not even for the probe:
+/// a wrong checksum, another key, another release, another platform.
+#[test]
+fn a_download_that_fails_verification_never_runs() {
+    let cases = [
+        (
+            "checksum",
+            Release {
+                break_checksum: true,
+                ..Release::of("9.9.9")
+            },
+        ),
+        (
+            "key",
+            Release {
+                signer: Some(minisign::KeyPair::generate_unencrypted_keypair().unwrap()),
+                ..Release::of("9.9.9")
+            },
+        ),
+        (
+            "tag",
+            Release {
+                signed_as: Some("v9.9.8".into()),
+                ..Release::of("9.9.9")
+            },
+        ),
+        (
+            "platform",
+            Release {
+                signed_file: Some("gitignore-sync-x86_64-apple-darwin-other.tar.gz".into()),
+                ..Release::of("9.9.9")
+            },
+        ),
+    ];
+    for (what, release) in cases {
+        let sb = Sandbox::new(release);
+        let bin = sb.place(CURL);
+        let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", out(&o));
+        assert!(
+            !sb.root.join("home/probe-ran").exists(),
+            "{what}: the download ran"
+        );
+        assert_eq!(
+            out(&run(Command::new(&bin).arg("--version"))),
+            format!("{VERSION}\n"),
+            "{what}"
+        );
+        let left: Vec<_> = std::fs::read_dir(bin.parent().unwrap()).unwrap().collect();
+        assert_eq!(left.len(), 1, "{what}: something was left beside it");
+    }
+    // And a verified one does run, once, before it replaces anything.
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(sb.root.join("home/probe-ran").exists());
+}
+
+#[test]
+fn an_update_keeps_a_restrictive_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let mode = std::fs::metadata(&bin).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o700);
+}
+
+#[test]
+fn refuses_to_update_in_a_directory_every_user_may_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place("shared/gitignore-sync");
+    std::fs::set_permissions(
+        bin.parent().unwrap(),
+        std::fs::Permissions::from_mode(0o1777),
+    )
+    .unwrap();
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains(
+            "is writable by every user, so gitignore-sync will not replace a binary there."
+        ),
+        "{}",
+        err(&o)
+    );
+    assert!(!out(&o).contains("download"), "refused before downloading");
+    assert!(!sb.root.join("home/probe-ran").exists());
+    assert_eq!(
+        out(&run(Command::new(&bin).arg("--version"))),
+        format!("{VERSION}\n")
+    );
 }

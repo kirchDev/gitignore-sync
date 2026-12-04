@@ -5,7 +5,7 @@
 //! Reading it is all an ordinary command does; only `self-update` and the
 //! background refresh write it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -57,14 +57,49 @@ pub fn write(latest: &str) {
     let Ok(json) = serde_json::to_string(&cache) else {
         return;
     };
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    let _ = replace(&path, json.as_bytes());
+}
+
+/// Replace `path` with `contents`: written to a file of its own beside it,
+/// then renamed over it, so a reader never sees half a file. That file is
+/// created exclusively under a fresh name — an entry already there, a
+/// symlink included, is never written through — and only it is removed
+/// when something fails. A missing directory is made private to this user.
+fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    for attempt in 0..16 {
+        let staged = dir.join(format!(
+            ".{name}.{}.{nanos}.{attempt}.tmp",
+            std::process::id()
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = match options.open(&staged) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let result = file
+            .write_all(contents)
+            .and_then(|()| std::fs::rename(&staged, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&staged);
+        }
+        return result;
     }
-    // Written beside it and renamed, so a reader never sees half a file.
-    let staged = path.with_extension(format!("json.{}", std::process::id()));
-    if std::fs::write(&staged, json).is_ok() && std::fs::rename(&staged, &path).is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 /// Beside the cache: touched before each background refresh, so a refresh
@@ -84,8 +119,33 @@ pub fn attempted_at() -> Option<u64> {
 
 pub fn mark_attempt() {
     let Some(path) = attempt_path() else { return };
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    let _ = replace(&path, now().to_string().as_bytes());
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A link planted where a temporary file might go is never written
+    /// through, and a link at the cache's own name is replaced, not
+    /// followed.
+    #[test]
+    fn never_writes_through_a_planted_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("victim");
+        std::fs::write(&victim, "untouched").unwrap();
+        let dir = tmp.path().join("cache");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("update-check.json");
+        std::os::unix::fs::symlink(&victim, &path).unwrap();
+        for entry in 0..4 {
+            std::os::unix::fs::symlink(&victim, dir.join(format!("planted-{entry}"))).unwrap();
+        }
+        replace(&path, b"{}").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        assert!(!path.symlink_metadata().unwrap().file_type().is_symlink());
+        // Only the planted links and the cache remain.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 5);
     }
-    let _ = std::fs::write(path, now().to_string());
 }

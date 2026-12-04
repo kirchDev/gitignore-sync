@@ -264,6 +264,21 @@ pub fn writable(dir: &Path) -> bool {
     }
 }
 
+/// Whether every user may write `dir`: a binary there can be swapped by
+/// anyone, before or after it runs.
+pub fn shared(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(dir).is_ok_and(|m| m.permissions().mode() & 0o002 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
+}
+
 /// An install, described.
 #[derive(Debug, Clone, Serialize)]
 pub struct Install {
@@ -431,6 +446,14 @@ impl Install {
             InstallKind::Curl if crate::release::target().is_none() => {
                 "there is no release binary for this platform".into()
             }
+            InstallKind::Curl if self.dir.as_deref().is_some_and(shared) => format!(
+                "{} is writable by every user, so gitignore-sync will not replace a binary there",
+                self.dir
+                    .as_deref()
+                    .map(Path::display)
+                    .map(|d| d.to_string())
+                    .unwrap_or_default()
+            ),
             _ if !self.writable => format!(
                 "{} is not writable for you, and gitignore-sync never runs sudo",
                 self.dir.as_deref().map_or_else(

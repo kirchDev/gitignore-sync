@@ -237,6 +237,16 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
                 cyan("cargo install --locked gitignore-sync")
             ));
         }
+        InstallKind::Curl if install.dir.as_deref().is_some_and(crate::install::shared) => {
+            ui::warn(&format!(
+                "{}.",
+                capitalized(&install.blocker().unwrap_or_default())
+            ));
+            ui::detail("Install into a directory only you can write to, checked before it runs:");
+            for line in crate::install::verified_install(latest, crate::install::OWN_DIR).lines() {
+                ui::detail(&cyan(line));
+            }
+        }
         _ => {
             let dir = install.dir.as_deref().map_or_else(
                 || "The install directory".into(),
@@ -264,6 +274,15 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
         }
     }
     Some(1)
+}
+
+/// `sentence` with its first letter in upper case.
+fn capitalized(sentence: &str) -> String {
+    let mut chars = sentence.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// Ask before acting, unless `--yes`. `None` means go ahead; `Some(code)`
@@ -345,13 +364,10 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
                 _ => format!("sha256 {}, signature {}", green("ok"), ui::red("MISMATCH")),
             };
             step("verify", &what);
-            let sentence = e.to_string();
-            let mut first = sentence.chars();
-            let sentence = first
-                .next()
-                .map(|c| c.to_uppercase().chain(first).collect::<String>())
-                .unwrap_or_default();
-            ui::error(&format!("{sentence}. Nothing was replaced."));
+            ui::error(&format!(
+                "{}. Nothing was replaced.",
+                capitalized(&e.to_string())
+            ));
             ui::detail(&format!(
                 "If this keeps happening, please report it: {SECURITY}"
             ));
@@ -367,33 +383,32 @@ fn download_verified(latest: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Put a verified binary at `path`: staged beside it, run once, then renamed
-/// over it. Reports and returns `false` on failure, with `path` untouched.
+/// Put a verified binary at `path`: staged privately beside it
+/// ([`release::stage`]), run once, then renamed over it. Reports and returns
+/// `false` on failure, with `path` untouched and nothing left behind.
 fn install_binary(path: &Path, binary: &[u8], latest: &str) -> bool {
     let staged = match release::stage(path, binary) {
         Ok(staged) => staged,
         Err(e) => {
             ui::error(&format!(
-                "Could not write next to {}: {e}. Nothing was replaced.",
+                "Could not prepare the update next to {}: {e}. Nothing was replaced.",
                 path.display()
             ));
             return false;
         }
     };
-    let runs = Command::new(&staged)
+    let runs = Command::new(staged.path())
         .arg("--version")
         .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
         .output()
         .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == latest);
     if !runs {
-        let _ = std::fs::remove_file(&staged);
         ui::error(&format!(
             "The downloaded {latest} does not run on this machine. Nothing was replaced."
         ));
         return false;
     }
-    if let Err(e) = std::fs::rename(&staged, path) {
-        let _ = std::fs::remove_file(&staged);
+    if let Err(e) = staged.commit(path) {
         ui::error(&format!(
             "Could not replace {}: {e}. Nothing was replaced.",
             path.display()

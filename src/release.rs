@@ -403,30 +403,127 @@ pub fn fetch(version: &str, target: &str) -> Result<Fetched, Failure> {
     })
 }
 
-/// Write `bytes` as an executable beside `path`, for a rename over it once
-/// it proved it runs. The caller removes it if it does not.
-pub fn stage(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
-    use std::io::Write;
-    let dir = path.parent().unwrap_or(std::path::Path::new("."));
-    let staged = dir.join(format!(".gitignore-sync.{}.new", std::process::id()));
-    let result = (|| {
-        let mut file = std::fs::File::create(&staged)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))?;
-        }
-        Ok(())
-    })();
-    match result {
-        Ok(()) => Ok(staged),
-        Err(e) => {
-            let _ = std::fs::remove_file(&staged);
-            Err(e)
+/// A new binary, prepared in a private directory beside the one it will
+/// replace. Dropping it removes what it created, and nothing else.
+pub struct Staged {
+    dir: std::path::PathBuf,
+    file: std::path::PathBuf,
+}
+
+impl Staged {
+    /// The prepared executable, to run once before [`Staged::commit`].
+    pub fn path(&self) -> &std::path::Path {
+        &self.file
+    }
+
+    /// Rename the prepared binary over `target`, atomically.
+    pub fn commit(self, target: &std::path::Path) -> std::io::Result<()> {
+        std::fs::rename(&self.file, target)
+        // Drop removes the then empty directory.
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_dir(&self.dir);
+    }
+}
+
+/// Why a binary could not be staged.
+#[derive(Debug)]
+pub enum StageError {
+    /// Every user may write the directory: whatever lands there could be
+    /// swapped before or after it runs.
+    Shared(std::path::PathBuf),
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for StageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Shared(dir) => write!(
+                f,
+                "{} is writable by every user; install into a directory only you can write to",
+                dir.display()
+            ),
+            Self::Io(e) => write!(f, "{e}"),
         }
     }
+}
+
+impl From<std::io::Error> for StageError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// Write `bytes` as the executable that will replace `target`, in a
+/// directory only this user can enter, created beside `target` so the final
+/// rename stays on one file system. Both the directory and the file are
+/// created exclusively — an entry that is already there, a symlink
+/// included, is never reused — and the file's mode is set on the open file,
+/// not by name: the mode `target` has now, or 0755 under the umask for a new
+/// install. A directory every user may write is refused.
+#[cfg(unix)]
+pub fn stage(target: &std::path::Path, bytes: &[u8]) -> Result<Staged, StageError> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    let parent = target.parent().unwrap_or(std::path::Path::new("."));
+    if std::fs::metadata(parent)?.permissions().mode() & 0o002 != 0 {
+        return Err(StageError::Shared(parent.to_path_buf()));
+    }
+    // The mode a replaced binary had: its permission bits, never setuid,
+    // setgid or sticky.
+    let keep = std::fs::symlink_metadata(target)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|m| m.permissions().mode() & 0o777);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let mut dir = None;
+    for attempt in 0..16 {
+        let candidate = parent.join(format!(
+            ".gitignore-sync-update.{}.{nanos}.{attempt}",
+            std::process::id()
+        ));
+        match std::fs::DirBuilder::new().mode(0o700).create(&candidate) {
+            Ok(()) => {
+                dir = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let dir = dir.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no free name for a staging directory",
+        )
+    })?;
+    let staged = Staged {
+        file: dir.join("gitignore-sync"),
+        dir,
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o755)
+        .open(&staged.file)?;
+    file.write_all(bytes)?;
+    if let Some(mode) = keep {
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    file.sync_all()?;
+    Ok(staged)
+}
+
+/// No release binary exists outside Unix, so there is nothing to stage.
+#[cfg(not(unix))]
+pub fn stage(_target: &std::path::Path, _bytes: &[u8]) -> Result<Staged, StageError> {
+    Err(StageError::Io(std::io::ErrorKind::Unsupported.into()))
 }
 
 /// `1.0 MB`, the way a download is announced.
@@ -477,6 +574,49 @@ mod tests {
             redirect(from, "b.tar.gz"),
             "https://github.com/o/r/releases/download/v1/b.tar.gz"
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stages_privately_and_cleans_up_only_its_own() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("gitignore-sync");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o4710)).unwrap();
+        let other = tmp.path().join("someone-elses");
+        std::fs::write(&other, "keep").unwrap();
+
+        let staged = stage(&target, b"new").unwrap();
+        let dir = staged.path().parent().unwrap().to_path_buf();
+        assert_eq!(dir.parent(), Some(tmp.path()));
+        let mode =
+            |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode(&dir), 0o700);
+        // The old mode, without setuid.
+        assert_eq!(mode(staged.path()), 0o710);
+        drop(staged);
+        assert!(!dir.exists());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+
+        let staged = stage(&target, b"new").unwrap();
+        staged.commit(&target).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(mode(&target), 0o710);
+        let left: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().collect();
+        assert_eq!(left.len(), 2, "the staging directory is gone");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn refuses_a_directory_every_user_may_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
+        let target = tmp.path().join("gitignore-sync");
+        assert!(matches!(stage(&target, b"x"), Err(StageError::Shared(_))));
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
     #[test]
