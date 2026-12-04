@@ -1,0 +1,259 @@
+//! Thin commands over the pure core. Each returns the process exit code.
+
+pub mod audit;
+pub mod check;
+pub mod edit;
+pub mod info;
+pub mod init;
+pub mod list;
+pub mod prompt;
+pub mod report;
+pub mod self_update;
+pub mod stacks;
+pub mod sync;
+
+use std::fmt::Display;
+
+/// What a command can fail with beyond its own reported exit code.
+#[derive(Debug)]
+pub struct Failure(pub String);
+
+impl<E: Display> From<E> for Failure {
+    fn from(e: E) -> Self {
+        Self(e.to_string())
+    }
+}
+
+pub type Outcome = Result<i32, Failure>;
+
+/// A machine-readable report format: `--format json|yaml`, with `--json`
+/// short for `--format json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    Json,
+    Yaml,
+}
+
+/// `value` as `format`, ending in one newline. Both come from the same serde
+/// structure, so they carry the same keys in the same order; YAML quotes
+/// every string another reader could take for something else (`yes`, `no`,
+/// `on`, `~`, `123`, `: x`, `# x`, the empty string).
+pub fn render<T: serde::Serialize>(value: &T, format: Format) -> Result<String, Failure> {
+    let text = match format {
+        Format::Json => serde_json::to_string_pretty(value)?,
+        Format::Yaml => serde_saphyr::to_string(value)?,
+    };
+    Ok(format!("{}\n", text.trim_end_matches('\n')))
+}
+
+/// Print `value` as `format` on stdout.
+pub fn emit<T: serde::Serialize>(value: &T, format: Format) -> Result<(), Failure> {
+    crate::ui::print(&render(value, format)?);
+    Ok(())
+}
+
+/// The message every command that needs a region gives when there is none.
+pub(crate) fn no_region(file: &str) -> i32 {
+    crate::ui::error(&format!(
+        "{file} has no managed region — run {} first.",
+        crate::ui::cyan("gitignore-sync init")
+    ));
+    1
+}
+
+/// The command that updates this binary, for messages that ask for it.
+pub const UPDATE_COMMAND: &str = "gitignore-sync self-update";
+
+/// Refuse to rewrite a file a newer binary rendered: re-rendering it would
+/// quietly downgrade its blocks. Returns the exit code when it refused.
+pub(crate) fn refuse_newer(file: &str, text: &str) -> Option<i32> {
+    let newer = crate::gitignore::newer_markers(text);
+    if newer.is_empty() {
+        return None;
+    }
+    for n in &newer {
+        crate::ui::error(&format!(
+            "{file} names {}, but this gitignore-sync ({}) only knows {} up to v{}.",
+            crate::ui::cyan(&n.marker),
+            crate::VERSION,
+            n.stack,
+            n.known
+        ));
+    }
+    crate::ui::detail("It was written by a newer version. Nothing was written.");
+    crate::ui::detail(&format!(
+        "Update first: {}",
+        crate::ui::cyan(UPDATE_COMMAND)
+    ));
+    Some(1)
+}
+
+/// `check`'s side of [`refuse_newer`]: the gate fails rather than report a
+/// drift that is really this binary being too old.
+pub(crate) fn newer_than_binary(file: &str, text: &str) -> bool {
+    let newer = crate::gitignore::newer_markers(text);
+    if newer.is_empty() {
+        return false;
+    }
+    for n in &newer {
+        crate::ui::error(&format!(
+            "{file} names {}, newer than this gitignore-sync ({}) knows.",
+            crate::ui::cyan(&n.marker),
+            crate::VERSION
+        ));
+    }
+    crate::ui::detail(&format!(
+        "Update gitignore-sync before checking: {}",
+        crate::ui::cyan(UPDATE_COMMAND)
+    ));
+    true
+}
+
+/// Write `output` over the `.gitignore` that read as `before` — unless the
+/// file changed in between. A prompt can stay open for minutes, and whatever
+/// landed meanwhile (a newer version's blocks, a teammate's pull) would
+/// otherwise be overwritten from the stale read, and so would a second
+/// gitignore-sync run that wrote in between.
+pub fn write_checked(dir: &str, file: &str, before: &str, output: &str) -> Outcome {
+    // Held from the last read to the rename, then released on return.
+    let _lock = crate::io::lock_dir(dir)?;
+    let now = crate::io::read_gitignore(dir)?;
+    if let Some(code) = refuse_newer(file, &now) {
+        return Ok(code);
+    }
+    if now != before {
+        crate::ui::error(&format!(
+            "{file} changed while this command ran. Nothing was written — run it again."
+        ));
+        return Ok(1);
+    }
+    crate::io::write_gitignore(dir, output)?;
+    crate::ui::success(&format!("Wrote {file}"));
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Strings a YAML reader would take for a boolean, a null, a number, a
+    /// date, a comment, a mapping, an anchor or a block, if left bare.
+    const TRICKY: &[&str] = &[
+        "yes",
+        "no",
+        "on",
+        "off",
+        "y",
+        "n",
+        "Y",
+        "N",
+        "true",
+        "False",
+        "~",
+        "null",
+        "NULL",
+        "",
+        " ",
+        "123",
+        "-1",
+        "1.0",
+        "1e3",
+        "0x1F",
+        "0o7",
+        ".inf",
+        "-.inf",
+        ".nan",
+        "2026-12-04",
+        "12:30",
+        ": x",
+        "a: b",
+        "a:b",
+        "# c",
+        "a #b",
+        "- x",
+        "-",
+        "? x",
+        "*a",
+        "&a",
+        "!t",
+        "%p",
+        "@at",
+        "`bt",
+        "|",
+        ">",
+        "> f",
+        "{a}",
+        "[a]",
+        "'q'",
+        "\"d\"",
+        "<<",
+        "=",
+        " lead",
+        "trail ",
+        "line\nbreak",
+        "tab\there",
+        "ü ✓ 日本 🦀",
+        "\u{feff}bom",
+        "\\back",
+    ];
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Sample<'a> {
+        strings: &'a [&'a str],
+        keyed: std::collections::BTreeMap<&'a str, &'a str>,
+        none: Option<&'a str>,
+        number: u64,
+        fraction: f64,
+        flag: bool,
+        empty: Vec<String>,
+        nested: Nested,
+    }
+
+    #[derive(serde::Serialize)]
+    struct Nested {
+        path: &'static str,
+    }
+
+    /// YAML read back is exactly what JSON says, key order included.
+    #[test]
+    fn yaml_reads_back_as_the_json_says() {
+        let sample = Sample {
+            strings: TRICKY,
+            keyed: TRICKY.iter().map(|s| (*s, *s)).collect(),
+            none: None,
+            number: 18_446_744_073_709_551_615,
+            fraction: 12.5,
+            flag: true,
+            empty: Vec::new(),
+            nested: Nested {
+                path: "/home/o'neil/my bin",
+            },
+        };
+        let json: serde_json::Value =
+            serde_json::from_str(&render(&sample, Format::Json).unwrap()).unwrap();
+        let yaml = render(&sample, Format::Yaml).unwrap();
+        let back: serde_json::Value = serde_saphyr::from_str(&yaml).unwrap();
+        assert_eq!(back, json, "{yaml}");
+        // serde_json's map sorts keys, so the order is read off the text:
+        // the top level, as each format writes it.
+        let json_text = render(&sample, Format::Json).unwrap();
+        let json_keys: Vec<&str> = json_text
+            .lines()
+            .filter_map(|l| l.strip_prefix("  \"")?.split_once("\":").map(|(k, _)| k))
+            .collect();
+        let yaml_keys: Vec<&str> = yaml
+            .lines()
+            .filter(|l| !l.starts_with([' ', '-']))
+            .filter_map(|l| l.split_once(':').map(|(k, _)| k.trim_matches('"')))
+            .collect();
+        assert_eq!(yaml_keys, json_keys);
+        assert_eq!(
+            json_keys,
+            [
+                "strings", "keyed", "none", "number", "fraction", "flag", "empty", "nested"
+            ]
+        );
+        assert!(yaml.ends_with('\n') && !yaml.ends_with("\n\n"));
+    }
+}

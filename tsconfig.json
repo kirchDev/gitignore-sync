@@ -17,6 +17,6 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "tests", "scripts/**/*.ts", "*.config.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["scripts/**/*.ts", "*.config.ts"],
+  "exclude": ["node_modules", "target"]
 }

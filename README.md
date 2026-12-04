@@ -4,10 +4,11 @@
 
 **Keeps your `.gitignore` maintained, not generated — curated blocks in a region the tool owns, everything else untouched**
 
+[![Release](https://img.shields.io/github/v/release/kirchDev/gitignore-sync?style=flat-square&color=4f46e5)](https://github.com/kirchDev/gitignore-sync/releases/latest)
+[![crates.io](https://img.shields.io/crates/v/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://crates.io/crates/gitignore-sync)
 [![npm Version](https://img.shields.io/npm/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![Downloads](https://img.shields.io/npm/dm/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![Tests](https://img.shields.io/github/actions/workflow/status/kirchDev/gitignore-sync/ci.yml?branch=dev&style=flat-square&label=tests)](https://github.com/kirchDev/gitignore-sync/actions/workflows/ci.yml)
-[![Node Version](https://img.shields.io/node/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=8993be)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![License: MIT](https://img.shields.io/npm/l/@kirchdev/gitignore-sync.svg?style=flat-square&color=10b981)](LICENSE)
 
 </div>
@@ -15,11 +16,11 @@
 ---
 
 ```bash
-npx @kirchdev/gitignore-sync init     # fingerprint the repo, confirm, write the region
-npx @kirchdev/gitignore-sync sync     # re-render it, any time, as often as you like
+gis init     # fingerprint the repo, confirm, write the region
+gis sync     # re-render it, any time, as often as you like
 ```
 
-That's it. The blocks the tool owns stay current; every line you wrote yourself survives verbatim.
+That's it — `gis` is the short name of `gitignore-sync`, one native binary with no runtime. The blocks the tool owns stay current; every line you wrote yourself survives verbatim.
 
 ## 🤔 Why
 
@@ -29,34 +30,57 @@ That's it. The blocks the tool owns stay current; every line you wrote yourself 
 
 ## 📦 Installation
 
+One native binary, no runtime.
+
+> [!IMPORTANT]
+> The native binary and `install.sh` ship from v0.7.0 on. While the version in the command below reads lower, no native release is out yet: install with `npm i -g @kirchdev/gitignore-sync`, which runs the Node build of that release.
+
+On Linux and macOS:
+
+<!-- x-release-please-start-version -->
+
 ```bash
-pnpm add -g @kirchdev/gitignore-sync   # npm i -g / yarn global add / bun add -g all work
+(set -e; d="$(mktemp -d)"; trap 'rm -rf -- "${d:?}"' EXIT; cd "${d:?}"
+  curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.6.0/install.sh
+  sh install.sh)
 ```
 
-Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. The binary is also available as `gis`.
+<!-- x-release-please-end -->
+
+It installs `gitignore-sync` and the short name `gis` into `~/.local/bin`, after checking the archive's SHA-256 and its signature against the release key (with `minisign`, or `gh attestation verify` without it; `--skip-signature` settles for the SHA-256 alone and says so). It never runs `sudo`; `--dir` picks another directory, `--version` another release. The script is downloaded whole into a private directory of its own, removed afterwards, before it runs: a cut-off transfer runs nothing, and no file of yours is overwritten. Afterwards `gitignore-sync self-update` keeps it current.
 
 <details>
-<summary>Standalone binary — for a machine with no Node on it</summary>
+<summary>Check the script before it runs</summary>
 
-Every release also carries a standalone binary with the runtime inside it, for `darwin_arm64`, `darwin_x64`, `linux_x64` and `linux_arm64`. Download it, verify it, and put it on your `PATH`:
+The command above takes `install.sh` from the release tag in this repository. To verify the script itself first, check it against the release key — in a private directory again, and only a signature whose signed comment names this release's `install.sh` counts:
+
+<!-- x-release-please-start-version -->
 
 ```bash
-NAME="gitignore-sync_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/').tar.gz"
-curl -fsSLO "https://github.com/kirchDev/gitignore-sync/releases/latest/download/${NAME}"
-curl -fsSLO "https://github.com/kirchDev/gitignore-sync/releases/latest/download/${NAME}.sha256"
-shasum -a 256 -c "${NAME}.sha256"   # or: sha256sum -c
-tar -xzf "${NAME}"
-mkdir -p ~/.local/bin && mv gitignore-sync ~/.local/bin/   # or any directory on your PATH
-gitignore-sync info                 # reports "single executable"
+(set -e; d="$(mktemp -d)"; trap 'rm -rf -- "${d:?}"' EXIT; cd "${d:?}"
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh.sig
+  minisign -V -P RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.6.0 file=install.sh '
+  sh install.sh --dir "$HOME/.local/bin")
 ```
 
-> [!NOTE]
-> The archive holds one file and installs nothing else, so any directory on your `PATH` works, and `gis` works as a name too (`ln -s ~/.local/bin/gitignore-sync ~/.local/bin/gis`). To update, run the same lines again; to uninstall, delete the file. Swap `latest/download` for `download/vX.Y.Z` to pin a release. Windows has no binary; use the npm package there.
+<!-- x-release-please-end -->
 
-> [!TIP]
-> The macOS binaries are signed ad hoc, not notarised. Downloaded with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
+The key is also in [`minisign.pub`](minisign.pub). Every archive and `SHA256SUMS` carry a signature too, whose trusted comment names the release tag, the file and its SHA-256.
 
 </details>
+
+With Rust, or through npm:
+
+```bash
+cargo binstall --only-signed gitignore-sync   # the signed release binary; or: cargo install --locked gitignore-sync
+pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun add -g all work
+```
+
+Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer and npm add the short name `gis` beside it.
+
+> [!TIP]
+> The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
 
 ## 🚀 Quick start
 
@@ -71,9 +95,12 @@ gitignore-sync list             # what this binary ships, and what you declare
 gitignore-sync info             # which build is running, and what it sees
 gitignore-sync audit ../*/      # how much of a whole estate the stacks cover
 gitignore-sync check -r         # every managed region in the tree, not just the root
+gitignore-sync self-update      # update the way it was installed, never with sudo
+gitignore-sync self-update --check   # only say whether a newer release exists
+gitignore-sync self-update --print   # only print the command that would update
 ```
 
-Every command takes `--help` and a directory (`--dir` for `add`/`remove`, positional elsewhere), and every writing command takes `--dry-run`.
+Every command takes `--help`. Every command on a `.gitignore` — all but `self-update` — takes a directory (`--dir` for `add`/`remove`, positional elsewhere), and every one of them that writes takes `--dry-run`.
 
 > [!TIP]
 > `init` shows everything it found — your editor and platform included — and asks once:
@@ -95,6 +122,7 @@ Every command takes `--help` and a directory (`--dir` for `add`/`remove`, positi
 - **🧭 No surprise rewrites** — `init` detects, `sync` does not. Adding a `package.json` never quietly rewrites your `.gitignore`; `sync --detect` proposes and stops there.
 - **🗂️ Folds in your editor** — the region uses `# region` / `# endregion`, so VSCode collapses a 40-line managed block to a single line, at both nesting levels.
 - **📋 A real CI gate** — `check` reports drift and duplicates and exits non-zero, so a stale block fails the build instead of rotting.
+- **📦 One binary, signed** — no runtime to install. `self-update` and the installer replace nothing until the release's signature checks out, and a once-a-day lookup tells you when a newer release exists (off in CI, or with `GITIGNORE_SYNC_NO_UPDATE_CHECK=1`).
 
 ## 🗂️ The shape
 
@@ -178,29 +206,31 @@ There is no config file. The configuration is the `# stacks:` line in the `.giti
 ## 🧪 Use in CI
 
 ```yaml
-- run: npx @kirchdev/gitignore-sync check
-```
-
-`check` writes nothing. It exits non-zero when the file has drifted from its header, and prints its findings.
-
-There is also an action, for a job summary on failure and a `status` output:
-
-```yaml
 - uses: kirchDev/gitignore-sync@vX.Y.Z
   with:
     version: 'X.Y.Z'   # pin it, so a release cannot turn a green pipeline red
 ```
 
+`check` writes nothing. It exits non-zero when the file has drifted from its header, and prints its findings. The action adds a job summary on failure and a `status` output. It needs no Node: it runs the release binary, checked against the release's checksums and build attestation on every run, on Linux and macOS runners.
+
+Without the action, any installed copy does the same: `gitignore-sync check`, or `npx @kirchdev/gitignore-sync check` on a runner with Node.
+
+> [!NOTE]
+> The action runs releases that ship the native binary, v0.7.0 and later. A workflow that stays on an older version pins the action to that version's tag and the version input together (`kirchDev/gitignore-sync@v0.6.0` with `version: '0.6.0'` runs `npx`); the old tag alone runs npm's latest.
+
 > [!NOTE]
 > `--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.
 
 > [!TIP]
-> Repos whose CI derives its task list from `package.json` need neither — add
-> `gitignore-sync check` to your `check` script and it comes along.
+> Repos whose CI derives its task list from `package.json` need neither: add a
+> `"check:gitignore": "gitignore-sync check"` script and call it from `check`
+> as `pnpm check:gitignore`. A bare `gitignore-sync check` inside `check` is
+> not enough — `kirchDev/workflows`' check runs only the named `pnpm` scripts
+> it finds there, and would skip it.
 
 ## 🤝 Contributing
 
-PRs welcome. Conventional Commits are enforced by commitlint, husky runs the linters and formatters on `git commit`, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+PRs welcome. The CLI is Rust (the toolchain is pinned in `rust-toolchain.toml`); Node and pnpm only drive the repo's tooling. `pnpm check` runs the whole gate — cargo fmt, clippy and the tests included. Conventional Commits are enforced by commitlint, husky runs the formatters on `git commit`, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ## 🛣️ Versioning
 

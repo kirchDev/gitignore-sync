@@ -1,5 +1,5 @@
 # region gitignore-sync
-# stacks: core, agents, git, node, vscode, intellij
+# stacks: core, agents, git, node, rust, vscode, intellij
 # ─────────────────────────────────────────
 
 # region core@v1
@@ -35,6 +35,11 @@ coverage
 .eslintcache
 .npm
 *.tgz
+# endregion
+
+# region rust@v1
+/target
+**/*.rs.bk
 # endregion
 
 # region vscode@v1

@@ -1,0 +1,111 @@
+//! The release key lives in four places, because each consumer reads it on
+//! its own: minisign.pub (the source), install.sh (runs before any binary
+//! exists), Cargo.toml (cargo-binstall) and the binary (`self-update`). A
+//! rotated key that misses one of them breaks that path, or worse, keeps
+//! trusting the old key there.
+
+use std::path::Path;
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+        .unwrap_or_else(|e| panic!("reads {rel}: {e}"))
+}
+
+fn source_key() -> String {
+    let text = read("minisign.pub");
+    let mut lines = text.lines();
+    assert!(
+        lines
+            .next()
+            .is_some_and(|l| l.starts_with("untrusted comment:")),
+        "minisign.pub starts with its comment line"
+    );
+    lines
+        .next()
+        .expect("minisign.pub has a key line")
+        .to_owned()
+}
+
+#[test]
+fn install_sh_carries_the_release_key() {
+    let key = source_key();
+    assert!(
+        read("install.sh").contains(&format!("\nPUBKEY=\"{key}\"\n")),
+        "install.sh's PUBKEY differs from minisign.pub"
+    );
+}
+
+#[test]
+fn cargo_toml_carries_the_release_key_for_binstall() {
+    let key = source_key();
+    assert!(
+        read("Cargo.toml").contains(&format!("\npubkey = \"{key}\"\n")),
+        "Cargo.toml's binstall pubkey differs from minisign.pub"
+    );
+}
+
+#[test]
+fn the_binary_carries_the_release_key_for_self_update() {
+    let key = source_key();
+    let binary = std::fs::read(env!("CARGO_BIN_EXE_gitignore-sync")).unwrap();
+    assert!(
+        binary
+            .windows(key.len())
+            .any(|window| window == key.as_bytes()),
+        "the binary does not embed minisign.pub's key"
+    );
+}
+
+#[test]
+fn the_release_workflow_signs_the_trusted_comment_self_update_checks() {
+    let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${digest}");
+    assert!(
+        read(".github/workflows/release.yml").contains(&format!("-t \"{expected}\"")),
+        "release.yml signs another trusted comment than src/release.rs checks"
+    );
+}
+
+#[test]
+fn install_sh_checks_the_same_trusted_comment() {
+    let expected = gitignore_sync::release::trusted_comment("${tag}", "${archive}", "${actual}");
+    assert!(
+        read("install.sh").contains(&format!("[ \"$signed\" = \"{expected}\" ]")),
+        "install.sh checks another trusted comment than release.yml signs"
+    );
+}
+
+#[test]
+fn the_readme_prints_the_release_key() {
+    let key = source_key();
+    assert!(
+        read("README.md").contains(&format!("minisign -V -P {key} -m install.sh")),
+        "README.md's verify-first command differs from minisign.pub"
+    );
+}
+
+#[test]
+fn the_npm_job_packs_only_archives_signed_for_this_release() {
+    let workflow = read(".github/workflows/release.yml");
+    let expected = gitignore_sync::release::trusted_comment("${TAG}", "${f}", "${have}");
+    assert!(
+        workflow.contains(&format!("[ \"$signed\" != \"{expected}\" ]")),
+        "the npm job checks another trusted comment than the release signs"
+    );
+    assert!(workflow.contains("name: signed-release"));
+    assert!(!workflow.contains("gh release download"));
+}
+
+#[test]
+fn a_release_stays_a_draft_until_it_is_signed() {
+    let config: serde_json::Value =
+        serde_json::from_str(&read("release-please-config.json")).unwrap();
+    assert_eq!(config["draft"], true);
+    assert_eq!(config["force-tag-creation"], true);
+    let workflow = read(".github/workflows/release.yml");
+    assert!(workflow.contains("major-alias: false"));
+    let publish = workflow
+        .find("gh release edit \"$TAG\" --draft=false")
+        .unwrap();
+    assert!(workflow.find("name: Sign and checksum").unwrap() < publish);
+    assert!(publish < workflow.find("  crate:").unwrap());
+}

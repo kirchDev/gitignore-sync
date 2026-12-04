@@ -1,0 +1,585 @@
+//! The binary end to end, on a scratch repo: only what the pure suites cannot
+//! show — which commands refuse to write, and with which exit code.
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use gitignore_sync::templates::current_template;
+
+fn bin(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .expect("runs the binary")
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Far past the newest `agents` version, not just one step: the guard is a
+/// comparison, not an off-by-one.
+fn far_agents() -> u64 {
+    current_template("agents").unwrap().version + 8
+}
+
+/// What `init --stacks=core,agents` writes.
+fn current_text() -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::read_to_string(dir.path().join(".gitignore")).unwrap()
+}
+
+/// A `.gitignore` whose `agents` block a newer binary rendered.
+fn newer_repo() -> (tempfile::TempDir, String) {
+    let next = far_agents();
+    let text = format!(
+        "# region gitignore-sync\n# stacks: core, agents\n# ─────────────────────────────────────────\n\n# region core@v1\n.DS_Store\n# endregion\n\n# region agents@v{next}\n.claude/settings.local.json\n.claude/worktrees/\n.codex/config.toml\n.opencode/auth.json\n# endregion\n\n# endregion\n"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), &text).unwrap();
+    (dir, text)
+}
+
+#[test]
+fn writing_commands_refuse_a_file_a_newer_binary_rendered() {
+    let runs: &[&[&str]] = &[
+        &["sync"],
+        &["sync", "--dry-run"],
+        &["add", "node"],
+        &["remove", "agents"],
+        &["edit"],
+        &["init", "--force", "--yes"],
+        &["init", "--yes"],
+        &["init", "--stacks=core"],
+    ];
+    for args in runs {
+        let (dir, text) = newer_repo();
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+        let err = stderr(&out);
+        let marker = format!("agents@v{}", far_agents());
+        assert!(err.contains(&marker), "{args:?} names {marker}: {err}");
+        assert!(
+            !err.contains("already carries a managed region"),
+            "{args:?} gives no advice that ends in the same refusal: {err}"
+        );
+        assert!(err.contains("Nothing was written."), "{args:?}: {err}");
+        assert!(
+            err.contains("gitignore-sync self-update"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(stdout(&out), "", "{args:?} prints no preview");
+        let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert_eq!(after, text, "{args:?} left the file alone");
+    }
+}
+
+#[test]
+fn a_users_own_versioned_region_is_not_a_newer_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = "# region node@v99\nlocal-rule\n# endregion\n";
+    fs::write(dir.path().join(".gitignore"), own).unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(text.ends_with(&format!("\n\n{own}")), "{text}");
+    for args in [&["sync"][..], &["check"], &["add", "agents"]] {
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
+    }
+}
+
+#[test]
+fn a_newer_block_in_a_second_region_is_refused_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = current_text();
+    let second = first.replace(
+        &format!("agents@v{}", current_template("agents").unwrap().version),
+        &format!("agents@v{}", far_agents()),
+    );
+    let text = format!(
+        "{first}
+{second}"
+    );
+    fs::write(dir.path().join(".gitignore"), &text).unwrap();
+    for args in [&["sync"][..], &["check"][..]] {
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {}", stderr(&out));
+    }
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(after, text);
+}
+
+#[test]
+fn check_recursive_fails_on_a_newer_child_below_a_current_root() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".gitignore"), current_text()).unwrap();
+    let child = root.path().join("apps").join("web");
+    fs::create_dir_all(&child).unwrap();
+    let (newer, text) = newer_repo();
+    fs::write(child.join(".gitignore"), text).unwrap();
+    drop(newer);
+
+    let out = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("apps/web/.gitignore"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(
+        stdout(&out).contains(".gitignore is in sync."),
+        "root passes"
+    );
+}
+
+#[test]
+fn a_write_is_refused_when_the_file_changed_after_it_was_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".gitignore");
+    let before = current_text();
+    let d = dir.path().to_str().unwrap();
+    let file = path.to_str().unwrap();
+
+    // A newer version landed while the prompt was open.
+    let (_, newer) = newer_repo();
+    fs::write(&path, &newer).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+
+    // Any other change, too.
+    fs::write(&path, format!("{before}local\n")).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 1);
+
+    // Unchanged: written.
+    fs::write(&path, &before).unwrap();
+    let code = gitignore_sync::commands::write_checked(d, file, &before, "x\n").unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "x\n");
+}
+
+#[test]
+fn info_does_not_call_a_newer_file_in_sync() {
+    let (dir, _) = newer_repo();
+    let out = bin(dir.path(), &["info", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["repository"]["status"], "newer version");
+}
+
+#[test]
+fn audit_counts_a_newer_block_s_unknown_line_as_left_over() {
+    let (dir, _) = newer_repo();
+    let out = bin(dir.path(), &["audit", "--json", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report["files"][0]["leftovers"],
+        serde_json::json!([".opencode/auth.json"])
+    );
+}
+
+#[test]
+fn check_fails_on_a_file_a_newer_binary_rendered() {
+    let (dir, _) = newer_repo();
+    for args in [&["check"][..], &["check", "--recursive"][..]] {
+        let out = bin(dir.path(), args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let err = stderr(&out);
+        assert!(err.contains("newer than this gitignore-sync"), "{err}");
+        assert!(!err.contains("out of sync"), "not reported as drift: {err}");
+    }
+}
+
+#[test]
+fn check_still_passes_a_file_in_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let out = bin(dir.path(), &["check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+#[test]
+fn sync_keeps_a_block_declared_after_a_line_separator() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "# region gitignore-sync\n# stacks: \u{2028}custom\n# ─────────────────────────────────────────\n\n# region custom@v1\nonly-here\n# endregion\n\n# endregion\n";
+    fs::write(dir.path().join(".gitignore"), text).unwrap();
+    let out = bin(dir.path(), &["sync"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".gitignore")).unwrap(),
+        text
+    );
+}
+
+#[test]
+fn check_recursive_fails_on_a_drifted_cr_only_child() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".gitignore"), current_text()).unwrap();
+    fs::create_dir_all(root.path().join("app")).unwrap();
+    fs::write(
+        root.path().join("app").join(".gitignore"),
+        "# region gitignore-sync\r# stacks: core\r# endregion\r",
+    )
+    .unwrap();
+    let out = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+}
+
+#[test]
+fn a_failing_check_stays_failed_when_stderr_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("check")
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[test]
+fn a_closed_stdout_pipe_ends_quietly_with_the_command_s_own_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("list")
+        .current_dir(dir.path())
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stderr(&out), "");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_under_stdout_fails_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [&["info", "--json"][..], &["list"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+            .args(args)
+            .current_dir(dir.path())
+            .stdout(fs::File::create("/dev/full").unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&out).contains("could not write to stdout"),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn dash_v_prints_the_bare_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = bin(dir.path(), &["-v"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), format!("{}\n", gitignore_sync::VERSION));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_utf8_does_not_panic() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("list")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+#[test]
+fn info_fails_when_the_gitignore_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".gitignore")).unwrap();
+    let out = bin(dir.path(), &["info", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout(&out), "");
+    assert!(stderr(&out).contains(".gitignore"), "{}", stderr(&out));
+}
+
+#[test]
+fn a_failed_write_names_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = bin(dir.path(), &["init", "missing-dir", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("missing-dir/.gitignore"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+fn info_build_kind(binary: &Path) -> String {
+    // A freshly copied executable can be "text file busy" for a moment while
+    // a parallel test forks with the copy's write handle still inherited.
+    let mut attempts = 0;
+    let out = loop {
+        match Command::new(binary)
+            .args(["info", "--json"])
+            .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+            .output()
+        {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => break other.unwrap(),
+        }
+    };
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    info["build"]["kind"].as_str().unwrap().to_owned()
+}
+
+fn copy_binary(to: &Path) -> std::path::PathBuf {
+    fs::create_dir_all(to).unwrap();
+    let target = to.join("gitignore-sync");
+    fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &target).unwrap();
+    target
+}
+
+#[test]
+fn info_tells_a_single_executable_from_a_vendored_copy_and_a_dev_build() {
+    let root = tempfile::tempdir().unwrap();
+
+    let loose = copy_binary(&root.path().join("loose"));
+    assert_eq!(info_build_kind(&loose), "standalone");
+
+    // Installed into a consumer's checkout: the consumer's .git is not ours.
+    let consumer = root.path().join("consumer");
+    fs::create_dir_all(consumer.join(".git")).unwrap();
+    let vendored = consumer.join("vendor").join("gitignore-sync");
+    fs::create_dir_all(&vendored).unwrap();
+    fs::write(
+        vendored.join("Cargo.toml"),
+        "[package]\nname = \"gitignore-sync\"\n",
+    )
+    .unwrap();
+    let copy = copy_binary(&vendored.join("target"));
+    assert_eq!(info_build_kind(&copy), "release");
+
+    // Another package that only names a binary gitignore-sync.
+    let other = root.path().join("other");
+    fs::create_dir_all(other.join(".git")).unwrap();
+    fs::write(
+        other.join("Cargo.toml"),
+        "[package]\nname = \"other\"\n\n[[bin]]\nname = \"gitignore-sync\"\n",
+    )
+    .unwrap();
+    let foreign = copy_binary(&other.join("target"));
+    assert_eq!(info_build_kind(&foreign), "standalone");
+
+    // Our own work tree.
+    fs::create_dir_all(vendored.join(".git")).unwrap();
+    assert_eq!(info_build_kind(&copy), "linked");
+}
+
+#[test]
+fn a_second_run_waits_for_the_first_and_then_sees_its_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    // Stand in for a first run holding the directory from read to rename.
+    let held = fs::File::open(dir.path()).unwrap();
+    held.lock().unwrap();
+    let second = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .args(["add", "agents"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .stderr(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let path = dir.path().join(".gitignore");
+    let first = fs::read_to_string(&path).unwrap() + "\nwritten-by-the-first-run\n";
+    fs::write(&path, &first).unwrap();
+    held.unlock().unwrap();
+    let out = second.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stderr(&out).contains("changed while this command ran"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+}
+
+#[test]
+fn a_write_replaces_the_file_whole_and_keeps_its_mode_and_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("shared.gitignore");
+    fs::write(&real, "").unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink("shared.gitignore", dir.path().join(".gitignore")).unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    assert!(
+        fs::symlink_metadata(dir.path().join(".gitignore"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("# region core@v1")
+    );
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Every report with `--json` also comes as `--format yaml`: the same
+/// structure, so read back it is the same value. Strings that YAML would
+/// misread bare — a stack named `yes`, a directory named `123` or `on` —
+/// come back as strings.
+#[test]
+fn yaml_reports_read_back_as_their_json() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["123", "on", "no: way", "# not a comment", "ü"] {
+        let sub = dir.path().join(name);
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(".gitignore"), "yes\nnull\n~\n.DS_Store\n").unwrap();
+    }
+    fs::write(
+        dir.path().join(".gitignore"),
+        "# region gitignore-sync\n# stacks: core\n# ─────────────────────────────────────────\n\n# region core@v1\n.DS_Store\n# endregion\n\n# endregion\n\nyes\n",
+    )
+    .unwrap();
+    for args in [
+        &["info"][..],
+        &["audit", "--recursive", "."][..],
+        &["audit", "123", "on", "no: way", "# not a comment", "ü"][..],
+    ] {
+        let json = bin(dir.path(), &[args, &["--json"]].concat());
+        let yaml = bin(dir.path(), &[args, &["--format", "yaml"]].concat());
+        let format_json = bin(dir.path(), &[args, &["--format", "json"]].concat());
+        assert_eq!(json.status.code(), yaml.status.code(), "{args:?}");
+        assert_eq!(json.stdout, format_json.stdout, "{args:?}");
+        let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        let yaml_text = stdout(&yaml);
+        let yaml: serde_json::Value = serde_saphyr::from_str(&yaml_text).unwrap();
+        assert_eq!(yaml, json, "{args:?}\n{yaml_text}");
+    }
+}
+
+#[test]
+fn json_and_format_yaml_together_are_a_usage_error() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in [&["info"][..], &["audit"][..], &["self-update"][..]] {
+        let out = bin(
+            dir.path(),
+            &[command, &["--json", "--format", "yaml"]].concat(),
+        );
+        assert_eq!(out.status.code(), Some(2), "{command:?}");
+        assert!(
+            stderr(&out)
+                .contains("--json is short for --format json and contradicts --format yaml"),
+            "{}",
+            stderr(&out)
+        );
+        assert!(out.stdout.is_empty());
+        let out = bin(dir.path(), &[command, &["--format", "toml"]].concat());
+        assert_eq!(out.status.code(), Some(2), "{command:?}");
+    }
+}
+
+/// A read-only `.gitignore` refuses the write, as a direct write did, even
+/// though the directory would let a rename replace it.
+#[test]
+fn a_read_only_gitignore_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".gitignore");
+    fs::write(&path, "mine\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    // Root writes through any mode bit: nothing to prove there.
+    if fs::OpenOptions::new().write(true).open(&path).is_ok() {
+        return;
+    }
+    let out = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stderr(&out).contains("could not write"), "{}", stderr(&out));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+/// Linux follows 40 links on one path, and so does the write: the 40th
+/// leads to the file, a 41st is refused. macOS stops at 32.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_chain_of_forty_links_is_followed_like_the_kernel_does() {
+    for (links, ok) in [(40, true), (41, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("real"), "").unwrap();
+        // .gitignore -> l1 -> l2 -> ... -> real: `links` links in all.
+        let name = |i: usize| match i {
+            0 => ".gitignore".to_owned(),
+            i if i == links => "real".to_owned(),
+            i => format!("l{i}"),
+        };
+        for i in 0..links {
+            std::os::unix::fs::symlink(name(i + 1), dir.path().join(name(i))).unwrap();
+        }
+        let out = bin(dir.path(), &["init", "--stacks=core"]);
+        assert_eq!(out.status.success(), ok, "{links}: {}", stderr(&out));
+        let written = fs::read_to_string(dir.path().join("real")).unwrap();
+        assert_eq!(written.contains("# region core@v1"), ok, "{links}");
+    }
+}
+
+/// A `.gitignore` linked to a file that does not exist yet gets that file,
+/// and keeps its link — as a direct write through the link did.
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_gets_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("shared")).unwrap();
+    std::os::unix::fs::symlink("shared/gitignore", dir.path().join(".gitignore")).unwrap();
+    let out = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        fs::read_to_string(dir.path().join("shared/gitignore"))
+            .unwrap()
+            .contains("# region core@v1")
+    );
+    assert!(
+        fs::symlink_metadata(dir.path().join(".gitignore"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
