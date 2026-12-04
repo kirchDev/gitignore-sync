@@ -396,3 +396,68 @@ fn info_tells_a_single_executable_from_a_vendored_copy_and_a_dev_build() {
     fs::create_dir_all(vendored.join(".git")).unwrap();
     assert_eq!(info_build_kind(&copy), "linked");
 }
+
+#[test]
+fn a_second_run_waits_for_the_first_and_then_sees_its_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    // Stand in for a first run holding the directory from read to rename.
+    let held = fs::File::open(dir.path()).unwrap();
+    held.lock().unwrap();
+    let second = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .args(["add", "agents"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .stderr(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let path = dir.path().join(".gitignore");
+    let first = fs::read_to_string(&path).unwrap() + "\nwritten-by-the-first-run\n";
+    fs::write(&path, &first).unwrap();
+    held.unlock().unwrap();
+    let out = second.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stderr(&out).contains("changed while this command ran"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+}
+
+#[test]
+fn a_write_replaces_the_file_whole_and_keeps_its_mode_and_link() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("shared.gitignore");
+    fs::write(&real, "").unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink("shared.gitignore", dir.path().join(".gitignore")).unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    assert!(
+        fs::symlink_metadata(dir.path().join(".gitignore"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .contains("# region core@v1")
+    );
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let left: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

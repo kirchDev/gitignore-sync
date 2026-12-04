@@ -86,8 +86,11 @@ pub(crate) fn newer_than_binary(file: &str, text: &str) -> bool {
 /// Write `output` over the `.gitignore` that read as `before` — unless the
 /// file changed in between. A prompt can stay open for minutes, and whatever
 /// landed meanwhile (a newer version's blocks, a teammate's pull) would
-/// otherwise be overwritten from the stale read.
+/// otherwise be overwritten from the stale read, and so would a second
+/// gitignore-sync run that wrote in between.
 pub fn write_checked(dir: &str, file: &str, before: &str, output: &str) -> Outcome {
+    // Held from the last read to the rename, then released on return.
+    let _lock = crate::io::lock_dir(dir)?;
     let now = crate::io::read_gitignore(dir)?;
     if let Some(code) = refuse_newer(file, &now) {
         return Ok(code);
