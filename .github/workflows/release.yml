@@ -73,14 +73,14 @@ jobs:
       attestations: write
     env:
       TAG: ${{ needs.release-please.outputs.tag-name }}
-      # TODO: the Bitwarden secret holding the minisign SECRET key of the
-      # release key pair (minisign.pub). It does not exist yet: create it and
-      # put its id here. The job signs unattended, so the key must carry no
-      # password: generate the pair with `minisign -G -W` and store the whole
-      # secret key file (both lines) as the secret's value. It is its own secret — not the kirchDev Queue App PEM
-      # id AGENTS.md names for the Queue App. While this is the zero id, every
-      # release stops at the first step below, never ships unsigned.
-      MINISIGN_SECRET_KEY_BWS_ID: 00000000-0000-0000-0000-000000000000
+      # KIRCHDEV_GITIGNORE_SYNC_MINISIGN_KEY in the kirchDev-ci project: the
+      # minisign SECRET key of the release key pair (minisign.pub), both lines
+      # of the key file, without a password (`minisign -G -W`), as the job
+      # signs unattended. kirchDev/infrastructure mirrors it from its master in
+      # the infrastructure project. It is its own secret — never the Queue App
+      # PEM id AGENTS.md names. Set back to the zero id, every release stops at
+      # the first step below and never ships unsigned.
+      MINISIGN_SECRET_KEY_BWS_ID: 03061a6e-98a9-46c4-9ec4-b51600d37193
     steps:
       - name: Refuse to release without the signing key
         run: |
