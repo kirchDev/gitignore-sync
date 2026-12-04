@@ -807,7 +807,9 @@ fn in_pty(cmd: &mut Command, keys: &str) -> Option<(Option<i32>, String)> {
         .collect::<Vec<_>>()
         .join(" ");
     let mut script = Command::new("/usr/bin/script");
-    script.args(["-qefc", &line, "/dev/null"]);
+    // Only the command's own environment: a CI=true from the runner would
+    // otherwise reach the "interactive" run and switch the notice off.
+    script.args(["-qefc", &line, "/dev/null"]).env_clear();
     for (key, value) in cmd.get_envs() {
         match value {
             Some(value) => script.env(key, value),
