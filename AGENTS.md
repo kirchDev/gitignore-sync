@@ -78,12 +78,12 @@ Why the zeros: `rust` matches a root `Cargo.toml` only; `playwright` and `python
 - **Node 24 and pnpm 12 serve the maintenance tooling only** (`.nvmrc`, `engines`, `packageManager`); nothing that ships runs on Node except the npm launcher. Not Bun. Leave `pmOnFail` unset in `pnpm-workspace.yaml` (the file says why).
 - **oxc, not eslint/prettier.** The TypeScript in `scripts/` and `*.config.ts` stays under `erasableSyntaxOnly` — no enums, no parameter properties — with `.ts` import extensions, so it runs directly on Node 24.
 - **Published as the crate `gitignore-sync` and the npm package `@kirchdev/gitignore-sync`;** the commands (`gitignore-sync`, `gis`) and release-please's `package-name` stay unscoped.
-- **Never hand-edit a version.** release-please owns `Cargo.toml`, `package.json` and the README's install blocks (between `x-release-please` markers); `--version` comes from `Cargo.toml`, and `tests/version.rs` fails when they disagree.
+- **Never hand-edit a version.** release-please owns `Cargo.toml`, `package.json` and the README's install blocks (between `x-release-please` markers); `--version` comes from `Cargo.toml`, and `tests/version.rs` fails when they disagree. release-please also writes `CHANGELOG.md` and `.release-please-manifest.json`; `release-owned-files.yml` refuses a PR into `dev` that edits any of them.
 - **Keep the dependency tree small:** no config-file crate (there is no config file), no second HTTP or TLS stack beside `ureq` with rustls.
 - **Keep JavaScript semantics spelled out in `src/js.rs`** (`trim`, `\s`, `localeCompare`, path joining) — files the former TypeScript implementation wrote must render byte for byte the same. Do not swap them for Rust's defaults.
 - **Never `--no-verify`** unless explicitly asked: `pre-commit` runs `lint-staged` (skips `README.md`, `AGENTS.md`, `pnpm-lock.yaml`), `commit-msg` runs commitlint.
 - **Action pins:** GitHub's own actions by major version (`actions/checkout@v7`), everything else — `kirchDev/workflows` included — by commit SHA with the version as a comment.
-- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The queue app's id must be the `kirchDev` one (`df8b447a-ffd5-4009-9cc3-b49b014f6978`, its private key), never `TitusKirch`'s — a mismatch fails silently. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`); never put the queue app's id there.
+- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`); never put the queue app's id there.
 
 ## Branching
 
