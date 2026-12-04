@@ -1,6 +1,9 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
-# The checks come from this repo's own `check` script in package.json.
+# The gate comes from this repo's own `check` script in package.json, which runs
+# cargo fmt, clippy and the tests as well. The `rust` job adds the toolchain the
+# crate pins in rust-toolchain.toml, a cached build and the tests on macOS too,
+# where two of the four release binaries come from.
 
 name: CI
 
@@ -24,3 +27,12 @@ jobs:
   check:
     name: CI
     uses: kirchDev/workflows/.github/workflows/_ci-check.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
+
+  rust:
+    name: Rust
+    uses: kirchDev/workflows/.github/workflows/_ci-rust.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
+    with:
+      platforms: '["ubuntu-latest", "macos-latest"]'
+      locked: true
+      # No deny.toml yet: the supply-chain policy is a decision of its own.
+      cargo-deny: false
