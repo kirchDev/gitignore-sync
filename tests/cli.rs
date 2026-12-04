@@ -274,6 +274,28 @@ fn a_full_disk_under_stdout_fails_the_command() {
 }
 
 #[test]
+fn dash_v_prints_the_bare_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = bin(dir.path(), &["-v"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), format!("{}\n", gitignore_sync::VERSION));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_utf8_does_not_panic() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("list")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+#[test]
 fn info_fails_when_the_gitignore_cannot_be_read() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join(".gitignore")).unwrap();

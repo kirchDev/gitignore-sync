@@ -132,14 +132,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    // `gitignore-sync --version` prints the bare version, as before.
-    let raw: Vec<String> = std::env::args().skip(1).collect();
-    if raw == ["--version"] {
+    // Node decodes argv as UTF-8 with U+FFFD for invalid bytes; `args()`
+    // would panic on them instead.
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+
+    // `gitignore-sync --version` (or `-v`) prints the bare version, as before.
+    if matches!(&args[1..], [flag] if flag == "--version" || flag == "-v") {
         ui::log(VERSION);
         return ExitCode::SUCCESS;
     }
 
-    let outcome = match Cli::parse().command {
+    let outcome = match Cli::parse_from(&args).command {
         Command::Init {
             dir,
             stacks,

@@ -66,7 +66,9 @@ struct Info {
 }
 
 fn resolve_binary() -> Binary {
-    let invoked = std::env::args().next();
+    let invoked = std::env::args_os()
+        .next()
+        .map(|a| a.to_string_lossy().into_owned());
     let resolved = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .ok()
