@@ -1021,3 +1021,20 @@ fn refuses_a_mirror_without_https() {
     assert_eq!(o.status.code(), Some(1));
     assert!(err(&o).contains("is not HTTPS"), "{}", err(&o));
 }
+
+/// A path that is not UTF-8 is replaced where it is, not at the lossy
+/// spelling beside it.
+#[test]
+fn updates_a_binary_whose_path_is_not_utf8() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let dir = sb.root.join(OsStr::from_bytes(b"bin-\xff"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("gitignore-sync");
+    std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &bin).unwrap();
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
+    assert!(!sb.root.join("bin-\u{FFFD}").exists());
+}

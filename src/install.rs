@@ -96,8 +96,11 @@ impl InstallKind {
 /// Everything classification reads, gathered once so tests can fake it.
 #[derive(Debug, Clone, Default)]
 pub struct Probe {
-    /// The executed binary, symlinks resolved.
+    /// The executed binary, symlinks resolved, as text for classifying.
     pub binary: Option<String>,
+    /// The same path as the OS spells it, which an update writes to: text
+    /// conversion is lossy for a path that is not UTF-8.
+    pub binary_path: Option<PathBuf>,
     /// The npm shim that started it (`GITIGNORE_SYNC_NPM_BIN`), as invoked.
     pub shim: Option<String>,
     /// `npm_config_user_agent`, set by whichever manager ran the shim.
@@ -118,11 +121,12 @@ impl Probe {
     /// detection, which looks for this crate's sources around the binary.
     pub fn current(linked: bool, source_build: bool) -> Self {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let binary_path = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
         Self {
-            binary: std::env::current_exe()
-                .and_then(|p| p.canonicalize())
-                .ok()
+            binary: binary_path
+                .as_deref()
                 .map(|p| p.to_string_lossy().into_owned()),
+            binary_path,
             shim: var("GITIGNORE_SYNC_NPM_BIN"),
             user_agent: var("npm_config_user_agent"),
             home: var("HOME"),
@@ -265,8 +269,12 @@ pub fn writable(dir: &Path) -> bool {
 pub struct Install {
     pub kind: InstallKind,
     /// The binary for a release or cargo install; the npm wrapper the
-    /// manager started for an npm-family one.
+    /// manager started for an npm-family one. For showing.
     pub path: Option<String>,
+    /// The running binary, exactly as the OS names it: what replacing a
+    /// release binary renames over.
+    #[serde(skip)]
+    pub binary: Option<PathBuf>,
     /// The directory an update rewrites: the binary's for a release or cargo
     /// install, the `node_modules` the package sits in otherwise.
     #[serde(skip)]
@@ -296,7 +304,10 @@ fn node_modules(probe: &Probe) -> Option<PathBuf> {
 impl Install {
     pub fn detect(probe: &Probe) -> Self {
         let kind = classify(probe);
-        let binary = probe.binary.as_deref().map(Path::new);
+        let binary = probe
+            .binary_path
+            .as_deref()
+            .or(probe.binary.as_deref().map(Path::new));
         let dir: Option<PathBuf> = match kind {
             InstallKind::Curl | InstallKind::Cargo => {
                 binary.and_then(Path::parent).map(Path::to_path_buf)
@@ -323,6 +334,7 @@ impl Install {
         Self {
             kind,
             path,
+            binary: binary.map(Path::to_path_buf),
             dir,
             writable,
             project_manager,
@@ -603,6 +615,7 @@ mod tests {
         Install {
             kind,
             path: Some("/usr/local/bin/gitignore-sync".into()),
+            binary: Some("/usr/local/bin/gitignore-sync".into()),
             dir: Some("/usr/local/bin".into()),
             writable,
             project_manager: "pnpm",

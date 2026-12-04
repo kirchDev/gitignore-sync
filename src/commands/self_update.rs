@@ -404,7 +404,7 @@ fn install_binary(path: &Path, binary: &[u8], latest: &str) -> bool {
 }
 
 fn replace_in_place(install: &Install, latest: &str, yes: bool) -> Outcome {
-    let Some(path) = install.path.as_deref().map(PathBuf::from) else {
+    let Some(path) = install.binary.clone() else {
         ui::error("Could not tell where this binary lives. Nothing was replaced.");
         return Ok(1);
     };
