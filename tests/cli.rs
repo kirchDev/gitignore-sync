@@ -196,3 +196,16 @@ fn check_still_passes_a_file_in_sync() {
     let out = bin(dir.path(), &["check"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }
+
+#[test]
+fn sync_keeps_a_block_declared_after_a_line_separator() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "# region gitignore-sync\n# stacks: \u{2028}custom\n# ─────────────────────────────────────────\n\n# region custom@v1\nonly-here\n# endregion\n\n# endregion\n";
+    fs::write(dir.path().join(".gitignore"), text).unwrap();
+    let out = bin(dir.path(), &["sync"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".gitignore")).unwrap(),
+        text
+    );
+}

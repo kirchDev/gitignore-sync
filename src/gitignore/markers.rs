@@ -97,12 +97,13 @@ pub fn end_line() -> &'static str {
 
 /// `^#\s*stacks:\s*(.*)$` — the declaration the whole tool reads.
 pub fn match_stacks(line: &str) -> Option<Vec<String>> {
-    let rest = after_keyword(line, "stacks:")?;
-    // `.` stops at a line terminator; parse has already split on `\n`.
-    let rest = rest
-        .split(['\r', '\u{2028}', '\u{2029}'])
-        .next()
-        .unwrap_or("");
+    // `\s*` takes every ECMAScript space, line terminators included; `.*`
+    // then stops at the next one, where `$` (no `m` flag) cannot match, so a
+    // terminator left in the value fails the whole line.
+    let rest = skip_spaces(after_keyword(line, "stacks:")?);
+    if rest.contains(crate::js::is_line_terminator) {
+        return None;
+    }
     Some(
         rest.split(',')
             .map(crate::js::trim)
@@ -110,6 +111,35 @@ pub fn match_stacks(line: &str) -> Option<Vec<String>> {
             .map(str::to_owned)
             .collect(),
     )
+}
+
+/// `/^#\s*region\s+gitignore-sync\s*$/m` over a whole text: `^` and `$` at
+/// every ECMAScript line terminator, and `\s` free to cross one.
+pub fn has_outer_start(text: &str) -> bool {
+    let starts = std::iter::once(0).chain(
+        text.char_indices()
+            .filter(|(_, c)| crate::js::is_line_terminator(*c))
+            .map(|(i, c)| i + c.len_utf8()),
+    );
+    starts.into_iter().any(|start| {
+        let Some(rest) = after_keyword(&text[start..], "region")
+            .and_then(after_spaces)
+            .and_then(|rest| rest.strip_prefix(REGION_NAME))
+        else {
+            return false;
+        };
+        // `\s*$`: the spaces after the name may run to the end, or reach a
+        // line terminator, before anything else appears.
+        for c in rest.chars() {
+            if crate::js::is_line_terminator(c) {
+                return true;
+            }
+            if !is_space(c) {
+                return false;
+            }
+        }
+        true
+    })
 }
 
 /// Deduplicated, first mention winning — a name twice says nothing twice.
@@ -159,6 +189,25 @@ mod tests {
             Some(vec!["a".into(), "b".into()])
         );
         assert_eq!(match_stacks("# stack: a"), None);
+        assert_eq!(
+            match_stacks("# stacks: \u{2028}custom"),
+            Some(vec!["custom".into()])
+        );
+        assert_eq!(match_stacks("# stacks: core\u{2028}x"), None);
+        assert_eq!(match_stacks("# stacks: core\r"), None);
+    }
+
+    #[test]
+    fn finds_the_outer_marker_at_any_line_terminator() {
+        assert!(has_outer_start("# region gitignore-sync\n"));
+        assert!(has_outer_start("x\r# region gitignore-sync\r# endregion\r"));
+        assert!(has_outer_start(
+            "x\u{2028}#region\ngitignore-sync  \u{2029}"
+        ));
+        assert!(has_outer_start("# region gitignore-sync"));
+        assert!(!has_outer_start("x # region gitignore-sync\n"));
+        assert!(!has_outer_start("# region gitignore-sync x\n"));
+        assert!(!has_outer_start("# region gitignore-syncx\n"));
     }
 
     #[test]
