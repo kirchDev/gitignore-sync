@@ -48,34 +48,85 @@ pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
     }
 }
 
+/// The file a write to `path` lands in: `path` itself, or the file at the
+/// end of its symlink chain — which may not exist yet, as a plain write
+/// through a dangling link would create it.
+fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
+    let mut target = std::path::PathBuf::from(path);
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&target) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let next = std::fs::read_link(&target)?;
+                let base = target.parent().unwrap_or(std::path::Path::new("/"));
+                target = base.join(next);
+            }
+            Ok(_) => return Ok(target),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(target),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("too many levels of symbolic links"))
+}
+
 /// Replace the `.gitignore` in one step: written in full beside it, then
 /// renamed over it, so an interrupted run leaves the old file, never half of
 /// the new one. A symlinked `.gitignore` keeps its link: the file it points
-/// to is the one replaced. An existing file keeps its permissions.
+/// to is the one replaced, or created when the link dangles. An existing
+/// file keeps its permissions from the moment the new one is created, and
+/// one this user may not write stays as it is — the rename would otherwise
+/// get past a read-only file in a writable directory.
 pub fn write_gitignore(dir: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let path = gitignore_path(dir);
-    let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
-    let target = if link {
-        std::fs::canonicalize(&path).map_err(|e| at("write", &path, e))?
-    } else {
-        std::path::PathBuf::from(&path)
-    };
-    let permissions = std::fs::metadata(&target).ok().map(|m| m.permissions());
-    let staged = target.with_file_name(format!(".gitignore-sync.{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&staged)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        if let Some(permissions) = permissions {
-            std::fs::set_permissions(&staged, permissions)?;
+    let target = write_target(&path).map_err(|e| at("write", &path, e))?;
+    let existing = match std::fs::metadata(&target) {
+        Ok(m) => {
+            // The same access a direct write needed, without changing a byte.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&target)
+                .map_err(|e| at("write", &path, e))?;
+            Some(m.permissions())
         }
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(at("write", &path, e)),
+    };
+    let dir_of = target.parent().unwrap_or(std::path::Path::new("."));
+    let mut staged = None;
+    for attempt in 0..16 {
+        let candidate = dir_of.join(format!(
+            ".gitignore-sync.{}.{attempt}.tmp",
+            std::process::id()
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if let Some(permissions) = &existing {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            options.mode(permissions.mode() & 0o777);
+        }
+        match options.open(&candidate) {
+            Ok(file) => {
+                staged = Some((candidate, file));
+                break;
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(at("write", &path, e)),
+        }
+    }
+    let Some((staged, mut file)) = staged else {
+        return Err(at("write", &path, ErrorKind::AlreadyExists.into()));
+    };
+    let result = (|| {
+        file.write_all(text.as_bytes())?;
+        if let Some(permissions) = existing {
+            file.set_permissions(permissions)?;
+        }
+        file.sync_all()?;
         std::fs::rename(&staged, &target)
     })();
     if result.is_err() {
+        // Only the file this run created.
         let _ = std::fs::remove_file(&staged);
     }
     result.map_err(|e| at("write", &path, e))

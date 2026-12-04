@@ -516,3 +516,45 @@ fn json_and_format_yaml_together_are_a_usage_error() {
         assert_eq!(out.status.code(), Some(2), "{command:?}");
     }
 }
+
+/// A read-only `.gitignore` refuses the write, as a direct write did, even
+/// though the directory would let a rename replace it.
+#[test]
+fn a_read_only_gitignore_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".gitignore");
+    fs::write(&path, "mine\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    // Root writes through any mode bit: nothing to prove there.
+    if fs::OpenOptions::new().write(true).open(&path).is_ok() {
+        return;
+    }
+    let out = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stderr(&out).contains("could not write"), "{}", stderr(&out));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+/// A `.gitignore` linked to a file that does not exist yet gets that file,
+/// and keeps its link — as a direct write through the link did.
+#[test]
+fn a_dangling_link_gets_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("shared")).unwrap();
+    std::os::unix::fs::symlink("shared/gitignore", dir.path().join(".gitignore")).unwrap();
+    let out = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        fs::read_to_string(dir.path().join("shared/gitignore"))
+            .unwrap()
+            .contains("# region core@v1")
+    );
+    assert!(
+        fs::symlink_metadata(dir.path().join(".gitignore"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
