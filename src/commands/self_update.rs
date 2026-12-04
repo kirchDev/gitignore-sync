@@ -229,7 +229,10 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
                 "This install's layout was not recognised, so gitignore-sync does not know what would update it.",
             );
             ui::detail("Reinstall the standalone binary, checked before it runs:");
-            for line in crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR).lines() {
+            for line in
+                crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR)
+                    .lines()
+            {
                 ui::detail(&cyan(line));
             }
         }
@@ -250,7 +253,10 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
                 capitalized(&install.blocker().unwrap_or_default())
             ));
             ui::detail("Install into a directory only you can write to, checked before it runs:");
-            for line in crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR).lines() {
+            for line in
+                crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR)
+                    .lines()
+            {
                 ui::detail(&cyan(line));
             }
         }
@@ -910,7 +916,9 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
             tilde(&path.to_string_lossy())
         ));
         ui::detail("Install it again, checked before it runs:");
-        for line in crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR).lines() {
+        for line in
+            crate::install::verified_install(latest, Some(latest), crate::install::OWN_DIR).lines()
+        {
             ui::detail(&cyan(line));
         }
         return Ok(1);
