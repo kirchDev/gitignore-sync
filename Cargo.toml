@@ -1,6 +1,6 @@
 [package]
 name = "gitignore-sync"
-# Not the release version: `build.rs` reads that from ../package.json, which
+# Not the release version: `build.rs` reads that from package.json, which
 # release-please owns. Never hand-copy it here.
 version = "0.0.0"
 edition = "2024"

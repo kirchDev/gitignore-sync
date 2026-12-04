@@ -1,5 +1,5 @@
 # region gitignore-sync
-# stacks: core, agents, git, node, vscode, intellij
+# stacks: core, agents, git, node, rust, vscode, intellij
 # ─────────────────────────────────────────
 
 # region core@v1
@@ -37,6 +37,11 @@ coverage
 *.tgz
 # endregion
 
+# region rust@v1
+/target
+**/*.rs.bk
+# endregion
+
 # region vscode@v1
 .vscode/*
 !.vscode/extensions.json
@@ -53,6 +58,3 @@ coverage
 # Scratch: collected .gitignore files from the estate, used to measure
 # template coverage. Never shipped.
 tmp
-
-# The experimental Rust port builds here.
-/rust/target

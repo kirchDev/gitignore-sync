@@ -13,5 +13,5 @@ pub mod js;
 pub mod templates;
 pub mod ui;
 
-/// Injected by `build.rs` from ../package.json.
+/// Injected by `build.rs` from package.json.
 pub const VERSION: &str = env!("APP_VERSION");

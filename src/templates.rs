@@ -9,7 +9,7 @@
 //! **No line may appear in two stacks.** A repo declaring both would otherwise
 //! render it twice, and the equivalence report would nag about a collision the
 //! tool created itself. `tests/templates.rs` enforces this, and
-//! `../tests/templates.lock.json` pins every shipped version.
+//! `tests/templates.lock.json` pins every shipped version.
 
 /// A curated block shipped with the binary.
 #[derive(Debug, PartialEq, Eq)]
