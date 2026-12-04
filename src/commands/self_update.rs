@@ -642,7 +642,7 @@ fn on_path_dirs(dir: &Path) -> bool {
 /// Whether `entry` (a `gitignore-sync` or `gis` on the PATH or in the
 /// target directory) is this install's own, which goes when its manager
 /// removes the package: a link into the wrapper package, or a manager's
-/// small shim script naming that package's directory. Any other package in
+/// small shim script that execs its launcher. Any other package in
 /// the same `node_modules` is not.
 fn manager_owns(install: &Install, entry: &Path) -> bool {
     let real = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
@@ -653,9 +653,26 @@ fn manager_owns(install: &Install, entry: &Path) -> bool {
     {
         return true;
     }
-    let package_dir = format!("node_modules/{NPM_PACKAGE}/");
+    // pnpm writes a shell script that execs the launcher by its path: a
+    // small script, `#!` first, naming the launcher itself. A file that
+    // merely mentions the package is not one.
+    let launcher = format!("node_modules/{NPM_PACKAGE}/bin/gitignore-sync.mjs");
     std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.len() < 64 * 1024)
-        && std::fs::read_to_string(&real).is_ok_and(|s| s.contains(&package_dir))
+        && std::fs::read_to_string(&real)
+            .is_ok_and(|s| s.starts_with("#!") && s.contains(&launcher))
+}
+
+/// Every `name` on the PATH but the one in `dir`, in PATH order.
+fn others_on_path(name: &str, dir: &Path) -> Vec<PathBuf> {
+    let Some(path) = std::env::var_os("PATH") else {
+        return Vec::new();
+    };
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    std::env::split_paths(&path)
+        .filter(|entry| entry.canonicalize().unwrap_or_else(|_| entry.clone()) != dir)
+        .map(|entry| entry.join(name))
+        .filter(|candidate| candidate.is_file())
+        .collect()
 }
 
 /// Whether the manager on the PATH manages the `node_modules` this copy
@@ -894,8 +911,13 @@ fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
 
     let alias = dir.join("gis");
     if alias.symlink_metadata().is_err() {
-        match on_path("gis") {
-            Some(other) if !manager_owns(install, &other) => step(
+        // Every other gis on the PATH counts, not only the first: one the
+        // removal leaves behind would be covered by the new alias.
+        let other = others_on_path("gis", &dir)
+            .into_iter()
+            .find(|other| !manager_owns(install, other));
+        match other {
+            Some(other) => step(
                 "alias",
                 &dim(&format!(
                     "skipped: 'gis' is already taken ({})",

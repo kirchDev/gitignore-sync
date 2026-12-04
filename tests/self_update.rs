@@ -1886,6 +1886,52 @@ fn the_switch_does_not_cover_another_packages_gis() {
     assert!(target.join("gis").symlink_metadata().is_err());
 }
 
+/// pnpm's own `gis` shim goes with the package, so the alias may take its
+/// place — unless a foreign `gis` behind it on the PATH would then run, or
+/// the file only mentions the package and is no shim of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_switch_weighs_every_gis_on_the_path() {
+    let pnpm_shim = "#!/bin/sh\nbasedir=$(dirname \"$0\")\nexec node \"$basedir/../global/v11/abc/node_modules/@kirchdev/gitignore-sync/bin/gitignore-sync.mjs\" \"$@\"\n";
+    for (first, foreign_later, alias) in [
+        (pnpm_shim, false, true),
+        (pnpm_shim, true, false),
+        (
+            "see node_modules/@kirchdev/gitignore-sync/ for help\n",
+            false,
+            false,
+        ),
+    ] {
+        let sb = Sandbox::new(Release::of("9.9.9"));
+        sb.fake("pnpm");
+        let target = sb.root.join("home/.local/bin");
+        let pnpm_bin = sb.root.join("pnpm/bin");
+        std::fs::create_dir_all(&pnpm_bin).unwrap();
+        std::fs::write(pnpm_bin.join("gis"), first).unwrap();
+        make_executable(&pnpm_bin.join("gis"));
+        if foreign_later {
+            // fakebin comes after the target on the PATH.
+            std::fs::write(sb.fakebin.join("gis"), "#!/bin/sh\necho other\n").unwrap();
+            make_executable(&sb.fakebin.join("gis"));
+        }
+        let Some((code, screen)) = switch(&sb, &target, &[&pnpm_bin]) else {
+            return;
+        };
+        assert_eq!(code, Some(0), "{screen}");
+        assert_eq!(
+            target.join("gis").symlink_metadata().is_ok(),
+            alias,
+            "{first:?}, foreign later: {foreign_later}\n{screen}"
+        );
+        if !alias {
+            assert!(
+                screen.contains("skipped: 'gis' is already taken"),
+                "{screen}"
+            );
+        }
+    }
+}
+
 /// `--format yaml` says what `--json` says, read back.
 #[test]
 fn self_update_reports_the_same_in_yaml() {
