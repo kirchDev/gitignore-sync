@@ -178,14 +178,25 @@ pub fn due() -> bool {
     now().saturating_sub(last) >= REFRESH_EVERY
 }
 
+/// The environment variable that hands a reservation's claim to the one
+/// refresh started for it.
+pub const CLAIM_VAR: &str = "GITIGNORE_SYNC_REFRESH_CLAIM";
+
 /// The one background refresh due now, claimed. While a reservation is
 /// held, no other run can take one; once it is taken, none can for a day.
+/// Its claim goes to the refresh it starts, which spends it ([`claim`]).
 pub struct Reservation {
     attempt: PathBuf,
+    claim: String,
     _lock: File,
 }
 
 impl Reservation {
+    /// What the started refresh passes to [`claim`].
+    pub fn claim(&self) -> &str {
+        &self.claim
+    }
+
     /// The refresh never started: give the day back, so the next run tries
     /// again instead of staying silent for a day.
     pub fn abandon(self) {
@@ -206,27 +217,71 @@ pub fn reserve() -> Option<Reservation> {
         return None;
     }
     let attempt = dir.join(ATTEMPT);
-    replace(&attempt, now().to_string().as_bytes()).ok()?;
+    let claim = fresh_claim();
+    replace(&attempt, claim.as_bytes()).ok()?;
     Some(Reservation {
         attempt,
+        claim,
         _lock: lock,
     })
 }
 
-/// Whether this process was started for a reservation made just now: the
-/// background refresh runs only then, not when someone runs the hidden
-/// command by hand, and not when the cache is fresh after all.
-pub fn claimed() -> bool {
+/// A value no one can guess ahead of time: the process's random hash keys,
+/// mixed with the time and the process id.
+fn fresh_claim() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    let high = hasher.finish();
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(high);
+    format!("{high:016x}{:016x}", hasher.finish())
+}
+
+/// The prefix a spent claim leaves in the attempt marker.
+const SPENT: &str = "spent ";
+
+/// Spend the claim this process was started with, if it is the one the
+/// latest reservation made, moments ago, and the cache is still stale. The
+/// background refresh runs only then — once per reservation, not when
+/// someone runs the hidden command by hand or starts it again. Under the
+/// reservation lock, the marker is rewritten as spent, keeping the time
+/// that holds the next refresh back for a day.
+pub fn claim(claim: &str) -> bool {
     let Some(dir) = dir(false) else {
         return false;
     };
+    let Some(lock) = crate::io::open_plain(&dir.join(LOCK), true) else {
+        return false;
+    };
+    // Held only for moments: by the run that started this one until it
+    // returns, or by another refresh spending its own claim.
+    if lock.lock().is_err() {
+        return false;
+    }
+    let attempt = dir.join(ATTEMPT);
     let Some(at) = attempted_at(&dir) else {
         return false;
     };
+    let ours = crate::io::read_plain(&attempt, 64).is_some_and(|held| held == claim.as_bytes());
     let fresh = read()
         .and_then(|c| past(c.checked_at))
         .is_some_and(|checked| now().saturating_sub(checked) < REFRESH_EVERY);
-    now().saturating_sub(at) <= CLAIM_WINDOW && !fresh
+    if !ours || claim.is_empty() || now().saturating_sub(at) > CLAIM_WINDOW || fresh {
+        return false;
+    }
+    // The reservation's own time stays: it is what holds the next refresh
+    // back for a day.
+    let Ok(reserved) = std::fs::symlink_metadata(&attempt).and_then(|m| m.modified()) else {
+        return false;
+    };
+    replace(&attempt, format!("{SPENT}{claim}").as_bytes()).is_ok()
+        && crate::io::open_plain(&attempt, true).is_some_and(|f| f.set_modified(reserved).is_ok())
 }
 
 #[cfg(all(test, unix))]

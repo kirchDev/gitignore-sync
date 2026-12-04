@@ -1148,17 +1148,20 @@ fn count_lookups(sb: &Sandbox) -> Arc<std::sync::atomic::AtomicUsize> {
     hits
 }
 
-fn touch_attempt(sb: &Sandbox) {
+/// A reservation as the run that starts the refresh leaves it: the attempt
+/// marker holding `claim`.
+fn reserve_with(sb: &Sandbox, claim: &str) {
     let dir = sb.root.join("cache/gitignore-sync");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("update-check.attempt"), "").unwrap();
+    std::fs::write(dir.join("update-check.attempt"), claim).unwrap();
 }
 
-/// The hidden refresh command does nothing on its own: run by hand, under
-/// an opt-out or in a CI, it never goes online. Started for a reservation
-/// made moments ago, it looks up and caches.
+/// The hidden refresh command does nothing on its own: run by hand, with a
+/// claim the reservation does not hold, under an opt-out or in a CI, it
+/// never goes online. With the claim of a reservation made moments ago it
+/// looks up and caches — once: the claim is spent.
 #[test]
-fn the_refresh_runs_only_for_a_fresh_reservation() {
+fn the_refresh_runs_only_once_for_a_fresh_reservation() {
     let sb = Sandbox::new(Release::of("9.9.9"));
     let bin = sb.place(CURL);
     let hits = count_lookups(&sb);
@@ -1172,15 +1175,24 @@ fn the_refresh_runs_only_for_a_fresh_reservation() {
         }
         assert_eq!(run(&mut cmd).status.code(), Some(0));
     };
-    refresh(&[]);
+    let claim = ("GITIGNORE_SYNC_REFRESH_CLAIM", "0123456789abcdef");
+    refresh(&[claim]);
     assert!(!file.exists(), "ran without a reservation");
-    touch_attempt(&sb);
-    refresh(&[("CI", "true")]);
-    refresh(&[("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")]);
+    reserve_with(&sb, "0123456789abcdef");
+    refresh(&[]);
+    refresh(&[("GITIGNORE_SYNC_REFRESH_CLAIM", "fedcba9876543210")]);
+    assert!(!file.exists(), "ran without its claim");
+    refresh(&[claim, ("CI", "true")]);
+    refresh(&[claim, ("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")]);
     assert!(!file.exists(), "ran under an opt-out");
     assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    refresh(&[]);
+    refresh(&[claim]);
     assert!(std::fs::read_to_string(&file).unwrap().contains("9.9.9"));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // Spent: started again with the same claim, even with the cache gone
+    // stale meanwhile, it stays offline.
+    cache(&sb, "9.9.9", now() - 2 * 24 * 60 * 60);
+    refresh(&[claim]);
     assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 

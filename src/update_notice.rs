@@ -102,6 +102,7 @@ fn spawn_refresh() {
     let mut command = Command::new(exe);
     command
         .arg(REFRESH_COMMAND)
+        .env(update_check::CLAIM_VAR, reservation.claim())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -118,9 +119,11 @@ fn spawn_refresh() {
 /// The refresh itself: one lookup, cached. Silent, whatever happens. The
 /// hidden command can be run by hand too, so it checks again what the run
 /// that started it checked — the opt-outs, a CI, an install this user cannot
-/// update — and runs only for a reservation made moments ago.
+/// update — and runs only by spending the claim of the reservation that
+/// started it, made moments ago, once ([`update_check::claim`]).
 pub fn refresh(build_flags: impl FnOnce() -> (bool, bool)) {
-    if switched_off() || !update_check::claimed() {
+    let claim = std::env::var(update_check::CLAIM_VAR).unwrap_or_default();
+    if switched_off() || !update_check::claim(&claim) {
         return;
     }
     let (linked, source_build) = build_flags();
