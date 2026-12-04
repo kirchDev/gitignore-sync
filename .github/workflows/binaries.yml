@@ -95,6 +95,11 @@ jobs:
             file "$BIN" | grep -q 'static' || { file "$BIN"; echo '::error::not a static binary'; exit 1; }
           fi
 
+      # The unit tests that only mean something in a release build: no test
+      # key, no plain HTTP. The full suite runs in CI on debug builds.
+      - name: Release-profile unit tests
+        run: cargo test --release --locked --lib --target "$TARGET"
+
       # Archive names carry no version, so `releases/latest/download/<name>`
       # always resolves.
       - name: Package

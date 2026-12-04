@@ -543,13 +543,33 @@ mod tests {
 
     /// Runs under `cargo test --release` only: there the test key variable
     /// must change nothing (binaries.yml also checks the built binary never
-    /// names it).
+    /// names it). The variable is set for a child run of this test binary,
+    /// never in this process, where other tests read the environment.
     #[test]
     #[cfg(not(debug_assertions))]
     fn a_release_build_ignores_the_test_key() {
         let test_key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
-        // SAFETY: this test reads no other variable while it sets this one.
-        unsafe { std::env::set_var("GITIGNORE_SYNC_TEST_PUBKEY", test_key.pk.to_base64()) };
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "release::tests::the_built_in_key_wins_over_the_test_key",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env("GITIGNORE_SYNC_TEST_PUBKEY", test_key.pk.to_base64())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "{text}");
+    }
+
+    /// The child half of [`a_release_build_ignores_the_test_key`].
+    #[test]
+    #[ignore = "run by a_release_build_ignores_the_test_key, with the variable set"]
+    #[cfg(not(debug_assertions))]
+    fn the_built_in_key_wins_over_the_test_key() {
+        assert!(std::env::var_os("GITIGNORE_SYNC_TEST_PUBKEY").is_some());
         let built_in = release_key_text();
         match release_key() {
             Ok(key) => assert_eq!(
@@ -573,10 +593,16 @@ mod tests {
             "https://github.com/kirchDev/gitignore-sync/releases/download/v1.0.0/x",
             "https://release-assets.githubusercontent.com/x?sig=1",
             "https://mirror.example/v1.0.0/x",
-            "http://127.0.0.1:8080/dl/x",
         ] {
             assert_eq!(check_url(ok, &hosts), Ok(()), "{ok}");
         }
+        // Plain HTTP to loopback is for the test server: debug builds only.
+        let local = "http://127.0.0.1:8080/dl/x";
+        assert_eq!(
+            check_url(local, &hosts).is_ok(),
+            cfg!(debug_assertions),
+            "{local}"
+        );
         for bad in [
             "http://github.com/x",
             "http://mirror.example/x",
@@ -808,7 +834,10 @@ mod tests {
     fn the_committed_key_is_read_or_refused() {
         let line = RELEASE_KEY_FILE.lines().nth(1).unwrap_or("");
         if line.contains("PLACEHOLDER") {
-            assert!(std::env::var_os("GITIGNORE_SYNC_TEST_PUBKEY").is_none());
+            // Only a debug build reads the test variable instead.
+            if cfg!(debug_assertions) {
+                assert!(std::env::var_os("GITIGNORE_SYNC_TEST_PUBKEY").is_none());
+            }
             assert!(matches!(release_key(), Err(Failure::NoKey(_))));
         } else {
             assert!(minisign_verify::PublicKey::from_base64(line).is_ok());
