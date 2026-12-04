@@ -208,10 +208,16 @@ fn reports_a_stale_section_and_upgrades_it() {
         "agents",
         "\n# region agents@v1\n.claude/settings.local.json\n.claude/worktrees/\n# endregion\n",
     ));
+    let current = gitignore_sync::templates::current_template("agents")
+        .expect("agents ships")
+        .version;
     assert_eq!(r.stale_sections.len(), 1);
-    assert_eq!((r.stale_sections[0].from, r.stale_sections[0].to), (1, 2));
+    assert_eq!(
+        (r.stale_sections[0].from, r.stale_sections[0].to),
+        (1, current)
+    );
     assert!(r.rescued.is_empty());
-    assert_eq!(r.document.sections[0].version, 2);
+    assert_eq!(r.document.sections[0].version, current);
 }
 
 mod audit {

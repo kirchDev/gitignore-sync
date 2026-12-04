@@ -67,8 +67,10 @@ fn keeps_core_to_ds_store() {
 fn carries_the_agent_working_files_not_the_shared_configuration() {
     let agents = lines("agents");
     assert!(agents.contains(&".claude/settings.local.json"));
+    assert!(agents.contains(&".tituskirch-skills.local.json"));
     assert!(!agents.contains(&".claude/settings.json"));
-    assert!(!agents.iter().any(|l| l.contains("skills")));
+    assert!(!agents.contains(&".tituskirch-skills.json"));
+    assert!(!agents.iter().any(|l| l.contains("skills/")));
 }
 
 #[test]

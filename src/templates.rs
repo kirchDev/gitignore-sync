@@ -58,6 +58,19 @@ static REGISTRY: &[(&str, &[Template])] = &[
                     ".codex/config.toml",
                 ],
             ),
+            // v3: the TitusKirch skills' repo-local, never-committed config,
+            // on the word of the tool that reads it (TitusKirch/skills#343,
+            // 0 repos yet). The committed `.tituskirch-skills.json` stays.
+            t(
+                "agents",
+                3,
+                &[
+                    ".claude/settings.local.json",
+                    ".claude/worktrees/",
+                    ".codex/config.toml",
+                    ".tituskirch-skills.local.json",
+                ],
+            ),
         ],
     ),
     // Conflict and backup droppings every git repo can produce. Fingerprinted
