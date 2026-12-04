@@ -442,7 +442,14 @@ fn group_is_mine(gid: libc::gid_t, me: libc::uid_t) -> bool {
             member = member.add(1);
         }
     }
-    // SAFETY: the passwd enumeration is used by this thread alone, from
+    // The passwd enumeration is one cursor per process: two threads inside
+    // it at once (parallel tests, at least) close each other's stream, which
+    // musl answers with a segfault. The lock makes each walk the only one.
+    static PASSWD_WALK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _walk = PASSWD_WALK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: the lock keeps every other walk of this process out from
     // setpwent to endpwent, and each entry is read before the next call.
     unsafe {
         libc::setpwent();
