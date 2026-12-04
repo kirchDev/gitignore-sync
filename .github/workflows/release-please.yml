@@ -8,11 +8,25 @@ on:
       - main
 
 # PERMISSIONS PER JOB, NOT PER WORKFLOW: a workflow-level block caps every
-# called body, and the publish jobs need `id-token: write` for npm's Trusted
+# called body, and the publish jobs need `id-token: write` for Trusted
 # Publishing — a cap makes the run fail at startup rather than at that step.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
+
+# THE ORDER IS THE POINT. A release goes out in three steps, each waiting for
+# the one before:
+#
+#   1. binaries   build the four archives from the tag
+#   2. assets     sign, checksum, attest and attach them to the GitHub release
+#   3. crate, npm publish to crates.io and npm
+#
+# cargo-binstall and the npm packages both rely on the archives being on the
+# release already: a crate whose archive is missing makes binstall quietly
+# build from source, and the npm packages are made from those archives.
+#
+# There are no npm prereleases any more: they were built from the TypeScript
+# sources, and a binary prerelease would need its own signed archives.
 
 jobs:
   release-please:
@@ -24,55 +38,187 @@ jobs:
       pull-requests: write
     uses: kirchDev/workflows/.github/workflows/_release-please.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
     with:
-      # This package is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
+      # The action is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
       # has to keep meaning "the newest v0.x.y".
       major-alias: true
     secrets:
       BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
 
-  publish-release:
-    name: Publish stable release
+  binaries:
+    name: Build binaries
     needs: release-please
     if: needs.release-please.outputs.release-created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tag-name: ${{ needs.release-please.outputs.tag-name }}
+
+  assets:
+    name: Sign and attach
+    needs: [release-please, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      # `gh release upload`.
+      contents: write
+      # The build provenance attestation: a Sigstore certificate (OIDC) and
+      # its record on the repository.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag-name }}
+      # TODO: the Bitwarden secret holding the minisign SECRET key of the
+      # release key pair (minisign.pub). It does not exist yet: create it and
+      # put its id here. It is its own secret — not the kirchDev Queue App PEM
+      # id AGENTS.md names for the Queue App. While this is the zero id, every
+      # release stops at the first step below, never ships unsigned.
+      MINISIGN_SECRET_KEY_BWS_ID: 00000000-0000-0000-0000-000000000000
+    steps:
+      - name: Refuse to release without the signing key
+        run: |
+          if [ "$MINISIGN_SECRET_KEY_BWS_ID" = 00000000-0000-0000-0000-000000000000 ]; then
+            echo '::error::MINISIGN_SECRET_KEY_BWS_ID is still the placeholder. Create the Bitwarden secret with the minisign secret key and set its id in release-please.yml. Nothing was released to crates.io or npm.'
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Refuse a placeholder public key
+        run: |
+          if grep -q PLACEHOLDER minisign.pub; then
+            echo '::error::minisign.pub still holds the placeholder key; nothing could verify these signatures.'
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binary-*
+          merge-multiple: true
+          path: dist/release
+
+      - name: Read the signing key
+        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
+        with:
+          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
+          cloud_region: eu
+          secrets: |
+            ${{ env.MINISIGN_SECRET_KEY_BWS_ID }} > MINISIGN_SECRET_KEY
+
+      # Every archive and install.sh get a `.sig` beside them (cargo-binstall
+      # looks for `<url>.sig`), SHA256SUMS lists them all and is signed too.
+      # Each signature is then checked against the committed minisign.pub, so
+      # a key that does not match the public one fails here, not on a user.
+      - name: Sign and checksum
+        working-directory: dist/release
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y minisign
+          cp ../../install.sh .
+          KEY="$RUNNER_TEMP/minisign.key"
+          ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY" )
+          trap 'rm -f "$KEY"' EXIT
+          sha256sum gitignore-sync-*.tar.gz install.sh > SHA256SUMS
+          for f in gitignore-sync-*.tar.gz install.sh SHA256SUMS; do
+            minisign -S -s "$KEY" -m "$f" -x "$f.sig" -t "gitignore-sync ${TAG} ${f}" < /dev/null
+            minisign -V -q -p ../../minisign.pub -m "$f" -x "$f.sig"
+          done
+          ls -l
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/release/gitignore-sync-*.tar.gz
+            dist/release/install.sh
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/release/* --clobber
+
+  crate:
+    name: Publish to crates.io
+    needs: [release-please, assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # crates.io Trusted Publishing: no CARGO_REGISTRY_TOKEN secret exists.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag-name }}
+          persist-credentials: false
+
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+
+  npm:
+    name: Publish to npm
+    needs: [release-please, assets]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       # npm Trusted Publishing (OIDC) and the provenance attestation. No
-      # NPM_TOKEN exists in this repo; npm verifies this workflow against the
-      # trusted publisher configured on the package.
+      # NPM_TOKEN exists in this repo.
       id-token: write
-    # `build-script` is left at its default: this repo's `build` writes the npm
-    # artifact itself. coverage-report needs `build:npm` there only because its
-    # `build` produces an Action bundle instead.
-    uses: kirchDev/workflows/.github/workflows/_publish-npm.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
-    with:
-      tag-name: ${{ needs.release-please.outputs.tag-name }}
+    env:
+      TAG: ${{ needs.release-please.outputs.tag-name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
 
-  # Only stable releases get binaries. A prerelease publishes to npm without
-  # cutting a GitHub release, so there would be nothing to attach them to. The
-  # build itself lives in `sea.yml`, which pull requests run too.
-  publish-binaries:
-    name: Attach binaries
-    needs: release-please
-    if: needs.release-please.outputs.release-created == 'true'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/sea.yml
-    with:
-      tag-name: ${{ needs.release-please.outputs.tag-name }}
+      # No `registry-url`: that writes an .npmrc with a token placeholder, and
+      # Trusted Publishing needs none.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
 
-  publish-prerelease:
-    name: Publish prerelease
-    # Skip the version-bump merges release-please pushes onto main — those are
-    # the stable release, and publishing a prerelease from them would shadow it.
-    if: >-
-      ${{
-        github.ref_name == 'main'
-        && !startsWith(github.event.head_commit.message, 'chore(main): release')
-        && !startsWith(github.event.head_commit.message, 'chore: release')
-      }}
-    permissions:
-      contents: read
-      id-token: write
-    uses: kirchDev/workflows/.github/workflows/_publish-npm.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
-    with:
-      prerelease: true
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - name: Ensure npm can publish through OIDC
+        run: |
+          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)"; then
+            npm install --global npm@11
+          fi
+          npm --version
+
+      # The archives as released, checked against the signed SHA256SUMS: the
+      # npm packages carry the very bytes the release does.
+      - name: Fetch the released archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --dir dist/release --pattern 'gitignore-sync-*.tar.gz' --pattern SHA256SUMS
+          cd dist/release && sha256sum --check --ignore-missing SHA256SUMS
+
+      - name: Build the packages
+        run: node scripts/npm-packages.ts dist/release dist/npm
+
+      # Platform packages first: the wrapper's optional dependencies must exist
+      # by the time anyone can install it. A version already on the registry
+      # (a re-run) is skipped rather than failing the job.
+      - name: Publish
+        run: |
+          set -euo pipefail
+          publish() {
+            name="$(node -p "require('./$1/package.json').name")"
+            version="$(node -p "require('./$1/package.json').version")"
+            if npm view "${name}@${version}" version > /dev/null 2>&1; then
+              echo "${name}@${version} is already published."
+              return
+            fi
+            npm publish --provenance --access public "./$1"
+          }
+          for dir in dist/npm/gitignore-sync-*/; do publish "${dir%/}"; done
+          publish dist/npm/gitignore-sync

@@ -2,6 +2,7 @@
   "$schema": "https://www.schemastore.org/package.json",
   "name": "@kirchdev/gitignore-sync",
   "version": "0.6.0",
+  "private": true,
   "description": "CLI that keeps a repo's .gitignore maintained — curated blocks inside a managed region, re-rendered idempotently, nothing outside it touched.",
   "keywords": [
     "cli",
@@ -26,15 +27,7 @@
     "gis": "./dist/bin/gitignore-sync.mjs",
     "gitignore-sync": "./dist/bin/gitignore-sync.mjs"
   },
-  "files": [
-    "dist",
-    "action.yml"
-  ],
   "type": "module",
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
@@ -56,8 +49,7 @@
     "skills:update": "pnpm dlx skills@latest update -p -y",
     "taze": "taze",
     "taze:w": "taze -w",
-    "prepare": "husky",
-    "prepublishOnly": "pnpm build"
+    "prepare": "husky"
   },
   "dependencies": {
     "citty": "^0.2.2",
