@@ -28,7 +28,7 @@ pnpm run link         # release build, linked into ~/.local/bin as gitignore-syn
 gitignore-sync info   # should print `linked / dev build`
 ```
 
-`pnpm build` updates the linked binary in place. `pnpm run unlink` removes the links, and only links that point into this work tree. `GITIGNORE_SYNC_INSTALL_DIR` picks another directory than `~/.local/bin`.
+The link points at the binary cargo actually built, in `target/release/` or under `CARGO_TARGET_DIR`; `gis` is linked only where no other `gis` on your PATH would be covered. `pnpm build` updates the linked binary in place. `pnpm run unlink` removes the links, and only links that point at this work tree's build. `GITIGNORE_SYNC_INSTALL_DIR` picks another directory than `~/.local/bin`.
 
 ## Branching & PRs
 
