@@ -261,16 +261,18 @@ fn run() -> ExitCode {
             Ok(0)
         }
     };
-    if notice {
-        gitignore_sync::update_notice::after_run(commands::info::build_flags);
-    }
-
-    match outcome {
+    // The command's own result, its error included, comes first; the
+    // notice follows it.
+    let code = match outcome {
         Ok(0) => ExitCode::SUCCESS,
         Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Err(failure) => {
             ui::error(&failure.0);
             ExitCode::FAILURE
         }
+    };
+    if notice {
+        gitignore_sync::update_notice::after_run(commands::info::build_flags);
     }
+    code
 }

@@ -35,6 +35,9 @@ pub fn disabled() -> bool {
     off("GITIGNORE_SYNC_NO_UPDATE_CHECK")
         || off("NO_UPDATE_NOTIFIER")
         || in_ci()
+        // Output that goes to a file or another program is being read by
+        // something other than a person.
+        || !std::io::stdout().is_terminal()
         || !std::io::stderr().is_terminal()
 }
 

@@ -980,6 +980,53 @@ fn the_notice_follows_the_output_in_a_terminal() {
     }
 }
 
+/// A command that fails says why first; the notice comes after.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_notice_follows_a_failing_commands_diagnosis() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now());
+    let repo = sb.root.join("repo");
+    std::fs::create_dir_all(repo.join(".gitignore")).unwrap();
+    let Some(screen) = noticed(&sb, &bin, &["check", repo.to_str().unwrap()], &[]) else {
+        return;
+    };
+    let error = screen.find("could not read").expect(&screen);
+    let notice = screen.find("is available").expect(&screen);
+    assert!(error < notice, "{screen}");
+}
+
+/// Output piped to another program: no notice, and no refresh either,
+/// even with stderr still on the terminal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_piped_stdout_switches_the_notice_off() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    cache(&sb, "9.9.9", now() - 2 * 24 * 60 * 60);
+    let piped = sb.root.join("piped");
+    let mut cmd = sb.command(Path::new("/bin/sh"));
+    cmd.args([
+        "-c",
+        &format!("\"{}\" list > \"{}\"", bin.display(), piped.display()),
+    ])
+    .env_remove("GITIGNORE_SYNC_NO_UPDATE_CHECK");
+    let Some((code, screen)) = in_pty(&mut cmd, "") else {
+        return;
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(!screen.contains("is available"), "{screen}");
+    assert!(std::fs::read_to_string(&piped).unwrap().contains("core"));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !sb.root
+            .join("cache/gitignore-sync/update-check.attempt")
+            .exists(),
+        "no refresh started"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_notice_stays_off_where_it_would_be_noise() {
