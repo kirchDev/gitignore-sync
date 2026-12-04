@@ -41,7 +41,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: kirchDev/workflows/.github/workflows/_release-please.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
+    uses: kirchDev/workflows/.github/workflows/_release-please.yml@ef5ac81fb15daa8306e1e18b3b791e5b59e926a6 # v0.21.0
     with:
       # The action is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
       # has to keep meaning "the newest v0.x.y" — but only once the release
@@ -235,6 +235,10 @@ jobs:
     name: Publish to npm
     needs: [release-please, publish]
     runs-on: ubuntu-latest
+    # The Trusted Publisher on npmjs.com is bound to this environment, which
+    # kirchDev/infrastructure lets deploy from `main` only — the same one
+    # `_publish-npm.yml` publishes in.
+    environment: npm
     permissions:
       contents: read
       # npm Trusted Publishing (OIDC) and the provenance attestation. No

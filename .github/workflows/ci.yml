@@ -26,11 +26,11 @@ permissions:
 jobs:
   check:
     name: CI
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@ef5ac81fb15daa8306e1e18b3b791e5b59e926a6 # v0.21.0
 
   rust:
     name: Rust
-    uses: kirchDev/workflows/.github/workflows/_ci-rust.yml@e3abe515daa69d2a65794a96608d698daaf389ce # v0.19.1
+    uses: kirchDev/workflows/.github/workflows/_ci-rust.yml@ef5ac81fb15daa8306e1e18b3b791e5b59e926a6 # v0.21.0
     with:
       platforms: '["ubuntu-latest", "macos-latest"]'
       locked: true
