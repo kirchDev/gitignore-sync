@@ -43,7 +43,8 @@ pub fn run(dir: &str, dry_run: bool) -> Outcome {
         found: &found,
         declared: &declared,
         choices: None,
-    }) else {
+    })?
+    else {
         ui::info("Cancelled — nothing written.");
         return Ok(0);
     };

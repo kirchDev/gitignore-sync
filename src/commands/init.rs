@@ -79,7 +79,7 @@ pub fn run(args: Args<'_>) -> Outcome {
             if detected.len() == 1 { "" } else { "s" },
             join_with(&detected, cyan, ", ")
         ));
-        let Some(take) = confirm("Use them?") else {
+        let Some(take) = confirm("Use them?")? else {
             return cancelled();
         };
         let none = HashSet::new();
@@ -95,7 +95,8 @@ pub fn run(args: Args<'_>) -> Outcome {
                 found: &found,
                 declared: &[],
                 choices: Some(rest),
-            }) else {
+            })?
+            else {
                 return cancelled();
             };
             stack_order()
@@ -112,7 +113,8 @@ pub fn run(args: Args<'_>) -> Outcome {
                 found: &found,
                 declared: &[],
                 choices: None,
-            }) else {
+            })?
+            else {
                 return cancelled();
             };
             picked
