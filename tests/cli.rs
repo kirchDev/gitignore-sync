@@ -538,8 +538,8 @@ fn a_read_only_gitignore_is_not_replaced() {
 }
 
 /// Linux follows 40 links on one path, and so does the write: the 40th
-/// leads to the file, a 41st is refused.
-#[cfg(unix)]
+/// leads to the file, a 41st is refused. macOS stops at 32.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_chain_of_forty_links_is_followed_like_the_kernel_does() {
     for (links, ok) in [(40, true), (41, false)] {
