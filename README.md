@@ -4,10 +4,11 @@
 
 **Keeps your `.gitignore` maintained, not generated — curated blocks in a region the tool owns, everything else untouched**
 
+[![Release](https://img.shields.io/github/v/release/kirchDev/gitignore-sync?style=flat-square&color=4f46e5)](https://github.com/kirchDev/gitignore-sync/releases/latest)
+[![crates.io](https://img.shields.io/crates/v/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://crates.io/crates/gitignore-sync)
 [![npm Version](https://img.shields.io/npm/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![Downloads](https://img.shields.io/npm/dm/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![Tests](https://img.shields.io/github/actions/workflow/status/kirchDev/gitignore-sync/ci.yml?branch=dev&style=flat-square&label=tests)](https://github.com/kirchDev/gitignore-sync/actions/workflows/ci.yml)
-[![Node Version](https://img.shields.io/node/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=8993be)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![License: MIT](https://img.shields.io/npm/l/@kirchdev/gitignore-sync.svg?style=flat-square&color=10b981)](LICENSE)
 
 </div>
@@ -15,11 +16,11 @@
 ---
 
 ```bash
-npx @kirchdev/gitignore-sync init     # fingerprint the repo, confirm, write the region
-npx @kirchdev/gitignore-sync sync     # re-render it, any time, as often as you like
+gis init     # fingerprint the repo, confirm, write the region
+gis sync     # re-render it, any time, as often as you like
 ```
 
-That's it. The blocks the tool owns stay current; every line you wrote yourself survives verbatim.
+That's it — `gis` is the short name of `gitignore-sync`, one native binary with no runtime. The blocks the tool owns stay current; every line you wrote yourself survives verbatim.
 
 ## 🤔 Why
 
@@ -85,6 +86,7 @@ gitignore-sync list             # what this binary ships, and what you declare
 gitignore-sync info             # which build is running, and what it sees
 gitignore-sync audit ../*/      # how much of a whole estate the stacks cover
 gitignore-sync check -r         # every managed region in the tree, not just the root
+gitignore-sync self-update      # update the way it was installed, never with sudo
 ```
 
 Every command takes `--help` and a directory (`--dir` for `add`/`remove`, positional elsewhere), and every writing command takes `--dry-run`.
@@ -109,6 +111,7 @@ Every command takes `--help` and a directory (`--dir` for `add`/`remove`, positi
 - **🧭 No surprise rewrites** — `init` detects, `sync` does not. Adding a `package.json` never quietly rewrites your `.gitignore`; `sync --detect` proposes and stops there.
 - **🗂️ Folds in your editor** — the region uses `# region` / `# endregion`, so VSCode collapses a 40-line managed block to a single line, at both nesting levels.
 - **📋 A real CI gate** — `check` reports drift and duplicates and exits non-zero, so a stale block fails the build instead of rotting.
+- **📦 One binary, signed** — no runtime to install. `self-update` and the installer replace nothing until the release's signature checks out, and a once-a-day lookup tells you when a newer release exists (off in CI, or with `GITIGNORE_SYNC_NO_UPDATE_CHECK=1`).
 
 ## 🗂️ The shape
 
@@ -192,18 +195,14 @@ There is no config file. The configuration is the `# stacks:` line in the `.giti
 ## 🧪 Use in CI
 
 ```yaml
-- run: npx @kirchdev/gitignore-sync check
-```
-
-`check` writes nothing. It exits non-zero when the file has drifted from its header, and prints its findings.
-
-There is also an action, for a job summary on failure and a `status` output. It runs the release binary, checked against the release's attestation on every run:
-
-```yaml
 - uses: kirchDev/gitignore-sync@vX.Y.Z
   with:
     version: 'X.Y.Z'   # pin it, so a release cannot turn a green pipeline red
 ```
+
+`check` writes nothing. It exits non-zero when the file has drifted from its header, and prints its findings. The action adds a job summary on failure and a `status` output. It needs no Node: it runs the release binary, checked against the release's checksums and build attestation on every run, on Linux and macOS runners.
+
+Without the action, any installed copy does the same: `gitignore-sync check`, or `npx @kirchdev/gitignore-sync check` on a runner with Node.
 
 > [!NOTE]
 > The action runs releases that ship the native binary. A workflow pinned to an older version keeps working by pinning the action to that version's tag too (`kirchDev/gitignore-sync@v0.6.0` runs `npx`).
@@ -217,7 +216,7 @@ There is also an action, for a job summary on failure and a `status` output. It 
 
 ## 🤝 Contributing
 
-PRs welcome. Conventional Commits are enforced by commitlint, husky runs the linters and formatters on `git commit`, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+PRs welcome. The CLI is Rust (the toolchain is pinned in `rust-toolchain.toml`); Node and pnpm only drive the repo's tooling. `pnpm check` runs the whole gate — cargo fmt, clippy and the tests included. Conventional Commits are enforced by commitlint, husky runs the formatters on `git commit`, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ## 🛣️ Versioning
 
