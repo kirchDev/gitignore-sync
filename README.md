@@ -60,7 +60,7 @@ The command above takes `install.sh` from the release tag in this repository. To
 (set -e; d="$(mktemp -d)"; trap 'rm -rf -- "${d:?}"' EXIT; cd "${d:?}"
   curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh
   curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.6.0/install.sh.sig
-  minisign -V -P RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.6.0 file=install.sh '
+  minisign -V -P RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.6.0 file=install.sh '
   sh install.sh --dir "$HOME/.local/bin")
 ```
 

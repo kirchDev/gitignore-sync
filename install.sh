@@ -40,7 +40,7 @@ WORKFLOW="${REPO}/.github/workflows/release.yml"
 
 # The release key. Also in minisign.pub, Cargo.toml and the binary;
 # tests/signing.rs fails when they differ.
-PUBKEY="RWPLACEHOLDER_REPLACE_WITH_THE_RELEASE_MINISIGN_PUBLIC_KEY"
+PUBKEY="RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C"
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
