@@ -947,7 +947,6 @@ fn switching_keeps_pnpms_install_while_the_new_one_is_off_the_path() {
 
 // The update notice. It needs a terminal on stderr, so these run in a pty.
 
-#[cfg(target_os = "linux")]
 fn cache(sb: &Sandbox, latest: &str, checked_at: u64) {
     let dir = sb.root.join("cache/gitignore-sync");
     std::fs::create_dir_all(&dir).unwrap();
@@ -958,7 +957,6 @@ fn cache(sb: &Sandbox, latest: &str, checked_at: u64) {
     .unwrap();
 }
 
-#[cfg(target_os = "linux")]
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

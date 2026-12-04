@@ -929,10 +929,17 @@ mod tests {
     fn never_runs_sudo_and_checks_the_script_first() {
         let key = sh_quote(crate::release::release_key_text());
         let base = "https://github.com/kirchDev/gitignore-sync/releases/download/v0.7.0";
-        let locked = install(InstallKind::Curl, false);
+        // A directory no one else can write: whether the real /usr/local/bin
+        // is shared depends on the machine (CI runners open it to others).
+        let private = tempfile::tempdir().unwrap();
+        let mut locked = install(InstallKind::Curl, false);
+        locked.dir = Some(private.path().into());
         assert_eq!(
-            locked.blocker().as_deref(),
-            Some("/usr/local/bin is not writable for you, and gitignore-sync never runs sudo")
+            locked.blocker(),
+            Some(format!(
+                "{} is not writable for you, and gitignore-sync never runs sudo",
+                private.path().display()
+            ))
         );
         assert_eq!(
             locked.command(Some("0.7.0")).unwrap(),

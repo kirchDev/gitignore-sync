@@ -732,7 +732,10 @@ mod tests {
 
         let staged = stage(&target, b"new").unwrap();
         let dir = staged.path().parent().unwrap().to_path_buf();
-        assert_eq!(dir.parent(), Some(tmp.path()));
+        // Staged beside the target as the checked path, links resolved
+        // (macOS: /var is a link to /private/var).
+        let checked = std::fs::canonicalize(tmp.path()).unwrap();
+        assert_eq!(dir.parent(), Some(checked.as_path()));
         let mode =
             |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
         assert_eq!(mode(&dir), 0o700);
