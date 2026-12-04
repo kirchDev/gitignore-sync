@@ -8,6 +8,7 @@ pub mod init;
 pub mod list;
 pub mod prompt;
 pub mod report;
+pub mod self_update;
 pub mod stacks;
 pub mod sync;
 

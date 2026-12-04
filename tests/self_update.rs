@@ -1,0 +1,673 @@
+//! `self-update` end to end, against a release served from 127.0.0.1 and
+//! signed with a key made for the test. Never the real network.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::{Arc, Mutex};
+
+use gitignore_sync::VERSION;
+use sha2::{Digest, Sha256};
+
+type Routes = Arc<Mutex<HashMap<String, (u16, Vec<u8>)>>>;
+
+/// A minimal HTTP/1.1 server: one response per connection, then close.
+fn serve(routes: Routes) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            if reader.read_line(&mut request).is_err() {
+                continue;
+            }
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                    break;
+                }
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let (status, body) = routes
+                .lock()
+                .unwrap()
+                .get(&path)
+                .cloned()
+                .unwrap_or((404, b"not found".to_vec()));
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+    address
+}
+
+fn tar_gz(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::fast(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(bytes.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    builder.append_data(&mut header, name, bytes).unwrap();
+    builder.into_inner().unwrap().finish().unwrap()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// What a release looks like on the server.
+struct Release {
+    latest: String,
+    /// The executable inside the archive: a script printing `latest`.
+    signer: Option<minisign::KeyPair>,
+    break_checksum: bool,
+    without_archive: bool,
+}
+
+impl Release {
+    fn of(latest: &str) -> Self {
+        Self {
+            latest: latest.into(),
+            signer: None,
+            break_checksum: false,
+            without_archive: false,
+        }
+    }
+}
+
+/// A sandbox: a home, a cache, a PATH of fakes, a server, a key.
+struct Sandbox {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    server: String,
+    key: minisign::KeyPair,
+    fakebin: PathBuf,
+}
+
+const TARGET_SCRIPT: &str = "#!/bin/sh\necho {VERSION}\n";
+
+impl Sandbox {
+    fn new(release: Release) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let routes: Routes = Arc::default();
+        let server = serve(routes.clone());
+        {
+            let mut routes = routes.lock().unwrap();
+            routes.insert(
+                "/api/releases/latest".into(),
+                (
+                    200,
+                    format!("{{\"tag_name\":\"v{}\"}}", release.latest).into_bytes(),
+                ),
+            );
+            let target = gitignore_sync::release::target().unwrap();
+            let name = format!("gitignore-sync-{target}.tar.gz");
+            let script = TARGET_SCRIPT.replace("{VERSION}", &release.latest);
+            let archive = tar_gz("gitignore-sync", script.as_bytes());
+            let signer = release.signer.as_ref().unwrap_or(&key);
+            let signature = minisign::sign(None, &signer.sk, archive.as_slice(), None, None)
+                .unwrap()
+                .into_string();
+            let digest = if release.break_checksum {
+                "0".repeat(64)
+            } else {
+                hex(&archive)
+            };
+            let base = format!("/dl/v{}", release.latest);
+            if !release.without_archive {
+                routes.insert(format!("{base}/{name}"), (200, archive));
+            }
+            routes.insert(
+                format!("{base}/SHA256SUMS"),
+                (200, format!("{digest}  {name}\n").into_bytes()),
+            );
+            routes.insert(format!("{base}/{name}.sig"), (200, signature.into_bytes()));
+        }
+        let fakebin = root.join("fakebin");
+        std::fs::create_dir_all(&fakebin).unwrap();
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        Self {
+            _tmp: tmp,
+            root,
+            server,
+            key,
+            fakebin,
+        }
+    }
+
+    /// The test binary, copied to `rel` below the sandbox.
+    fn place(&self, rel: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        path
+    }
+
+    /// A fake command on the PATH that records its arguments.
+    fn fake(&self, name: &str) -> PathBuf {
+        let log = self.root.join(format!("{name}.log"));
+        let path = self.fakebin.join(name);
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+        )
+        .unwrap();
+        make_executable(&path);
+        log
+    }
+
+    fn command(&self, binary: &Path) -> Command {
+        let mut cmd = Command::new(binary);
+        cmd.env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", self.fakebin.display()))
+            .env("HOME", self.root.join("home"))
+            .env("XDG_CACHE_HOME", self.root.join("cache"))
+            .env("CARGO_HOME", self.root.join("cargo"))
+            .env("NO_COLOR", "1")
+            .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+            .env("GITIGNORE_SYNC_API_URL", format!("{}/api", self.server))
+            .env("GITIGNORE_SYNC_DOWNLOAD_URL", format!("{}/dl", self.server))
+            .env("GITIGNORE_SYNC_TEST_PUBKEY", self.key.pk.to_base64())
+            .current_dir(&self.root);
+        cmd
+    }
+}
+
+fn make_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Run, retrying while a freshly copied binary is still "text file busy".
+fn run(cmd: &mut Command) -> Output {
+    for _ in 0..50 {
+        match cmd.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
+    panic!("the binary stayed busy");
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+const CURL: &str = "home/.local/bin/gitignore-sync";
+
+#[test]
+fn check_reports_a_newer_release_with_exit_1() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--check"]));
+    assert_eq!(o.status.code(), Some(1), "{}", err(&o));
+    assert_eq!(
+        out(&o),
+        format!(
+            "ℹ gitignore-sync 9.9.9 is available (you have {VERSION})\n  installed via  curl (~/.local/bin/gitignore-sync)\n  update with    gitignore-sync self-update\n"
+        )
+    );
+    // The lookup is cached for the update notice.
+    let cache =
+        std::fs::read_to_string(sb.root.join("cache/gitignore-sync/update-check.json")).unwrap();
+    assert!(cache.contains("\"latest\":\"9.9.9\""), "{cache}");
+}
+
+#[test]
+fn check_on_the_latest_version_exits_0() {
+    let sb = Sandbox::new(Release::of(VERSION));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--check"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        out(&o),
+        format!("✔ gitignore-sync {VERSION} is the latest version.\n")
+    );
+}
+
+#[test]
+fn json_says_what_check_says() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--json"]));
+    assert_eq!(o.status.code(), Some(1));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(json["current"], VERSION);
+    assert_eq!(json["latest"], "9.9.9");
+    assert_eq!(json["outdated"], true);
+    assert_eq!(json["install"]["kind"], "curl");
+    assert_eq!(json["install"]["path"], bin.to_str().unwrap());
+    assert_eq!(json["blocker"], serde_json::Value::Null);
+    assert!(
+        json["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("--version 9.9.9")
+    );
+}
+
+#[test]
+fn replaces_itself_after_checking_checksum_and_signature() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let stdout = out(&o);
+    assert!(stdout.contains("  download  gitignore-sync-"), "{stdout}");
+    assert!(
+        stdout.contains("  verify    sha256 ok, signature ok (minisign, key built in)\n"),
+        "{stdout}"
+    );
+    assert!(stdout.ends_with("✔ Updated to 9.9.9.\n"), "{stdout}");
+    let after = run(Command::new(&bin).arg("--version"));
+    assert_eq!(out(&after), "9.9.9\n");
+    // Nothing staged is left beside it.
+    let left: Vec<_> = std::fs::read_dir(bin.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["gitignore-sync"]);
+}
+
+fn assert_untouched(bin: &Path) {
+    let original = std::fs::read(env!("CARGO_BIN_EXE_gitignore-sync")).unwrap();
+    assert!(
+        std::fs::read(bin).unwrap() == original,
+        "the binary changed"
+    );
+}
+
+#[test]
+fn a_foreign_signature_replaces_nothing() {
+    let mut release = Release::of("9.9.9");
+    release.signer = Some(minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+    let sb = Sandbox::new(release);
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        out(&o).contains("  verify    sha256 ok, signature MISMATCH\n"),
+        "{}",
+        out(&o)
+    );
+    assert_eq!(
+        err(&o),
+        "✖ The download is not signed by the gitignore-sync release key. Nothing was replaced.\n  If this keeps happening, please report it: https://github.com/kirchDev/gitignore-sync/security\n"
+    );
+    assert_untouched(&bin);
+}
+
+#[test]
+fn a_broken_checksum_replaces_nothing() {
+    let mut release = Release::of("9.9.9");
+    release.break_checksum = true;
+    let sb = Sandbox::new(release);
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        out(&o).contains("  verify    sha256 MISMATCH\n"),
+        "{}",
+        out(&o)
+    );
+    assert!(
+        err(&o).starts_with(
+            "✖ The download does not match the release's SHA256SUMS. Nothing was replaced."
+        ),
+        "{}",
+        err(&o)
+    );
+    assert_untouched(&bin);
+}
+
+#[test]
+fn a_release_without_its_archive_yet_says_so() {
+    let mut release = Release::of("9.9.9");
+    release.without_archive = true;
+    let sb = Sandbox::new(release);
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).contains("yet; it may still be being published, try again in a few minutes"),
+        "{}",
+        err(&o)
+    );
+    assert_untouched(&bin);
+}
+
+#[test]
+fn never_downgrades_without_force() {
+    let sb = Sandbox::new(Release::of("0.0.1"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        out(&o),
+        format!(
+            "✔ gitignore-sync {VERSION} is newer than the latest release (0.0.1). Nothing to update.\n"
+        )
+    );
+    assert_untouched(&bin);
+
+    let o = run(sb.command(&bin).args(["self-update", "--yes", "--force"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(out(&o).ends_with("✔ Updated to 0.0.1.\n"), "{}", out(&o));
+}
+
+#[test]
+fn asks_before_replacing_and_refuses_with_nobody_to_ask() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb.command(&bin).arg("self-update"));
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        err(&o),
+        "✖ Nobody is there to confirm the update. Run it with --yes.\n"
+    );
+    assert_untouched(&bin);
+}
+
+#[test]
+fn an_unreachable_release_fails_with_the_command_to_run() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place(CURL);
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--check"])
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        err(&o).starts_with("✖ Could not look up the latest version: "),
+        "{}",
+        err(&o)
+    );
+    assert!(err(&o).contains("  Update it yourself: curl -fsSL "));
+}
+
+#[test]
+fn print_stays_offline_and_prints_only_the_command() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin = sb.place("prefix/lib/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--print"])
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1")
+        .env(
+            "GITIGNORE_SYNC_NPM_BIN",
+            sb.root
+                .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
+        ));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), "npm install -g @kirchdev/gitignore-sync@latest\n");
+}
+
+#[test]
+fn a_global_npm_install_updates_with_npm_under_yes() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let npm = sb.fake("npm");
+    let bin = sb.place("prefix/lib/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let shim = sb
+        .root
+        .join("prefix/lib/node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs");
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--yes"])
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        out(&o),
+        format!(
+            "ℹ gitignore-sync 9.9.9 is available (you have {VERSION})\n  installed via  npm, global\n  run            npm install -g @kirchdev/gitignore-sync@9.9.9\n✔ Updated to 9.9.9.\n"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(npm).unwrap(),
+        "install -g @kirchdev/gitignore-sync@9.9.9\n"
+    );
+
+    // Nobody to ask which way: nothing runs, the switch never happens.
+    let o = run(sb
+        .command(&bin)
+        .arg("self-update")
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).starts_with("✖ Nobody is there to choose how to update."));
+    assert!(!sb.root.join("home/.local/bin/gitignore-sync").exists());
+}
+
+#[test]
+fn a_dev_dependency_is_bumped_in_package_json() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let pnpm = sb.fake("pnpm");
+    let bin = sb.place("node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let o = run(sb
+        .command(&bin)
+        .args(["self-update", "--yes"])
+        .env("npm_config_user_agent", "pnpm/11.0.0 npm/? node/v24.0.0")
+        .env(
+            "GITIGNORE_SYNC_NPM_BIN",
+            sb.root
+                .join("node_modules/@kirchdev/gitignore-sync/npm/gitignore-sync.mjs"),
+        ));
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        out(&o).ends_with("  installed via  devDependency (./node_modules)\n"),
+        "{}",
+        out(&o)
+    );
+    assert_eq!(
+        err(&o),
+        "⚠ This copy is pinned by package.json. Bump it there:\n  pnpm add -D @kirchdev/gitignore-sync@9.9.9\n"
+    );
+    assert!(!pnpm.exists(), "self-update ran pnpm");
+}
+
+#[test]
+fn an_npx_copy_has_nothing_to_update() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let bin =
+        sb.place("home/.npm/_npx/0a1b/node_modules/@kirchdev/gitignore-sync-x/bin/gitignore-sync");
+    let o = run(sb.command(&bin).arg("self-update"));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        out(&o),
+        "ℹ npx runs whichever version you ask for. Nothing to update.\n  Pin one with: npx @kirchdev/gitignore-sync@9.9.9\n"
+    );
+}
+
+#[test]
+fn a_cargo_install_prefers_binstall() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let cargo = sb.fake("cargo");
+    let bin = sb.place("cargo/bin/gitignore-sync");
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        out(&o).contains("  run            cargo install --locked gitignore-sync@9.9.9\n"),
+        "{}",
+        out(&o)
+    );
+    sb.fake("cargo-binstall");
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(
+        out(&o).contains(&format!("  installed via  cargo ({})\n", bin.display())),
+        "{}",
+        out(&o)
+    );
+    assert_eq!(
+        std::fs::read_to_string(cargo).unwrap(),
+        "install --locked gitignore-sync@9.9.9\nbinstall --no-confirm gitignore-sync@9.9.9\n"
+    );
+}
+
+#[test]
+fn a_dev_build_points_at_git_without_going_online() {
+    let o = run(Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("self-update")
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .env("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1"));
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        err(&o),
+        "⚠ This is a dev build linked from a git work tree. Update it with git pull.\n"
+    );
+}
+
+/// Run under a pseudo-terminal (util-linux `script`), typing `keys`.
+/// `None` where there is no such `script`.
+#[cfg(target_os = "linux")]
+fn in_pty(cmd: &mut Command, keys: &str) -> Option<(Option<i32>, String)> {
+    use std::process::Stdio;
+    if !Path::new("/usr/bin/script").exists() {
+        return None;
+    }
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let line = std::iter::once(program)
+        .chain(args)
+        .map(|w| format!("'{w}'"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut script = Command::new("/usr/bin/script");
+    script.args(["-qefc", &line, "/dev/null"]);
+    for (key, value) in cmd.get_envs() {
+        match value {
+            Some(value) => script.env(key, value),
+            None => script.env_remove(key),
+        };
+    }
+    if let Some(dir) = cmd.get_current_dir() {
+        script.current_dir(dir);
+    }
+    let mut child = script
+        .env("SHELL", "/bin/sh")
+        .env("TERM", "xterm")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    stdin.write_all(keys.as_bytes()).unwrap();
+    stdin.flush().unwrap();
+    let output = child.wait_with_output().unwrap();
+    drop(stdin);
+    Some((
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).replace('\r', ""),
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn pnpm_global(sb: &Sandbox) -> (PathBuf, PathBuf) {
+    let base = "pnpm/global/v11/abc/node_modules/@kirchdev";
+    let bin = sb.place(&format!("{base}/gitignore-sync-x/bin/gitignore-sync"));
+    (
+        bin,
+        sb.root
+            .join(format!("{base}/gitignore-sync/npm/gitignore-sync.mjs")),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn switching_from_pnpm_installs_the_binary_before_removing_pnpms() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let pnpm = sb.fake("pnpm");
+    let (bin, shim) = pnpm_global(&sb);
+    let target = sb.root.join("home/.local/bin");
+    let mut cmd = sb.command(&bin);
+    cmd.arg("self-update")
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim)
+        .env("GITIGNORE_SYNC_INSTALL_DIR", &target)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}:/usr/bin:/bin",
+                target.display(),
+                sb.fakebin.display()
+            ),
+        );
+    // Enter takes the preselected first choice: the standalone binary.
+    let Some((code, screen)) = in_pty(&mut cmd, "\r") else {
+        return;
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("installed via  pnpm, global"), "{screen}");
+    assert!(
+        screen.contains("Update with pnpm (pnpm add -g @kirchdev/gitignore-sync@9.9.9)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("  install   ~/.local/bin/gitignore-sync\n"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("  remove    pnpm remove -g @kirchdev/gitignore-sync\n"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("✔ Switched to the standalone binary, version 9.9.9.\n  From now on gitignore-sync self-update updates it in place.\n"),
+        "{screen}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(pnpm).unwrap(),
+        "remove -g @kirchdev/gitignore-sync\n"
+    );
+    let installed = run(Command::new(target.join("gitignore-sync")).arg("--version"));
+    assert_eq!(out(&installed), "9.9.9\n");
+    assert_eq!(
+        std::fs::read_link(target.join("gis")).unwrap(),
+        Path::new("gitignore-sync")
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn switching_keeps_pnpms_install_while_the_new_one_is_off_the_path() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let pnpm = sb.fake("pnpm");
+    let (bin, shim) = pnpm_global(&sb);
+    let target = sb.root.join("home/.local/bin");
+    let mut cmd = sb.command(&bin);
+    cmd.arg("self-update")
+        .env("GITIGNORE_SYNC_NPM_BIN", &shim)
+        .env("GITIGNORE_SYNC_INSTALL_DIR", &target);
+    let Some((code, screen)) = in_pty(&mut cmd, "\r") else {
+        return;
+    };
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(
+        screen.contains("⚠ ~/.local/bin is not on your PATH, so the pnpm install stays for now."),
+        "{screen}"
+    );
+    assert!(!pnpm.exists(), "pnpm was touched");
+}

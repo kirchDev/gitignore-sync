@@ -3,7 +3,7 @@ use std::io::{ErrorKind, IsTerminal};
 use std::sync::Once;
 
 use dialoguer::console::Term;
-use dialoguer::{Confirm, MultiSelect};
+use dialoguer::{Confirm, MultiSelect, Select};
 
 use super::Failure;
 use crate::detect::Detected;
@@ -72,6 +72,24 @@ pub fn confirm(message: &str) -> Result<Option<bool>, Failure> {
 
 /// dialoguer 0.12 panics drawing a list on a terminal under three rows.
 const MIN_ROWS: u16 = 3;
+
+/// One choice from `items`, `default` highlighted. `Ok(None)` when cancelled.
+pub fn select(message: &str, items: &[String], default: usize) -> Result<Option<usize>, Failure> {
+    let term = term();
+    let (rows, _) = term.size();
+    if rows < MIN_ROWS {
+        return Err(Failure(format!(
+            "the terminal is {rows} row(s) high; the list needs at least {MIN_ROWS}. Enlarge it, or use --yes."
+        )));
+    }
+    answer(&term, |t| {
+        Select::new()
+            .with_prompt(message)
+            .items(items)
+            .default(default)
+            .interact_on_opt(t)
+    })
+}
 
 pub struct StackPrompt<'a> {
     pub message: &'a str,

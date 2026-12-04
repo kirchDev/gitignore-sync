@@ -43,3 +43,15 @@ fn cargo_toml_carries_the_release_key_for_binstall() {
         "Cargo.toml's binstall pubkey differs from minisign.pub"
     );
 }
+
+#[test]
+fn the_binary_carries_the_release_key_for_self_update() {
+    let key = source_key();
+    let binary = std::fs::read(env!("CARGO_BIN_EXE_gitignore-sync")).unwrap();
+    assert!(
+        binary
+            .windows(key.len())
+            .any(|window| window == key.as_bytes()),
+        "the binary does not embed minisign.pub's key"
+    );
+}

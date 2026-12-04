@@ -96,6 +96,24 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Update gitignore-sync the way it was installed — never with sudo
+    SelfUpdate {
+        /// Only report whether a newer version exists (exit 1 when outdated)
+        #[arg(long)]
+        check: bool,
+        /// Print the update command for this install, without going online
+        #[arg(long)]
+        print: bool,
+        /// Emit a machine-readable JSON report (implies --check)
+        #[arg(long)]
+        json: bool,
+        /// Update without asking; under npm, pnpm, yarn or bun, stay with that manager
+        #[arg(short, long)]
+        yes: bool,
+        /// Install the latest release even if it is not newer than this one
+        #[arg(long)]
+        force: bool,
+    },
     /// Describe this installation: version, how it was built, and the repo it sees
     Info {
         /// Repository directory
@@ -180,6 +198,19 @@ fn run() -> ExitCode {
             recursive,
             include_stubs,
             json,
+        }),
+        Command::SelfUpdate {
+            check,
+            print,
+            json,
+            yes,
+            force,
+        } => commands::self_update::run(&commands::self_update::Options {
+            check,
+            print,
+            json,
+            yes,
+            force,
         }),
         Command::Info { dir, json } => commands::info::run(&dir, json),
     };

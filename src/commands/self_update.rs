@@ -1,0 +1,575 @@
+//! `self-update`: find out how this copy was installed and update it the same
+//! way — never with sudo, never to an older version without `--force`.
+//!
+//! A release binary replaces itself: the archive for this platform is
+//! downloaded, checked against SHA256SUMS and the release key built into this
+//! binary, made to run once, and only then renamed over the old file. cargo
+//! and the npm-family managers run their own command; under npm, pnpm, yarn
+//! or bun the user is first offered the standalone binary instead.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+use super::{Outcome, UPDATE_COMMAND, prompt};
+use crate::install::{Install, InstallKind, NPM_PACKAGE, Probe, on_path, tilde, writable};
+use crate::release::{self, Failure as ReleaseFailure};
+use crate::ui::{self, cyan, dim, green};
+use crate::version::{Version, is_outdated};
+
+pub struct Options {
+    pub check: bool,
+    pub print: bool,
+    pub json: bool,
+    pub yes: bool,
+    pub force: bool,
+}
+
+const SECURITY: &str = "https://github.com/kirchDev/gitignore-sync/security";
+
+/// A labelled line under the summary: `installed via`, `update with`, `run`.
+fn row(label: &str, value: &str) {
+    ui::log(&format!("  {}  {value}", dim(&format!("{label:<13}"))));
+}
+
+/// A step of the download: `download`, `verify`, `install`, `remove`.
+fn step(label: &str, value: &str) {
+    ui::log(&format!("  {}  {value}", dim(&format!("{label:<8}"))));
+}
+
+/// How `installed via` names an install.
+fn installed_via(install: &Install) -> String {
+    let path = install.path.as_deref().map(|p| match install.kind {
+        InstallKind::DevDependency => relative(p),
+        _ => tilde(p),
+    });
+    match (install.kind, path) {
+        (InstallKind::Curl | InstallKind::Cargo | InstallKind::DevDependency, Some(p)) => {
+            format!("{} {}", install.kind.label(), dim(&format!("({p})")))
+        }
+        (kind, _) => kind.label().to_owned(),
+    }
+}
+
+/// `./node_modules` for a path below the working directory.
+fn relative(path: &str) -> String {
+    let Ok(cwd) = std::env::current_dir() else {
+        return path.to_owned();
+    };
+    match Path::new(path).strip_prefix(&cwd) {
+        Ok(rest) if rest.as_os_str().is_empty() => ".".into(),
+        Ok(rest) => format!("./{}", rest.to_string_lossy()),
+        Err(_) => tilde(path),
+    }
+}
+
+#[derive(Serialize)]
+struct InstallJson<'a> {
+    kind: InstallKind,
+    path: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct Report<'a> {
+    current: &'static str,
+    latest: Option<&'a str>,
+    outdated: bool,
+    install: InstallJson<'a>,
+    command: Option<String>,
+    blocker: Option<String>,
+    error: Option<String>,
+}
+
+fn print_json(install: &Install, latest: Option<&str>, error: Option<String>) -> Outcome {
+    let outdated = latest.is_some_and(|l| is_outdated(crate::VERSION, l));
+    let report = Report {
+        current: crate::VERSION,
+        latest,
+        outdated,
+        install: InstallJson {
+            kind: install.kind,
+            path: install.path.as_deref(),
+        },
+        command: install.command(latest),
+        blocker: install.blocker(),
+        error,
+    };
+    ui::print(&(serde_json::to_string_pretty(&report)? + "\n"));
+    Ok(i32::from(outdated || report.error.is_some()))
+}
+
+pub fn run(options: &Options) -> Outcome {
+    let (linked, source_build) = super::info::build_flags();
+    let install = Install::detect(&Probe::current(linked, source_build));
+    run_for(&install, options)
+}
+
+fn run_for(install: &Install, options: &Options) -> Outcome {
+    // Offline on purpose: what updates this install is not the release's to
+    // say, and `$(gitignore-sync self-update --print)` must not hang.
+    if options.print {
+        return Ok(match install.command(None) {
+            Some(command) => {
+                ui::log(&command);
+                0
+            }
+            None => {
+                ui::error(&format!(
+                    "There is no update command for this install: {}.",
+                    install.blocker().unwrap_or_default()
+                ));
+                1
+            }
+        });
+    }
+    if install.kind == InstallKind::Linked && !options.check && !options.json {
+        ui::warn("This is a dev build linked from a git work tree. Update it with git pull.");
+        return Ok(1);
+    }
+
+    let latest = match release::latest_version() {
+        Ok(latest) => {
+            crate::update_check::write(&latest);
+            latest
+        }
+        Err(e) => {
+            if options.json {
+                return print_json(install, None, Some(e.to_string()));
+            }
+            ui::error(&format!("Could not look up the latest version: {e}."));
+            if let Some(command) = install.command(None) {
+                ui::detail(&format!("Update it yourself: {}", cyan(&command)));
+            }
+            return Ok(1);
+        }
+    };
+    if options.json {
+        return print_json(install, Some(&latest), None);
+    }
+    let current = crate::VERSION;
+    let outdated = is_outdated(current, &latest);
+
+    if install.kind == InstallKind::Npx && !options.check {
+        ui::info("npx runs whichever version you ask for. Nothing to update.");
+        ui::log(&format!(
+            "  Pin one with: {}",
+            cyan(&format!("npx {NPM_PACKAGE}@{latest}"))
+        ));
+        return Ok(0);
+    }
+
+    if !outdated && !(options.force && !options.check) {
+        let newer = matches!(
+            (Version::parse(current), Version::parse(&latest)),
+            (Some(a), Some(b)) if a > b
+        );
+        if newer {
+            ui::success(&format!(
+                "gitignore-sync {current} is newer than the latest release ({latest}). Nothing to update."
+            ));
+        } else {
+            ui::success(&format!("gitignore-sync {latest} is the latest version."));
+        }
+        return Ok(0);
+    }
+
+    if outdated {
+        ui::info(&format!(
+            "gitignore-sync {} is available (you have {current})",
+            green(&latest)
+        ));
+    } else {
+        ui::info(&format!(
+            "Reinstalling gitignore-sync {latest} over {current}, as --force asks"
+        ));
+    }
+    row("installed via", &installed_via(install));
+
+    if options.check {
+        if let Some(hint) = install.update_hint(&latest) {
+            row("update with", &cyan(&hint));
+        }
+        return Ok(1);
+    }
+
+    if let Some(code) = blocked(install, &latest) {
+        return Ok(code);
+    }
+    match install.kind {
+        InstallKind::Curl => replace_in_place(install, &latest, options.yes),
+        InstallKind::Cargo => run_manager(install, &latest, options.yes),
+        _ => choose_npm_path(install, &latest, options.yes),
+    }
+}
+
+/// Report why nothing runs, and what the user can run instead. Never sudo.
+fn blocked(install: &Install, latest: &str) -> Option<i32> {
+    install.blocker()?;
+    let command = install.command(Some(latest));
+    match install.kind {
+        InstallKind::DevDependency => {
+            ui::warn("This copy is pinned by package.json. Bump it there:");
+            if let Some(command) = command {
+                ui::detail(&cyan(&command));
+            }
+        }
+        InstallKind::Unknown => {
+            ui::warn(
+                "This install's layout was not recognised, so gitignore-sync does not know what would update it.",
+            );
+            ui::detail(&format!(
+                "Reinstall the standalone binary: {}",
+                cyan(&format!("curl -fsSL {} | sh", crate::install::INSTALL_SH))
+            ));
+        }
+        InstallKind::Curl if release::target().is_none() => {
+            ui::warn(&format!(
+                "There is no release binary for {}-{}.",
+                std::env::consts::ARCH,
+                std::env::consts::OS
+            ));
+            ui::detail(&format!(
+                "Build it instead: {}",
+                cyan("cargo install --locked gitignore-sync")
+            ));
+        }
+        _ => {
+            let dir = install.dir.as_deref().map_or_else(
+                || "The install directory".into(),
+                |d| d.to_string_lossy().into_owned(),
+            );
+            ui::warn(&format!(
+                "{dir} is not writable for you, and gitignore-sync never runs sudo."
+            ));
+            if let Some(command) = command {
+                ui::detail("Update it yourself:");
+                ui::detail(&cyan(&command));
+            }
+        }
+    }
+    Some(1)
+}
+
+/// Ask before acting, unless `--yes`. `None` means go ahead; `Some(code)`
+/// means stop with it.
+fn confirmed(question: &str, yes: bool) -> Result<Option<i32>, super::Failure> {
+    if yes {
+        return Ok(None);
+    }
+    if !prompt::can_prompt() {
+        ui::error("Nobody is there to confirm the update. Run it with --yes.");
+        return Ok(Some(1));
+    }
+    match prompt::confirm(question)? {
+        Some(true) => Ok(None),
+        _ => {
+            ui::info("Nothing was changed.");
+            Ok(Some(0))
+        }
+    }
+}
+
+/// Download, verify and unpack `latest`, reporting each step. `None` after
+/// a failure has been reported.
+fn download_verified(latest: &str) -> Option<Vec<u8>> {
+    let target = release::target()?;
+    let fail = |e: &ReleaseFailure| {
+        ui::error(&format!(
+            "Could not update to {latest}: {e}. Nothing was replaced."
+        ));
+    };
+    let key = match release::release_key() {
+        Ok(key) => key,
+        Err(e) => {
+            fail(&e);
+            return None;
+        }
+    };
+    let fetched = match release::fetch(latest, target) {
+        Ok(fetched) => fetched,
+        Err(e) => {
+            fail(&e);
+            return None;
+        }
+    };
+    step(
+        "download",
+        &format!(
+            "{}  {}",
+            fetched.name,
+            dim(&release::megabytes(fetched.archive.len()))
+        ),
+    );
+    match release::verify(
+        &fetched.archive,
+        &fetched.name,
+        &fetched.sums,
+        &fetched.signature,
+        &key,
+    ) {
+        Ok(()) => step(
+            "verify",
+            &format!(
+                "sha256 {}, signature {} {}",
+                green("ok"),
+                green("ok"),
+                dim("(minisign, key built in)")
+            ),
+        ),
+        Err(e) => {
+            let what = if e == ReleaseFailure::Checksum {
+                format!("sha256 {}", ui::red("MISMATCH"))
+            } else {
+                format!("sha256 {}, signature {}", green("ok"), ui::red("MISMATCH"))
+            };
+            step("verify", &what);
+            let sentence = e.to_string();
+            let mut first = sentence.chars();
+            let sentence = first
+                .next()
+                .map(|c| c.to_uppercase().chain(first).collect::<String>())
+                .unwrap_or_default();
+            ui::error(&format!("{sentence}. Nothing was replaced."));
+            ui::detail(&format!(
+                "If this keeps happening, please report it: {SECURITY}"
+            ));
+            return None;
+        }
+    }
+    match release::unpack(&fetched.archive) {
+        Ok(binary) => Some(binary),
+        Err(e) => {
+            fail(&e);
+            None
+        }
+    }
+}
+
+/// Put a verified binary at `path`: staged beside it, run once, then renamed
+/// over it. Reports and returns `false` on failure, with `path` untouched.
+fn install_binary(path: &Path, binary: &[u8], latest: &str) -> bool {
+    let staged = match release::stage(path, binary) {
+        Ok(staged) => staged,
+        Err(e) => {
+            ui::error(&format!(
+                "Could not write next to {}: {e}. Nothing was replaced.",
+                path.display()
+            ));
+            return false;
+        }
+    };
+    let runs = Command::new(&staged)
+        .arg("--version")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == latest);
+    if !runs {
+        let _ = std::fs::remove_file(&staged);
+        ui::error(&format!(
+            "The downloaded {latest} does not run on this machine. Nothing was replaced."
+        ));
+        return false;
+    }
+    if let Err(e) = std::fs::rename(&staged, path) {
+        let _ = std::fs::remove_file(&staged);
+        ui::error(&format!(
+            "Could not replace {}: {e}. Nothing was replaced.",
+            path.display()
+        ));
+        return false;
+    }
+    true
+}
+
+fn replace_in_place(install: &Install, latest: &str, yes: bool) -> Outcome {
+    let Some(path) = install.path.as_deref().map(PathBuf::from) else {
+        ui::error("Could not tell where this binary lives. Nothing was replaced.");
+        return Ok(1);
+    };
+    let question = format!("Replace {} with {latest}?", tilde(&path.to_string_lossy()));
+    if let Some(code) = confirmed(&question, yes)? {
+        return Ok(code);
+    }
+    let Some(binary) = download_verified(latest) else {
+        return Ok(1);
+    };
+    if !install_binary(&path, &binary, latest) {
+        return Ok(1);
+    }
+    ui::success(&format!("Updated to {latest}."));
+    Ok(0)
+}
+
+/// Run the owning manager's command, its output straight to the terminal.
+fn run_manager(install: &Install, latest: &str, yes: bool) -> Outcome {
+    let Some(argv) = install.argv(Some(latest)) else {
+        return Ok(1);
+    };
+    let command = argv.join(" ");
+    row("run", &cyan(&command));
+    if let Some(code) = confirmed("Run it?", yes)? {
+        return Ok(code);
+    }
+    // The manager may rewrite the files this process runs from: nothing but
+    // the closing line happens after it.
+    match Command::new(&argv[0]).args(&argv[1..]).status() {
+        Ok(status) if status.success() => {
+            ui::success(&format!("Updated to {latest}."));
+            Ok(0)
+        }
+        Ok(status) => {
+            ui::error(&format!("{command} failed ({status})."));
+            Ok(status.code().filter(|c| *c != 0).unwrap_or(1))
+        }
+        Err(e) => {
+            ui::error(&format!("Could not run {}: {e}.", argv[0]));
+            Ok(1)
+        }
+    }
+}
+
+/// Under an npm-family manager: offer the standalone binary first. `--yes`
+/// and a run with nobody to ask stay with the manager, so a script never
+/// switches install paths by surprise.
+fn choose_npm_path(install: &Install, latest: &str, yes: bool) -> Outcome {
+    let manager = install.kind.package_manager().unwrap_or("npm");
+    let Some(command) = install.command(Some(latest)) else {
+        return Ok(1);
+    };
+    if yes {
+        return run_manager(install, latest, true);
+    }
+    if !prompt::can_prompt() {
+        ui::error(
+            "Nobody is there to choose how to update. Run it with --yes to update with the same manager, or run:",
+        );
+        ui::detail(&cyan(&command));
+        return Ok(1);
+    }
+    let items = [
+        "Switch to the standalone binary (recommended: no Node, updates itself)".to_owned(),
+        format!("Update with {manager} ({command})"),
+        "Cancel".to_owned(),
+    ];
+    match prompt::select("How do you want to update?", &items, 0)? {
+        Some(0) => switch_to_standalone(install, latest),
+        Some(1) => run_manager(install, latest, true),
+        _ => {
+            ui::info("Nothing was changed.");
+            Ok(0)
+        }
+    }
+}
+
+/// Where install.sh puts the binary, and where the switch puts it too.
+fn standalone_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("GITIGNORE_SYNC_INSTALL_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".local").join("bin"))
+}
+
+fn on_path_dirs(dir: &Path) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|p| p == dir))
+}
+
+/// Whether `gis` on the PATH is the npm package's own, which goes with it.
+fn gis_belongs_to(install: &Install, gis: &Path) -> bool {
+    let real = gis.canonicalize().unwrap_or_else(|_| gis.to_path_buf());
+    if install.dir.as_deref().is_some_and(|d| real.starts_with(d)) {
+        return true;
+    }
+    // pnpm's and bun's shims are small scripts naming the package.
+    std::fs::metadata(&real).is_ok_and(|m| m.len() < 64 * 1024)
+        && std::fs::read_to_string(&real).is_ok_and(|s| s.contains(NPM_PACKAGE))
+}
+
+/// Put the standalone binary down first, then remove the manager's install:
+/// never two installs on the PATH, never a moment without the tool.
+fn switch_to_standalone(install: &Install, latest: &str) -> Outcome {
+    let manager = install.kind.package_manager().unwrap_or("npm");
+    let Some(dir) = standalone_dir() else {
+        ui::error(
+            "Neither GITIGNORE_SYNC_INSTALL_DIR nor HOME is set, so there is nowhere to install to.",
+        );
+        return Ok(1);
+    };
+    if std::fs::create_dir_all(&dir).is_err() || !writable(&dir) {
+        ui::error(&format!(
+            "{} is not writable for you, and gitignore-sync never runs sudo. Nothing was changed.",
+            dir.display()
+        ));
+        return Ok(1);
+    }
+    let Some(binary) = download_verified(latest) else {
+        return Ok(1);
+    };
+    let path = dir.join("gitignore-sync");
+    if !install_binary(&path, &binary, latest) {
+        return Ok(1);
+    }
+    step("install", &tilde(&path.to_string_lossy()));
+
+    let alias = dir.join("gis");
+    if alias.symlink_metadata().is_err() {
+        match on_path("gis") {
+            Some(other) if !gis_belongs_to(install, &other) => step(
+                "alias",
+                &dim(&format!(
+                    "skipped: 'gis' is already taken ({})",
+                    other.display()
+                )),
+            ),
+            _ =>
+            {
+                #[cfg(unix)]
+                if std::os::unix::fs::symlink("gitignore-sync", &alias).is_ok() {
+                    step(
+                        "alias",
+                        &format!("{} -> gitignore-sync", tilde(&alias.to_string_lossy())),
+                    );
+                }
+            }
+        }
+    }
+
+    let removal = install.removal().unwrap_or_default();
+    let removal_text = removal.join(" ");
+    if !on_path_dirs(&dir) {
+        ui::warn(&format!(
+            "{} is not on your PATH, so the {manager} install stays for now.",
+            tilde(&dir.to_string_lossy())
+        ));
+        ui::detail(&format!(
+            "Add it, e.g. {}, then run: {}",
+            cyan(&format!("export PATH=\"{}:$PATH\"", dir.display())),
+            cyan(&removal_text)
+        ));
+        return Ok(1);
+    }
+    step("remove", &cyan(&removal_text));
+    let removed = !removal.is_empty()
+        && Command::new(&removal[0])
+            .args(&removal[1..])
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+    if !removed {
+        ui::warn(&format!(
+            "The standalone binary is installed, but the {manager} install is still there. Remove it yourself: {}",
+            cyan(&removal_text)
+        ));
+        return Ok(1);
+    }
+    ui::success(&format!(
+        "Switched to the standalone binary, version {latest}."
+    ));
+    ui::log(&format!(
+        "  From now on {} updates it in place.",
+        cyan(UPDATE_COMMAND)
+    ));
+    Ok(0)
+}
