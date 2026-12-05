@@ -67,10 +67,24 @@ fn keeps_core_to_ds_store() {
 fn carries_the_agent_working_files_not_the_shared_configuration() {
     let agents = lines("agents");
     assert!(agents.contains(&".claude/settings.local.json"));
-    assert!(agents.contains(&".tituskirch-skills.local.json"));
     assert!(!agents.contains(&".claude/settings.json"));
-    assert!(!agents.contains(&".tituskirch-skills.json"));
     assert!(!agents.iter().any(|l| l.contains("skills/")));
+}
+
+#[test]
+fn gives_the_skills_local_config_to_the_skills_stack() {
+    assert_eq!(
+        lines("tituskirch-skills"),
+        [".tituskirch-skills.local.json"]
+    );
+    assert!(!lines("agents").contains(&".tituskirch-skills.local.json"));
+    // Earlier versions stay as they shipped.
+    assert!(
+        template_at("agents", 3)
+            .unwrap()
+            .lines
+            .contains(&".tituskirch-skills.local.json")
+    );
 }
 
 #[test]

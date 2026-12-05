@@ -71,7 +71,32 @@ static REGISTRY: &[(&str, &[Template])] = &[
                     ".tituskirch-skills.local.json",
                 ],
             ),
+            // v4: the skills' local config moves to `tituskirch-skills`, the
+            // stack of the tool that reads it. `check` and `sync` name that
+            // stack where `.tituskirch-skills.json` is committed (ADR-0016).
+            t(
+                "agents",
+                4,
+                &[
+                    ".claude/settings.local.json",
+                    ".claude/worktrees/",
+                    ".codex/config.toml",
+                ],
+            ),
         ],
+    ),
+    // The TitusKirch skills' repo-local, never-committed config beside the
+    // committed `.tituskirch-skills.json` (46 of 52 repos), on the word of
+    // the tool that reads it (TitusKirch/skills `tituskirch-skills-config`,
+    // `skills/README.md`). Its other machine-local files — the global config
+    // and the cache — live outside the repository.
+    (
+        "tituskirch-skills",
+        &[t(
+            "tituskirch-skills",
+            1,
+            &[".tituskirch-skills.local.json"],
+        )],
     ),
     // Conflict and backup droppings every git repo can produce. Fingerprinted
     // on `.git` itself, but a stack you can drop, so not folded into `core`.

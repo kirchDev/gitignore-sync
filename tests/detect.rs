@@ -45,6 +45,7 @@ fn fingerprints_committed_markers() {
         ("playwright.config.mts", "playwright"),
         ("nuxt.config.ts", "nuxt"),
         ("Cargo.toml", "rust"),
+        (".tituskirch-skills.json", "tituskirch-skills"),
     ] {
         let dir = fresh();
         touch(dir.path(), file);
@@ -178,4 +179,12 @@ fn reads_a_dot_dot_through_a_symlink_lexically_like_the_write_target() {
     let found = stacks_of(&detect_with(&dir, &quiet()));
     assert!(found.contains(&"node".into()), "{found:?}");
     assert!(!found.contains(&"go".into()), "{found:?}");
+}
+
+#[test]
+fn takes_the_skills_config_as_committed_evidence() {
+    let dir = fresh();
+    touch(dir.path(), ".tituskirch-skills.json");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    assert!(stacks_of(&committed_only(&found)).contains(&"tituskirch-skills".into()));
 }

@@ -227,6 +227,11 @@ fn fingerprint(stack: &str) -> Option<Fingerprint> {
             files: &[".env.example", ".env"],
             ..Default::default()
         },
+        "tituskirch-skills" => Fingerprint {
+            source: repo,
+            files: &[".tituskirch-skills.json"],
+            ..Default::default()
+        },
         "vscode" => Fingerprint {
             source: machine,
             files: &[".vscode"],
