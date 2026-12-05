@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
   cpSync,
-  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -80,12 +79,15 @@ type Data = {
   stacks: { stack: string; versions: { version: number; lines: string[] }[] }[];
 };
 
-function files(dir: string): string[] {
-  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
-    .map((p) => join(dir, p))
-    .filter((p) => !lstatSync(p).isDirectory())
-    .map((p) => relative(dir, p))
-    .toSorted();
+/** Every entry under `dir` but its directories, and whether it is a link. */
+function files(dir: string): { path: string; link: boolean }[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => !e.isDirectory())
+    .map((e) => ({
+      path: relative(dir, join(e.parentPath, e.name)),
+      link: e.isSymbolicLink()
+    }))
+    .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 test('imports a literal rule named like an inherited object property', () => {
@@ -114,15 +116,15 @@ test('copies the pinned bytes whatever the checkout converted', () => {
   assert.ok(checkout.includes('\r\n'), 'the checkout converts line endings');
   const out = target('crlf');
   importClone(clone, out);
-  const expected = files(VENDORED).filter((p) => p !== 'SOURCE.md');
+  const expected = files(VENDORED).filter((f) => f.path !== 'SOURCE.md');
   assert.deepEqual(
-    files(out.copy).filter((p) => p !== 'SOURCE.md'),
+    files(out.copy).filter((f) => f.path !== 'SOURCE.md'),
     expected
   );
-  for (const path of expected) {
+  for (const { path, link } of expected) {
     const want = join(VENDORED, path);
     const got = join(out.copy, path);
-    if (lstatSync(want).isSymbolicLink()) {
+    if (link) {
       assert.equal(readlinkSync(got), readlinkSync(want), path);
     } else {
       assert.deepEqual(readFileSync(got), readFileSync(want), path);

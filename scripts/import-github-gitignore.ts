@@ -741,9 +741,7 @@ export function importClone(
     );
   }
 
-  const previous: Data | undefined = existsSync(dataPath)
-    ? (JSON.parse(readFileSync(dataPath, 'utf8')) as Data)
-    : undefined;
+  const previous = readData(dataPath);
   const byPath = new Map(previous?.stacks.map((s) => [s.path, s]) ?? []);
   const named = names(
     imported,
@@ -800,6 +798,16 @@ export function importClone(
   const data: Data = { repository: REPOSITORY, commit, date, stacks };
   writeFileSync(dataPath, `${JSON.stringify(data, null, 2)}\n`);
   return { stacks: stacks.length, changed, commit };
+}
+
+/** The catalogue at `path`, or none where no import has written one yet. */
+function readData(path: string): Data | undefined {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as Data;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
 }
 
 function main(): void {
