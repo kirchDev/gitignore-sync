@@ -62,7 +62,9 @@ rewriting them.
   in. Of a line a template repeats, the last copy is the one placed. Nothing
   marks the skipped line in the file; `list` shows per stack which
   lines an earlier block covers. A block whose every line is covered stays,
-  empty, so header and blocks still match one to one.
+  empty, so header and blocks still match one to one. Rescue follows the same
+  order: a line in a block that an earlier block took was never this block's
+  and moves to the free zone like any hand-written line.
 - **Detection grows in waves.** Only stacks with a fingerprint are proposed;
   the rest are declared through `add` or `edit`, like `python`'s fingerprint
   misses. `init` keeps proposing only what it recognises.
