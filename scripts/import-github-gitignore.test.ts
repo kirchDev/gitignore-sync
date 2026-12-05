@@ -90,14 +90,19 @@ function files(dir: string): string[] {
 
 test('imports a literal rule named like an inherited object property', () => {
   const clone = fixture('literal');
+  const out = target('literal');
+  importClone(clone, out);
+  const cmake = (d: Data) => d.stacks.find((s) => s.stack === 'cmake');
+  const first = cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data);
+  assert.ok(first, 'the first pin imports cmake');
   appendFileSync(join(clone, 'CMake.gitignore'), 'constructor\n');
   git(clone, 'commit', '-q', '-am', 'a later pin');
-  const out = target('literal', join(root, 'templates/imported.json'));
   importClone(clone, out);
-  const data = JSON.parse(readFileSync(out.data, 'utf8')) as Data;
-  const cmake = data.stacks.find((s) => s.stack === 'cmake');
-  const newest = cmake?.versions.at(-1);
-  assert.equal(newest?.version, 2);
+  const versions =
+    cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data)?.versions ?? [];
+  assert.deepEqual(versions.slice(0, -1), first.versions);
+  const newest = versions.at(-1);
+  assert.equal(newest?.version, (first.versions.at(-1)?.version ?? 0) + 1);
   assert.ok(newest?.lines.includes('constructor'), String(newest?.lines));
 });
 
