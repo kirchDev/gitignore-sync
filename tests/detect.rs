@@ -192,6 +192,20 @@ fn takes_the_skills_config_as_committed_evidence() {
 }
 
 #[test]
+fn takes_only_a_file_as_the_skills_config() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    touch(dir.path(), ".tituskirch-skills.json/readme");
+    // Other stacks' directory markers still count.
+    touch(dir.path(), ".claude/settings.json");
+    let found = stacks_of(&detect_with(path, &quiet()));
+    assert!(!found.contains(&"tituskirch-skills".into()), "{found:?}");
+    assert!(found.contains(&"agents".into()), "{found:?}");
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    assert_eq!(committed_marker(path, "agents"), Some(".claude"));
+}
+
+#[test]
 fn names_the_committed_marker_without_walking_the_tree() {
     let dir = fresh();
     let path = dir.path().to_str().unwrap();
