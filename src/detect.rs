@@ -352,3 +352,17 @@ pub fn committed_only(found: &[Detected]) -> Vec<Detected> {
         .cloned()
         .collect()
 }
+
+/// The committed file that proves `stack` in `dir`, if there is one: a
+/// `repo` fingerprint's own files, checked one by one. A pattern fingerprint
+/// never answers here, because matching it walks the tree, which only `init`
+/// and `sync --detect` do.
+pub fn committed_marker(dir: &str, stack: &str) -> Option<&'static str> {
+    let print = fingerprint(stack)?;
+    if print.source != Some(Source::Repo) {
+        return None;
+    }
+    let dir = crate::js::normalize(dir);
+    let dir = Path::new(&dir);
+    print.files.iter().copied().find(|f| dir.join(f).exists())
+}

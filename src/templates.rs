@@ -453,3 +453,48 @@ pub fn template_at(stack: &str, version: u64) -> Option<&'static Template> {
 pub fn all_versions() -> impl Iterator<Item = &'static Template> {
     REGISTRY.iter().flat_map(|(_, v)| v.iter())
 }
+
+/// A line a declared stack's newest version no longer carries, and a stack
+/// the header does not declare now does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handover {
+    pub line: &'static str,
+    /// The declared stack that gave the line up.
+    pub from: &'static str,
+    /// The undeclared stack that carries it now.
+    pub to: &'static str,
+}
+
+/// Every line a declared stack gave up — present in one of its earlier
+/// versions, absent from its newest — that another, undeclared stack's
+/// newest version carries. Whether to name that stack is the caller's call:
+/// only where the repository shows it uses it (ADR-0016).
+pub fn handovers<S: AsRef<str>>(declared: &[S]) -> Vec<Handover> {
+    let declared: Vec<&str> = declared.iter().map(AsRef::as_ref).collect();
+    let mut found = Vec::new();
+    for (from, history) in REGISTRY {
+        if !declared.contains(from) {
+            continue;
+        }
+        let Some(newest) = history.last() else {
+            continue;
+        };
+        let mut given_up: Vec<&'static str> = Vec::new();
+        for line in history.iter().flat_map(|t| t.lines.iter().copied()) {
+            if !newest.lines.contains(&line) && !given_up.contains(&line) {
+                given_up.push(line);
+            }
+        }
+        for line in given_up {
+            for (to, versions) in REGISTRY {
+                if to == from || declared.contains(to) {
+                    continue;
+                }
+                if versions.last().is_some_and(|t| t.lines.contains(&line)) {
+                    found.push(Handover { line, from, to });
+                }
+            }
+        }
+    }
+    found
+}

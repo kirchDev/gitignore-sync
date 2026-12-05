@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use gitignore_sync::detect::{Detected, Machine, Source, committed_only, detect_with, stacks_of};
+use gitignore_sync::detect::{
+    Detected, Machine, Source, committed_marker, committed_only, detect_with, stacks_of,
+};
 
 fn fresh() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -187,4 +189,22 @@ fn takes_the_skills_config_as_committed_evidence() {
     touch(dir.path(), ".tituskirch-skills.json");
     let found = detect_with(dir.path().to_str().unwrap(), &quiet());
     assert!(stacks_of(&committed_only(&found)).contains(&"tituskirch-skills".into()));
+}
+
+#[test]
+fn names_the_committed_marker_without_walking_the_tree() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    touch(dir.path(), ".tituskirch-skills.json");
+    assert_eq!(
+        committed_marker(path, "tituskirch-skills"),
+        Some(".tituskirch-skills.json")
+    );
+    // A machine signal is no evidence about the repository.
+    fs::create_dir_all(dir.path().join(".vscode")).unwrap();
+    assert_eq!(committed_marker(path, "vscode"), None);
+    // A pattern fingerprint would need a walk, so it never counts here.
+    touch(dir.path(), "main.tf");
+    assert_eq!(committed_marker(path, "tofu"), None);
 }
