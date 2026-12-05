@@ -201,7 +201,7 @@ Where both cover the same thing, the curated stack wins (`Global/VisualStudioCod
 | `unreal-engine` | `UnrealEngine.gitignore` | a `*.uproject` / `*.uplugin`                    |
 | `godot`         | `Godot.gitignore`        | `project.godot`                                 |
 
-Every other imported stack is declared by hand — `gitignore-sync add <name>`, or `edit`, which groups the stacks by family. Names are the template's file name in kebab-case: `C++` → `cpp`, `UnrealEngine` → `unreal-engine`.
+Every other imported stack is declared by hand — `gitignore-sync add <name>`, or `edit`, which groups the stacks by family. Names are the template's file name in kebab-case — `C++` → `cpp`, `UnrealEngine` → `unreal-engine` — with brands in their own spelling: `WordPress` → `wordpress`, `TeX` → `tex`.
 
 </details>
 

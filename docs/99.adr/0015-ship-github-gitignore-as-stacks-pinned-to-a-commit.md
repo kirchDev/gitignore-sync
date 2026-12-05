@@ -46,7 +46,11 @@ rewriting them.
   `settings.json` and `mcp.json`. Of a line a template repeats, the last copy
   is kept, since git takes the last match. `Java` is not imported, `Maven` is.
 - **Names:** lowercase kebab-case of the template's last path segment, symbols
-  spelled out (`C++` → `cpp`, `UnrealEngine` → `unreal-engine`). A shipped
+  spelled out (`C++` → `cpp`, `UnrealEngine` → `unreal-engine`). A brand
+  keeps the spelling its project uses, from a hand-kept list in the import
+  script (`WordPress` → `wordpress`, `TeX` → `tex`, `GitHubPages` →
+  `github-pages`), so splitting at the capitals only separates genuine words.
+  A shipped
   name never changes, and stays reserved once its path is gone upstream. A new
   template whose name one of ours, a shipped one or a second new template
   holds is qualified with its parent directory, and the next one up while that
