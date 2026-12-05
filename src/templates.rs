@@ -31,7 +31,7 @@ const fn t(stack: &'static str, version: u64, lines: &'static [&'static str]) ->
 /// then repository stacks, then the person-level ones. Stable, so the
 /// `# stacks:` line does not churn between runs.
 static REGISTRY: &[(&str, &[Template])] = &[
-    // The one file every repo in the estate ignores (26 of 26): a mixed-OS
+    // The one file every repo in the estate ignores (51 of 51): a mixed-OS
     // team collects it whoever commits, which is why it sits here rather than
     // in `macos`. Nothing tool-specific belongs in `core`.
     ("core", &[t("core", 1, &[".DS_Store"])]),
