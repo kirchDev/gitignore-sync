@@ -83,10 +83,22 @@ pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
             crate::ui::cyan(handover.to),
             marker
         ));
-        crate::ui::detail(&format!(
-            "Add it: {}",
-            crate::ui::cyan(&format!("gitignore-sync add {}", handover.to))
-        ));
+        let mut add = format!("gitignore-sync add {}", handover.to);
+        if !is_working_dir(dir) {
+            add.push_str(&format!(" --dir {}", crate::install::sh_quote(dir)));
+        }
+        crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
+    }
+}
+
+/// Whether `dir` is where the command runs, so a printed command needs no
+/// `--dir` to act on it. Unsure counts as elsewhere: a needless `--dir` is
+/// harmless, a missing one edits another repository.
+fn is_working_dir(dir: &str) -> bool {
+    let here = std::env::current_dir().and_then(std::fs::canonicalize);
+    match (here, std::fs::canonicalize(dir)) {
+        (Ok(here), Ok(there)) => here == there,
+        _ => false,
     }
 }
 
