@@ -182,3 +182,32 @@ fn recognises_a_region_in_a_cr_only_file_as_managed() {
     let kinds = kinds(root.path(), true);
     assert_eq!(kinds.get("app/.gitignore"), Some(&"managed"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reaches_a_name_that_is_not_utf8_by_its_raw_path_and_marks_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = fresh();
+    let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::write(raw.join(".gitignore"), "# region gitignore-sync\n").unwrap();
+    // The lossy spelling of the raw name, a plain file of its own.
+    write(root.path(), "pkg-\u{FFFD}", "*.log\n");
+    let found: Vec<_> = find_gitignores(
+        root.path().to_str().unwrap(),
+        &Options {
+            recursive: true,
+            ..Options::default()
+        },
+    )
+    .into_iter()
+    .map(|f| (f.relative, f.kind.as_str(), f.unspellable))
+    .collect();
+    assert_eq!(
+        found,
+        [
+            ("pkg-\\xFF/.gitignore".to_owned(), "managed", true),
+            ("pkg-\u{FFFD}/.gitignore".to_owned(), "plain", false),
+        ]
+    );
+}

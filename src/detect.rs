@@ -334,11 +334,13 @@ fn matches_pattern(dir: &Path, print: &Fingerprint, pattern: fn(&str) -> bool, d
     let Ok(read) = fs::read_dir(dir) else {
         return false;
     };
+    // A name that is not valid UTF-8 is passed over: its lossy spelling
+    // would be another entry's, and the raw one is never read.
     let entries: Vec<(String, bool)> = read
         .flatten()
-        .map(|e| {
+        .filter_map(|e| {
             let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-            (e.file_name().to_string_lossy().into_owned(), is_dir)
+            Some((e.file_name().into_string().ok()?, is_dir))
         })
         .collect();
     let beside = print.beside.is_empty() || print.beside.iter().any(|f| dir.join(f).exists());

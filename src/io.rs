@@ -1,14 +1,49 @@
 use std::io::ErrorKind;
 
+use std::ffi::OsStr;
+
 use crate::js;
 
-pub fn gitignore_path(dir: &str) -> String {
+/// A path for a message, each byte that is not UTF-8 spelled `\xFF`.
+pub fn escape(path: &OsStr) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for chunk in path.as_encoded_bytes().utf8_chunks() {
+        out.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            let _ = write!(out, "\\x{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Why a repository path is neither read nor written: it has no exact UTF-8
+/// spelling, and a lossy one would name another file. `shown` is [`escape`]d.
+pub fn not_utf8(shown: &str) -> String {
+    format!(
+        "{shown} is not valid UTF-8 — gitignore-sync reads and writes only paths it can spell exactly."
+    )
+}
+
+fn refused(path: &OsStr) -> std::io::Error {
+    std::io::Error::new(ErrorKind::InvalidInput, not_utf8(&escape(path)))
+}
+
+/// A repository directory as given on the command line, refused where it or
+/// the directory it resolves to has no exact UTF-8 spelling.
+pub fn repo_dir(arg: &OsStr) -> std::io::Result<String> {
+    let dir = arg.to_str().ok_or_else(|| refused(arg))?;
+    js::resolve(dir).map_err(|raw| refused(&raw))?;
+    Ok(dir.to_owned())
+}
+
+pub fn gitignore_path(dir: &str) -> std::io::Result<String> {
     let base = if dir.starts_with('/') {
         dir.to_owned()
     } else {
-        js::resolve(dir)
+        js::resolve(dir).map_err(|raw| refused(&raw))?
     };
-    js::join(&base, ".gitignore")
+    Ok(js::join(&base, ".gitignore"))
 }
 
 /// The error with the operation and the path it failed on, as Node's carry.
@@ -25,7 +60,7 @@ pub fn read_text(path: &str) -> std::io::Result<String> {
 
 /// A missing `.gitignore` reads as empty — that is `init`'s first-run case.
 pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
-    match read_text(&gitignore_path(dir)) {
+    match read_text(&gitignore_path(dir)?) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         other => other,
     }
@@ -37,7 +72,7 @@ pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
 /// lock on the directory, so it covers a `.gitignore` that does not exist
 /// yet. A file system without locks writes unlocked, as before.
 pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
-    let path = gitignore_path(dir);
+    let path = gitignore_path(dir)?;
     let parent = js::dirname(&path);
     // Named after the file it is for: that is what the user asked to write.
     let handle = std::fs::File::open(&parent).map_err(|e| at("write", &path, e))?;
@@ -84,7 +119,7 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
 /// get past a read-only file in a writable directory.
 pub fn write_gitignore(dir: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let path = gitignore_path(dir);
+    let path = gitignore_path(dir)?;
     let target = write_target(&path).map_err(|e| at("write", &path, e))?;
     let existing = match std::fs::metadata(&target) {
         Ok(m) => {

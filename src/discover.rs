@@ -1,13 +1,14 @@
 //! Every `.gitignore` at or below a root, classified before anything acts on it.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Serialize;
 
 use crate::gitignore::markers::has_outer_start;
-use crate::io::read_text;
+use crate::io::{escape, read_text};
 use crate::js::{self, locale_compare, trim};
 use crate::templates::{curated_stacks, current_template};
 
@@ -46,6 +47,10 @@ pub struct Found {
     /// Path relative to the root the scan started at.
     pub relative: String,
     pub kind: FoundKind,
+    /// Below a directory name that is not valid UTF-8. `file` and `relative`
+    /// then spell it for messages only ([`escape`]d): nothing reads or
+    /// writes the file by them.
+    pub unspellable: bool,
 }
 
 /// Directory names never descended into, derived from the curated templates
@@ -156,28 +161,67 @@ impl Default for Options {
 /// root's own file.
 pub fn find_gitignores(root: &str, options: &Options) -> Vec<Found> {
     let mut found = Vec::new();
-    walk(root, "", 0, &skip_directories(), options, &mut found);
+    let at = At {
+        path: PathBuf::from(root),
+        spelled: Some(root.to_owned()),
+        relative: String::new(),
+    };
+    walk(&at, 0, &skip_directories(), options, &mut found);
     found.sort_by(|a, b| locale_compare(&a.relative, &b.relative));
     found
 }
 
+/// A directory a walk is in.
+struct At {
+    /// What the walk reads, raw.
+    path: PathBuf,
+    /// Its exact spelling, as the root was given; none below a name that is
+    /// not valid UTF-8.
+    spelled: Option<String>,
+    /// Relative to the root, for messages; escaped where `spelled` is none.
+    relative: String,
+}
+
+impl At {
+    fn child(&self, name: &OsString) -> Self {
+        let shown = name.to_str().map_or_else(|| escape(name), str::to_owned);
+        let relative = if self.relative.is_empty() {
+            shown
+        } else {
+            format!("{}/{shown}", self.relative)
+        };
+        match (&self.spelled, name.to_str()) {
+            (Some(dir), Some(name)) => {
+                let spelled = js::join(dir, name);
+                Self {
+                    path: PathBuf::from(&spelled),
+                    spelled: Some(spelled),
+                    relative,
+                }
+            }
+            // Descended into by its raw path, never by a lossy spelling.
+            _ => Self {
+                path: self.path.join(name),
+                spelled: None,
+                relative,
+            },
+        }
+    }
+}
+
 fn walk(
-    dir: &str,
-    rel_dir: &str,
+    at: &At,
     depth: u32,
     inherited: &HashSet<String>,
     options: &Options,
     found: &mut Vec<Found>,
 ) {
-    let Ok(read) = fs::read_dir(dir) else { return };
-    let entries: Vec<(String, fs::FileType)> = read
+    let Ok(read) = fs::read_dir(&at.path) else {
+        return;
+    };
+    let entries: Vec<(OsString, fs::FileType)> = read
         .flatten()
-        .filter_map(|e| {
-            Some((
-                e.file_name().to_string_lossy().into_owned(),
-                e.file_type().ok()?,
-            ))
-        })
+        .filter_map(|e| Some((e.file_name(), e.file_type().ok()?)))
         .collect();
 
     let mut here: Option<HashSet<String>> = None;
@@ -185,17 +229,30 @@ fn walk(
         .iter()
         .any(|(name, t)| name == ".gitignore" && t.is_file())
     {
-        let file = js::join(dir, ".gitignore");
-        let relative = if rel_dir.is_empty() {
+        let relative = if at.relative.is_empty() {
             ".gitignore".to_owned()
         } else {
-            format!("{rel_dir}/.gitignore")
+            format!("{}/.gitignore", at.relative)
         };
-        let text = read_text(&file).ok();
+        let (file, text) = match &at.spelled {
+            Some(dir) => {
+                let file = js::join(dir, ".gitignore");
+                let text = read_text(&file).ok();
+                (file, text)
+            }
+            None => {
+                let path = at.path.join(".gitignore");
+                let text = fs::read(&path)
+                    .ok()
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+                (escape(path.as_os_str()), text)
+            }
+        };
         found.push(Found {
             kind: classify(&relative, text.as_deref()),
             file,
             relative,
+            unspellable: at.spelled.is_none(),
         });
         // What this file ignores applies to everything below it.
         if let Some(text) = text {
@@ -210,20 +267,15 @@ fn walk(
         return;
     }
     for (name, kind) in &entries {
-        if !kind.is_dir() || here.contains(name) {
+        if !kind.is_dir() || name.to_str().is_some_and(|n| here.contains(n)) {
             continue;
         }
-        let child = js::join(dir, name);
+        let child = at.child(name);
         // A directory holding its own `.git` is a separate repository — a
         // submodule, a vendored checkout, or an agent worktree.
-        if Path::new(&child).join(".git").exists() {
+        if child.path.join(".git").exists() {
             continue;
         }
-        let rel = if rel_dir.is_empty() {
-            name.clone()
-        } else {
-            format!("{rel_dir}/{name}")
-        };
-        walk(&child, &rel, depth + 1, here, options, found);
+        walk(&child, depth + 1, here, options, found);
     }
 }

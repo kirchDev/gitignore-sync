@@ -14,7 +14,7 @@ use super::Outcome;
 use crate::discover::{Found, FoundKind, Options, find_gitignores};
 use crate::gitignore::markers::{DIVIDER, dedup, stacks_line};
 use crate::gitignore::{Document, parse, reconcile};
-use crate::io::read_text;
+use crate::io::{not_utf8, read_text};
 use crate::js::{basename, dirname, locale_compare, trim};
 use crate::templates::{curated_stacks, current_template};
 use crate::ui::{self, bold, dim};
@@ -166,6 +166,10 @@ pub fn run(args: Args<'_>) -> Outcome {
             continue;
         }
         for found in hits {
+            if found.unspellable {
+                ui::warn(&format!("{} Left out.", not_utf8(&found.file)));
+                continue;
+            }
             // One directory reads as its own name; a recursive sweep needs
             // the path, or two `apps/*/.gitignore` rows are indistinguishable.
             let label = if found.relative == ".gitignore" {

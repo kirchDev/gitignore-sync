@@ -26,7 +26,7 @@ fn cancelled() -> Outcome {
 /// Fingerprint the repo, confirm the stacks in a prompt and write the region.
 pub fn run(args: Args<'_>) -> Outcome {
     let dir = args.dir;
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let existing = parse(&text)?;
 

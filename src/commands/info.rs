@@ -193,7 +193,7 @@ pub fn build_flags() -> (bool, bool) {
 }
 
 fn inspect_repository(dir: &str) -> std::io::Result<Repository> {
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let exists = Path::new(&file).exists();
     let mut repo = Repository {
         file,

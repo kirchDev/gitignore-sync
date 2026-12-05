@@ -29,7 +29,7 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
         return Ok(1);
     }
 
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let doc = parse(&text)?;
     if !doc.has_region {
