@@ -128,6 +128,15 @@ fn canonical(path: &str) -> std::io::Result<std::path::PathBuf> {
     }
 }
 
+/// The [`escape`]d canonical target of `path`, where it has no exact UTF-8
+/// spelling: the same rule as [`spelled_target`], for a file found by a walk.
+pub fn unspellable_target(path: &str) -> Option<String> {
+    canonical(path)
+        .ok()
+        .filter(|target| target.to_str().is_none())
+        .map(|target| escape(target.as_os_str()))
+}
+
 /// Refuse the `.gitignore` at `path` before it is read, created or replaced
 /// when the file it ends up as has no exact UTF-8 spelling. Every hop counts,
 /// directory links inside a link's target included, because the canonical

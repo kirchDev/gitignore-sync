@@ -3,12 +3,12 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::gitignore::markers::has_outer_start;
-use crate::io::{escape, read_text};
+use crate::io::{escape, read_text, unspellable_target};
 use crate::js::{self, locale_compare, trim};
 use crate::templates::{curated_stacks, current_template};
 
@@ -47,9 +47,10 @@ pub struct Found {
     /// Path relative to the root the scan started at.
     pub relative: String,
     pub kind: FoundKind,
-    /// Below a directory name that is not valid UTF-8. `file` and `relative`
-    /// then spell it for messages only ([`escape`]d): nothing reads or
-    /// writes the file by them.
+    /// Below a directory name that is not valid UTF-8, or reached through
+    /// an alias to one: its canonical target has no exact spelling. `file`
+    /// then spells that target for messages only ([`escape`]d); nothing
+    /// reads or writes the file by it.
     pub unspellable: bool,
 }
 
@@ -243,27 +244,36 @@ fn walk(
         } else {
             format!("{}/.gitignore", at.relative)
         };
-        let (file, text) = match &at.spelled {
+        let read_raw = |path: &Path| {
+            options
+                .read_unspellable
+                .then(|| fs::read(path).ok())
+                .flatten()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        };
+        let (file, text, unspellable) = match &at.spelled {
             Some(dir) => {
                 let file = js::join(dir, ".gitignore");
-                let text = read_text(&file).ok();
-                (file, text)
+                // Spelled here, but an alias may lead where nothing is: the
+                // canonical target decides, as for a single file.
+                match unspellable_target(&file) {
+                    None => {
+                        let text = read_text(&file).ok();
+                        (file, text, false)
+                    }
+                    Some(shown) => (shown, read_raw(Path::new(&file)), true),
+                }
             }
             None => {
                 let path = at.path.join(".gitignore");
-                let text = options
-                    .read_unspellable
-                    .then(|| fs::read(&path).ok())
-                    .flatten()
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-                (escape(path.as_os_str()), text)
+                (escape(path.as_os_str()), read_raw(&path), true)
             }
         };
         found.push(Found {
             kind: classify(&relative, text.as_deref()),
             file,
             relative,
-            unspellable: at.spelled.is_none(),
+            unspellable,
         });
         // What this file ignores applies to everything below it.
         if let Some(text) = text {

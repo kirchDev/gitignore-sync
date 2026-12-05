@@ -32,7 +32,7 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         let mut drifted = 0;
         for found in &managed {
             if found.unspellable {
-                ui::error(&not_utf8(&found.relative));
+                ui::error(&not_utf8(&found.file));
                 drifted += 1;
                 continue;
             }

@@ -1256,3 +1256,44 @@ fn info_refuses_a_dangling_link_to_a_name_that_is_not_utf8() {
     assert_eq!(info.status.code(), Some(1), "{err}");
     assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
 }
+
+/// `alias -> pkg-\xff`: every file found through the alias has a canonical
+/// target with no spelling, whichever command finds it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_found_through_an_alias_to_a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut text = fs::read_to_string(valid.join(".gitignore")).unwrap();
+    text.push_str("raw-only\n");
+    fs::write(raw.join(".gitignore"), &text).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/.gitignore is not valid UTF-8";
+
+    for args in [&["check", "alias"][..], &["check", "-r", "alias"]] {
+        let run = bin(top.path(), args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains(refused), "{args:?}: {err}");
+        assert!(!stdout(&run).contains("in sync"), "{args:?}");
+    }
+
+    let audit = bin(top.path(), &["audit", "--json", "alias"]);
+    let err = stderr(&audit);
+    assert!(err.contains(refused), "{err}");
+    assert!(!stdout(&audit).contains("raw-only"), "{}", stdout(&audit));
+
+    let audit = bin(top.path(), &["audit", "-r", "--json", "valid", "alias"]);
+    let err = stderr(&audit);
+    assert_eq!(audit.status.code(), Some(0), "{err}");
+    assert!(err.contains(refused), "{err}");
+    let report: serde_json::Value = serde_json::from_slice(&audit.stdout).unwrap();
+    assert_eq!(report["files"].as_array().unwrap().len(), 1, "{report}");
+    assert!(!report.to_string().contains("raw-only"), "{report}");
+}
