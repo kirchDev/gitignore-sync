@@ -53,11 +53,17 @@ function git(dir: string, ...args: string[]): string {
   );
 }
 
-/** A github/gitignore clone at the pinned content, as a fresh repository. */
-function fixture(name: string): string {
+/**
+ * A github/gitignore clone at the pinned content, as a fresh repository,
+ * with `own` files written over it before the first commit.
+ */
+function fixture(name: string, own: Record<string, string> = {}): string {
   const clone = join(scratch, name);
   cpSync(VENDORED, clone, { recursive: true, verbatimSymlinks: true });
   rmSync(join(clone, 'SOURCE.md'));
+  for (const [path, text] of Object.entries(own)) {
+    writeFileSync(join(clone, path), text);
+  }
   git(clone, 'init', '-q');
   git(clone, 'add', '-A');
   git(clone, 'commit', '-q', '-m', 'pin');
@@ -91,12 +97,11 @@ function files(dir: string): { path: string; link: boolean }[] {
 }
 
 test('imports a literal rule named like an inherited object property', () => {
-  const clone = fixture('literal');
   // Both pins spell the CMake template out, so the test holds whatever the
-  // vendored one ends with: no final newline, or `constructor` already last.
+  // vendored one holds: no final newline, `constructor` already last, or
+  // exactly the first pin's bytes.
+  const clone = fixture('literal', { 'CMake.gitignore': 'CMakeCache.txt\n' });
   const template = join(clone, 'CMake.gitignore');
-  writeFileSync(template, 'CMakeCache.txt\n');
-  git(clone, 'commit', '-q', '-am', 'a known pin');
   const out = target('literal');
   importClone(clone, out);
   const cmake = (d: Data) => d.stacks.find((s) => s.stack === 'cmake');
@@ -119,11 +124,17 @@ test('copies the pinned bytes whatever the checkout converted', () => {
   const pin = fixture('pin');
   const clone = join(scratch, 'crlf');
   execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=true', pin, clone]);
-  const checkout = readFileSync(join(clone, 'CMake.gitignore'), 'utf8');
+  const expected = files(VENDORED).filter((f) => f.path !== 'SOURCE.md');
+  // Any pinned file with a line ending shows the conversion; which one
+  // depends on the pin.
+  const probe = expected.find(
+    (f) => !f.link && readFileSync(join(VENDORED, f.path)).includes('\n')
+  );
+  assert.ok(probe, 'a pinned file has a line ending');
+  const checkout = readFileSync(join(clone, probe.path), 'utf8');
   assert.ok(checkout.includes('\r\n'), 'the checkout converts line endings');
   const out = target('crlf');
   importClone(clone, out);
-  const expected = files(VENDORED).filter((f) => f.path !== 'SOURCE.md');
   assert.deepEqual(
     files(out.copy).filter((f) => f.path !== 'SOURCE.md'),
     expected
