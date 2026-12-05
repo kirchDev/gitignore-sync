@@ -7,6 +7,10 @@ date: 2026-08-31
 
 # ADR-0003 — Detect only at init, and gate unconfirmed writes on committed evidence
 
+> **Partly superseded by** [ADR-0016](/adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to):
+> `check` and `sync` may now name a stack a template version hands a line to;
+> they still never write the header from detection.
+
 ## Context
 
 Detection makes the first run zero-config. Run on every `sync`, it would also
