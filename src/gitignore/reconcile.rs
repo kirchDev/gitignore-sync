@@ -6,7 +6,7 @@ use super::markers::{is_any_start, is_end, is_outer_start, match_section_marker,
 use super::parse::{parse, read_stacks};
 use super::types::{Document, ParseError, Section};
 use crate::js::{is_blank, is_comment, trim};
-use crate::templates::{current_template, is_known_stack, template_at};
+use crate::templates::{current_template, is_known_stack, resolve, template_at};
 
 /// Distinct spellings git treats as distinct, that a human reads as the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -228,6 +228,7 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     // A stack named twice in the header renders its block twice, and the
     // duplicate lines then read as drift on every later run. First mention
     // wins — `read_stacks` already deduplicates.
+    let resolved = resolve(&declared);
     let mut sections: Vec<Section> = Vec::new();
     for stack in &declared {
         // Every block a newer binary wrote for this stack stands in for the
@@ -241,12 +242,15 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
             sections.extend(kept.into_iter().cloned());
             continue;
         }
-        if let Some(template) = current_template(stack) {
+        // A line an earlier stack already renders is left out here, with no
+        // marker in its place: a section holds only what its template
+        // renders, so reading it back needs nothing new.
+        if let Some(block) = resolved.iter().find(|r| r.template.stack == stack) {
             sections.push(Section {
-                stack: template.stack.to_owned(),
-                version: template.version,
+                stack: block.template.stack.to_owned(),
+                version: block.template.version,
                 digits: None,
-                lines: template.lines.iter().map(|l| (*l).to_owned()).collect(),
+                lines: block.lines.iter().map(|l| (*l).to_owned()).collect(),
             });
             continue;
         }

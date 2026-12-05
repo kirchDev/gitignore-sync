@@ -1,13 +1,13 @@
 # region gitignore-sync
-# stacks: core, deno
+# stacks: core, made-up
 # ─────────────────────────────────────────
 
 # region core@v1
 .DS_Store
 # endregion
 
-# region deno@v1
-src-deno/target
+# region made-up@v1
+src-made-up/target
 # endregion
 
 # endregion

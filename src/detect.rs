@@ -227,6 +227,66 @@ fn fingerprint(stack: &str) -> Option<Fingerprint> {
             files: &[".env.example", ".env"],
             ..Default::default()
         },
+        // The first wave of imported stacks: each on a file its own
+        // toolchain needs committed, at the root or one level down.
+        "c" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| n.ends_with(".c")),
+            ..Default::default()
+        },
+        "cpp" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| {
+                [".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx"]
+                    .iter()
+                    .any(|ext| n.ends_with(ext))
+            }),
+            ..Default::default()
+        },
+        "dotnet" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| {
+                [".csproj", ".fsproj", ".vbproj"]
+                    .iter()
+                    .any(|ext| n.ends_with(ext))
+                    || matches!(n, "Directory.Build.props" | "Directory.Packages.props")
+            }),
+            ..Default::default()
+        },
+        "cmake" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| n == "CMakeLists.txt"),
+            ..Default::default()
+        },
+        // A solution or a C++ project file. `dotnet new gitignore` writes
+        // this template too, which is why a `.sln` proposes it beside
+        // `dotnet`.
+        "visual-studio" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| {
+                [".sln", ".slnx", ".vcxproj"]
+                    .iter()
+                    .any(|ext| n.ends_with(ext))
+            }),
+            ..Default::default()
+        },
+        // Every Unity project commits it, and the template's paths are
+        // anchored at the project root.
+        "unity" => Fingerprint {
+            source: repo,
+            files: &["ProjectSettings/ProjectVersion.txt"],
+            ..Default::default()
+        },
+        "unreal-engine" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| n.ends_with(".uproject") || n.ends_with(".uplugin")),
+            ..Default::default()
+        },
+        "godot" => Fingerprint {
+            source: repo,
+            pattern: Some(|n| n == "project.godot"),
+            ..Default::default()
+        },
         "vscode" => Fingerprint {
             source: machine,
             files: &[".vscode"],

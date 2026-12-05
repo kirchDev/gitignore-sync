@@ -1,22 +1,39 @@
-//! Curated blocks, versioned with the binary. Data, not code.
+//! The blocks this binary ships, versioned with it. Data, not code.
 //!
 //! Every version a stack has ever shipped is kept, ascending. Reconciling
 //! reads the version the section marker names, so upgrading `node@v1` to
 //! `node@v2` knows which of the block's lines it put there itself and which
 //! the user added — without that history an upgrade would "rescue" its own
-//! dropped lines into the free zone.
+//! dropped lines into the free zone. `tests/templates.lock.json` pins every
+//! shipped version.
 //!
-//! **No line may appear in two stacks.** A repo declaring both would otherwise
-//! render it twice, and the equivalence report would nag about a collision the
-//! tool created itself. `tests/templates.rs` enforces this, and
-//! `tests/templates.lock.json` pins every shipped version.
+//! Two sources, in this order: the stacks curated here, then the templates
+//! imported from github/gitignore (`templates/imported.json`, written by
+//! `pnpm templates:import`, never by hand). A line two declared stacks share
+//! is rendered once, by the one that comes first ([`resolve`], ADR-0015).
 
-/// A curated block shipped with the binary.
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+/// Where an imported template came from.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Source {
+    pub repository: &'static str,
+    /// The template's path in that repository, e.g. `C++.gitignore`.
+    pub path: &'static str,
+    pub commit: &'static str,
+}
+
+/// One version of a block shipped with the binary.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Template {
     pub stack: &'static str,
     pub version: u64,
     pub lines: &'static [&'static str],
+    /// `None` for a stack curated here.
+    pub source: Option<&'static Source>,
 }
 
 const fn t(stack: &'static str, version: u64, lines: &'static [&'static str]) -> Template {
@@ -24,13 +41,44 @@ const fn t(stack: &'static str, version: u64, lines: &'static [&'static str]) ->
         stack,
         version,
         lines,
+        source: None,
     }
 }
 
-/// Registry order is the order `init` writes into the header: `core` first,
+/// The groups `edit` offers stacks in, in the order it shows them.
+pub const FAMILIES: &[&str] = &[
+    "general",
+    "language",
+    "framework",
+    "game engine",
+    "build tool",
+    "editor and IDE",
+    "tool",
+    "application",
+    "operating system",
+];
+
+/// The family of a stack curated here; the imported ones carry theirs.
+fn curated_family(stack: &str) -> &'static str {
+    match stack {
+        "node" | "go" | "python" | "php" | "rust" => "language",
+        "laravel" | "octane" | "nuxt" | "tauri" | "storybook" => "framework",
+        "turborepo" | "vite" | "gradle" => "build tool",
+        "tofu" | "helm" | "playwright" => "tool",
+        "vscode" | "intellij" | "vim" => "editor and IDE",
+        "macos" | "windows" | "linux" => "operating system",
+        _ => "general",
+    }
+}
+
+/// Curated order is the order `init` writes into the header: `core` first,
 /// then repository stacks, then the person-level ones. Stable, so the
 /// `# stacks:` line does not churn between runs.
-static REGISTRY: &[(&str, &[Template])] = &[
+///
+/// **No line in two curated stacks** (`tests/templates.rs`): precedence would
+/// render it once, but a collision among blocks curated here is a curation
+/// mistake, not a source the tool has to defer to.
+static CURATED: &[(&str, &[Template])] = &[
     // The one file every repo in the estate ignores (51 of 51): a mixed-OS
     // team collects it whoever commits, which is why it sits here rather than
     // in `macos`. Nothing tool-specific belongs in `core`.
@@ -391,16 +439,126 @@ static REGISTRY: &[(&str, &[Template])] = &[
     ),
 ];
 
-fn versions(stack: &str) -> Option<&'static [Template]> {
-    REGISTRY
-        .iter()
-        .find(|(name, _)| *name == stack)
-        .map(|(_, v)| *v)
+#[derive(Deserialize)]
+struct Imported {
+    repository: String,
+    stacks: Vec<ImportedStack>,
 }
 
-/// Registry order.
+#[derive(Deserialize)]
+struct ImportedStack {
+    stack: String,
+    path: String,
+    family: String,
+    versions: Vec<ImportedVersion>,
+}
+
+#[derive(Deserialize)]
+struct ImportedVersion {
+    version: u64,
+    commit: String,
+    lines: Vec<String>,
+}
+
+struct Entry {
+    stack: &'static str,
+    family: &'static str,
+    curated: bool,
+    versions: &'static [Template],
+}
+
+struct Registry {
+    entries: Vec<Entry>,
+    index: HashMap<&'static str, usize>,
+}
+
+/// Built once per process; what it leaks lives as long as the process does.
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let mut entries: Vec<Entry> = CURATED
+            .iter()
+            .map(|(stack, versions)| Entry {
+                stack,
+                family: curated_family(stack),
+                curated: true,
+                versions,
+            })
+            .collect();
+        let imported: Imported = serde_json::from_str(include_str!("../templates/imported.json"))
+            .expect("templates/imported.json is written by the import script");
+        let repository = leak(imported.repository);
+        for stack in imported.stacks {
+            let name = leak(stack.stack);
+            let path = leak(stack.path);
+            let family = FAMILIES
+                .iter()
+                .find(|f| **f == stack.family)
+                .copied()
+                .unwrap_or("general");
+            let versions: Vec<Template> = stack
+                .versions
+                .into_iter()
+                .map(|v| Template {
+                    stack: name,
+                    version: v.version,
+                    lines: Box::leak(v.lines.into_iter().map(leak).collect()),
+                    source: Some(Box::leak(Box::new(Source {
+                        repository,
+                        path,
+                        commit: leak(v.commit),
+                    }))),
+                })
+                .collect();
+            entries.push(Entry {
+                stack: name,
+                family,
+                curated: false,
+                versions: Box::leak(versions.into_boxed_slice()),
+            });
+        }
+        let index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.stack, i))
+            .collect();
+        Registry { entries, index }
+    })
+}
+
+fn entry(stack: &str) -> Option<&'static Entry> {
+    let registry = registry();
+    registry.index.get(stack).map(|&i| &registry.entries[i])
+}
+
+fn versions(stack: &str) -> Option<&'static [Template]> {
+    entry(stack).map(|e| e.versions)
+}
+
+/// Registry order: the curated stacks, then the imported ones by name.
 pub fn stack_order() -> Vec<&'static str> {
-    REGISTRY.iter().map(|(name, _)| *name).collect()
+    registry().entries.iter().map(|e| e.stack).collect()
+}
+
+/// The stacks curated here, in registry order. `audit` measures these and
+/// `discover` derives its skip list from them, as before anything was
+/// imported.
+pub fn curated_stacks() -> Vec<&'static str> {
+    registry()
+        .entries
+        .iter()
+        .filter(|e| e.curated)
+        .map(|e| e.stack)
+        .collect()
+}
+
+/// One of [`FAMILIES`].
+pub fn family(stack: &str) -> Option<&'static str> {
+    entry(stack).map(|e| e.family)
 }
 
 /// Alphabetical, as `list` shows them.
@@ -426,5 +584,102 @@ pub fn template_at(stack: &str, version: u64) -> Option<&'static Template> {
 
 /// Every shipped version, for the lock test.
 pub fn all_versions() -> impl Iterator<Item = &'static Template> {
-    REGISTRY.iter().flat_map(|(_, v)| v.iter())
+    registry().entries.iter().flat_map(|e| e.versions.iter())
+}
+
+/// A line an earlier block renders, so this one does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Covered {
+    pub line: &'static str,
+    /// The stack whose block renders it.
+    pub by: &'static str,
+}
+
+/// One declared stack's block, once the stacks before it took their lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub template: &'static Template,
+    /// What the block renders: the template minus [`Self::covered`].
+    pub lines: Vec<&'static str>,
+    pub covered: Vec<Covered>,
+}
+
+/// The current template of every declared stack this binary ships, with each
+/// line given to the first declared stack in **registry order** that carries
+/// it — whatever order the header names them in, so the curated stacks keep
+/// their lines and dropping a stack hands its lines to the next one. A block
+/// whose every line is covered resolves to no lines, and stays.
+pub fn resolve<S: AsRef<str>>(declared: &[S]) -> Vec<Resolved> {
+    let wanted: std::collections::HashSet<&str> = declared.iter().map(AsRef::as_ref).collect();
+    let mut owner: HashMap<&'static str, &'static str> = HashMap::new();
+    let mut resolved = Vec::new();
+    for entry in &registry().entries {
+        if !wanted.contains(entry.stack) {
+            continue;
+        }
+        let Some(template) = entry.versions.last() else {
+            continue;
+        };
+        let (lines, covered) = take_lines(entry.stack, template.lines, &mut owner);
+        resolved.push(Resolved {
+            template,
+            lines,
+            covered,
+        });
+    }
+    resolved
+}
+
+/// The lines `stack`'s block renders, given the lines earlier stacks own. Of
+/// a line the template repeats only the last copy counts: git takes the last
+/// pattern that matches, so an earlier copy decides nothing.
+fn take_lines(
+    stack: &'static str,
+    template: &[&'static str],
+    owner: &mut HashMap<&'static str, &'static str>,
+) -> (Vec<&'static str>, Vec<Covered>) {
+    let mut lines = Vec::new();
+    let mut covered = Vec::new();
+    for (i, &line) in template.iter().enumerate() {
+        if template[i + 1..].contains(&line) {
+            continue;
+        }
+        match owner.get(line) {
+            Some(&by) => covered.push(Covered { line, by }),
+            None => {
+                owner.insert(line, stack);
+                lines.push(line);
+            }
+        }
+    }
+    (lines, covered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_last_copy_of_a_line_a_template_repeats() {
+        let template = ["*.gis-cache", "!keep.gis-cache", "*.gis-cache"];
+        let (lines, covered) = take_lines("gis", &template, &mut HashMap::new());
+        assert_eq!(lines, ["!keep.gis-cache", "*.gis-cache"]);
+        assert!(covered.is_empty());
+    }
+
+    #[test]
+    fn leaves_a_line_an_earlier_stack_owns_to_that_stack() {
+        let mut owner = HashMap::from([(".vscode/*", "vscode")]);
+        let template = [".vscode/*", "!.vscode/settings.json"];
+        let (lines, covered) = take_lines("al", &template, &mut owner);
+        assert_eq!(lines, ["!.vscode/settings.json"]);
+        assert_eq!(
+            covered,
+            [Covered {
+                line: ".vscode/*",
+                by: "vscode"
+            }]
+        );
+        assert_eq!(owner["!.vscode/settings.json"], "al");
+    }
 }

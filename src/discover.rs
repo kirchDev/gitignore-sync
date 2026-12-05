@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::gitignore::markers::has_outer_start;
 use crate::io::read_text;
 use crate::js::{self, locale_compare, trim};
-use crate::templates::{current_template, stack_order};
+use crate::templates::{curated_stacks, current_template};
 
 /// Why a `.gitignore` found below the root is what it is.
 ///
@@ -48,12 +48,13 @@ pub struct Found {
     pub kind: FoundKind,
 }
 
-/// Directory names never descended into, derived from the templates: a stack
+/// Directory names never descended into, derived from the curated templates
+/// (an imported one names `lib/` or `bin/` as readily as build output): a stack
 /// that ignores a build directory is exactly a stack whose output must not be
 /// scanned, so the list maintains itself.
 pub fn skip_directories() -> HashSet<String> {
     let mut skip = HashSet::from([".git".to_owned()]);
-    for stack in stack_order() {
+    for stack in curated_stacks() {
         for line in current_template(stack).map_or(&[][..], |t| t.lines) {
             add_directory_name(&mut skip, line);
         }

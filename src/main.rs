@@ -78,7 +78,7 @@ enum Command {
         #[arg(default_value = ".")]
         dir: String,
     },
-    /// Measure how much of one or more repos the shipped stacks already cover
+    /// Measure how much of one or more repos the curated stacks already cover
     Audit {
         /// Repository directories
         #[arg(default_value = ".")]

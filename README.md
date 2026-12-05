@@ -149,10 +149,12 @@ Everything below the closing `# endregion` is the **free zone**: yours, preserve
 
 ## 🧩 Stacks
 
-Curated blocks, each derived from what real repositories actually ignore — or from what the tool writing the files puts in its own scaffold — rather than from a public template site.
+Two kinds of blocks. **Curated stacks** are derived from what real repositories actually ignore, or from what the tool writing the files puts in its own scaffold. Everything else comes from **[github/gitignore](https://github.com/github/gitignore)** — its templates ship as stacks of their own, pinned to one commit and vendored under `templates/github/` with their CC0 licence. Thanks to its maintainers and contributors.
+
+Where both cover the same thing, the curated stack wins (`Global/VisualStudioCode` is `vscode`). A line two declared stacks share is rendered once, by the first in registry order — curated stacks first — and `gitignore-sync list` shows which lines an earlier block covers.
 
 <details>
-<summary>Every stack — what it covers and when <code>init</code> proposes it</summary>
+<summary>Every curated stack — what it covers and when <code>init</code> proposes it</summary>
 
 | Stack      | What it covers                       | Proposed by `init` when       |
 | :--------- | :----------------------------------- | :---------------------------- |
@@ -185,7 +187,25 @@ Curated blocks, each derived from what real repositories actually ignore — or 
 
 </details>
 
-`gitignore-sync list` prints this for the binary you have installed, marking the ones your repo declares.
+<details>
+<summary>Imported stacks <code>init</code> already recognises</summary>
+
+| Stack           | From github/gitignore    | Proposed by `init` when                         |
+| :-------------- | :----------------------- | :---------------------------------------------- |
+| `c`             | `C.gitignore`            | a `*.c` file                                    |
+| `cpp`           | `C++.gitignore`          | a `*.cpp`, `*.cc`, `*.cxx`, `*.hpp`, … file     |
+| `dotnet`        | `Dotnet.gitignore`       | a `*.csproj` / `*.fsproj` / `*.vbproj`, `Directory.Build.props` |
+| `cmake`         | `CMake.gitignore`        | `CMakeLists.txt`                                |
+| `visual-studio` | `VisualStudio.gitignore` | a `*.sln` / `*.slnx` / `*.vcxproj`              |
+| `unity`         | `Unity.gitignore`        | `ProjectSettings/ProjectVersion.txt`            |
+| `unreal-engine` | `UnrealEngine.gitignore` | a `*.uproject` / `*.uplugin`                    |
+| `godot`         | `Godot.gitignore`        | `project.godot`                                 |
+
+Every other imported stack is declared by hand — `gitignore-sync add <name>`, or `edit`, which groups the stacks by family. Names are the template's file name in kebab-case — `C++` → `cpp`, `UnrealEngine` → `unreal-engine` — with brands in their own spelling: `WordPress` → `wordpress`, `TeX` → `tex`.
+
+</details>
+
+`gitignore-sync list` prints every stack the installed binary carries, by family, with each imported stack's source and commit, marking the ones your repo declares.
 
 ## ⚙️ Configuration
 

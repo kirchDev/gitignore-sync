@@ -171,8 +171,8 @@ fn still_reports_the_other_spellings_in_a_smothered_lines_group() {
 #[test]
 fn reports_a_stack_the_binary_ships_no_template_for() {
     assert_eq!(
-        rec(&doc("core, deno", "")).unknown_stacks,
-        strings(&["deno"])
+        rec(&doc("core, made-up", "")).unknown_stacks,
+        strings(&["made-up"])
     );
 }
 
@@ -387,4 +387,27 @@ fn a_users_own_region_is_no_version_marker() {
         "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# region agents@v99\n# endregion\n# endregion\n\n# endregion\n\n{own}"
     );
     assert!(newer_markers(&nested).is_empty());
+}
+
+#[test]
+fn reports_spellings_two_managed_blocks_bring_together_and_keeps_both() {
+    // `node` renders `node_modules`, `bun` renders `node_modules/`.
+    let r = rec(&doc("core, node, bun", ""));
+    let eq = r
+        .equivalences
+        .iter()
+        .find(|e| e.key == "node_modules")
+        .unwrap();
+    assert_eq!(eq.spellings, ["node_modules", "node_modules/"]);
+    let rendered: Vec<&String> = r.document.sections.iter().flat_map(|s| &s.lines).collect();
+    assert!(rendered.contains(&&"node_modules".to_owned()));
+    assert!(rendered.contains(&&"node_modules/".to_owned()));
+}
+
+#[test]
+fn keeps_a_block_whose_every_line_an_earlier_stack_renders() {
+    let r = rec(&doc("core, cpp, fortran", ""));
+    assert_eq!(section_stacks(&r), ["core", "cpp", "fortran"]);
+    assert!(r.document.sections[2].lines.is_empty());
+    assert!(r.rescued.is_empty());
 }
