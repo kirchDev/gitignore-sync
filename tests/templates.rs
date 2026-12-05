@@ -169,6 +169,18 @@ fn names_imported_stacks_in_lowercase_kebab_case() {
         ("community/PHP/Magento2.gitignore", "magento2"),
         ("CMake.gitignore", "cmake"),
         ("VisualStudio.gitignore", "visual-studio"),
+        // A brand keeps the spelling its project uses.
+        ("WordPress.gitignore", "wordpress"),
+        ("TeX.gitignore", "tex"),
+        ("GitHubPages.gitignore", "github-pages"),
+        ("KiCad.gitignore", "kicad"),
+        ("Global/PuTTY.gitignore", "putty"),
+        ("Global/NetBeans.gitignore", "netbeans"),
+        ("community/OpenSSL.gitignore", "openssl"),
+        ("CakePHP.gitignore", "cakephp"),
+        ("CodeIgniter.gitignore", "codeigniter"),
+        ("community/DotNet/core.gitignore", "dotnet-core"),
+        ("LangChain.gitignore", "langchain"),
     ] {
         let source = current_template(stack).and_then(|t| t.source);
         assert_eq!(source.map(|s| s.path), Some(path), "{stack}");

@@ -325,7 +325,7 @@
     "*.srec",
     "*.atsuo"
   ],
-  "auto-it@v1": ["*.a3x", "Backup/*", "*_stripped.au3"],
+  "autoit@v1": ["*.a3x", "Backup/*", "*_stripped.au3"],
   "automation-studio@v1": [
     "Binaries/",
     "Diagnosis/",
@@ -406,7 +406,7 @@
     "/bitrix/php_interface/dbconn.php",
     "/upload/"
   ],
-  "box-lang-cold-box@v1": [
+  "boxlang-coldbox@v1": [
     "WEB-INF",
     ".tmp/**",
     ".env",
@@ -424,7 +424,7 @@
     "npm-debug.log",
     "yarn-error.log"
   ],
-  "bricx-cc@v1": ["*.sym"],
+  "bricxcc@v1": ["*.sym"],
   "bun@v1": [
     "logs",
     "npm-debug.log*",
@@ -511,7 +511,7 @@
     "dkms.conf",
     "*.dwo"
   ],
-  "cake-php@v1": [
+  "cakephp@v1": [
     "/vendor/*",
     "/config/app.php",
     "/tmp/cache/models/*",
@@ -541,7 +541,7 @@
     "vendor"
   ],
   "cdk@v1": [".cdk.staging/", "cdk.out/"],
-  "cfml-cold-box@v1": [
+  "cfml-coldbox@v1": [
     "WEB-INF",
     ".tmp/**",
     ".env",
@@ -604,7 +604,7 @@
     "_deps",
     "CMakeUserPresets.json"
   ],
-  "code-igniter@v1": [
+  "codeigniter@v1": [
     "*/config/development",
     "*/logs/log-*.php",
     "!*/logs/index.html",
@@ -621,8 +621,8 @@
     "!application/logs/.htaccess",
     "/vendor/"
   ],
-  "code-kit@v1": ["config.codekit", "config.codekit3", "/min"],
-  "code-sniffer@v1": ["/wpcs/*"],
+  "codekit@v1": ["config.codekit", "config.codekit3", "/min"],
+  "codesniffer@v1": ["/wpcs/*"],
   "common-lisp@v1": [
     "*.FASL",
     "*.fasl",
@@ -816,33 +816,6 @@
   "deno@v1": [".deno/", "coverage/", "*.lcov"],
   "diff@v1": ["*.patch", "*.diff"],
   "dm@v1": ["*.dmb", "*.rsc", "*.int", "*.lk", "*.zip"],
-  "dot-net-core@v1": [
-    "*.swp",
-    "*.*~",
-    "project.lock.json",
-    ".DS_Store",
-    "*.pyc",
-    "nupkg/",
-    "*.suo",
-    "*.user",
-    "*.userosscache",
-    "*.sln.docstates",
-    "[Dd]ebug/",
-    "[Dd]ebugPublic/",
-    "[Rr]elease/",
-    "[Rr]eleases/",
-    "x64/",
-    "x86/",
-    "build/",
-    "bld/",
-    "[Bb]in/",
-    "[Oo]bj/",
-    "[Oo]ut/",
-    "msbuild.log",
-    "msbuild.err",
-    "msbuild.wrn",
-    ".vs/"
-  ],
   "dotnet@v1": [
     "[Dd]ebug/",
     "[Dd]ebugPublic/",
@@ -874,6 +847,33 @@
     "*.VisualState.xml",
     "TestResult.xml",
     "nunit-*.xml"
+  ],
+  "dotnet-core@v1": [
+    "*.swp",
+    "*.*~",
+    "project.lock.json",
+    ".DS_Store",
+    "*.pyc",
+    "nupkg/",
+    "*.suo",
+    "*.user",
+    "*.userosscache",
+    "*.sln.docstates",
+    "[Dd]ebug/",
+    "[Dd]ebugPublic/",
+    "[Rr]elease/",
+    "[Rr]eleases/",
+    "x64/",
+    "x86/",
+    "build/",
+    "bld/",
+    "[Bb]in/",
+    "[Oo]bj/",
+    "[Oo]ut/",
+    "msbuild.log",
+    "msbuild.err",
+    "msbuild.wrn",
+    ".vs/"
   ],
   "dotter@v1": [".dotter/local.toml", ".dotter/cache.toml", ".dotter/cache"],
   "dreamweaver@v1": [
@@ -1069,7 +1069,7 @@
     "Backup_*",
     "__pycache__/"
   ],
-  "eiffel-studio@v1": ["EIFGENs"],
+  "eiffelstudio@v1": ["EIFGENs"],
   "elisp@v1": [
     "*.elc",
     ".cask/",
@@ -1121,7 +1121,7 @@
     "*.~undo-tree~"
   ],
   "ensime@v1": [".ensime", ".ensime_cache/", ".ensime_lucene/"],
-  "epi-server@v1": ["*License.config"],
+  "episerver@v1": ["*License.config"],
   "erlang@v1": [
     ".eunit",
     "*.o",
@@ -1154,7 +1154,7 @@
     "yarn-debug.log*",
     "yarn-error.log*"
   ],
-  "expression-engine@v1": [
+  "expressionengine@v1": [
     ".DS_Store",
     "images/avatars/",
     "images/captchas/",
@@ -1350,7 +1350,7 @@
     "!/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages",
     "!/dev/ci/**/Gemfile.lock"
   ],
-  "force-dot-com@v1": [
+  "force-com@v1": [
     ".project",
     ".settings",
     "salesforce.schema",
@@ -1394,8 +1394,8 @@
     "Testing/",
     ".cache/"
   ],
-  "free-cad@v1": ["*.FC.lock", "*.FCBak"],
-  "fuel-php@v1": [
+  "freecad@v1": ["*.FC.lock", "*.FCBak"],
+  "fuelphp@v1": [
     "/fuel/vendor",
     "/docs/",
     "/fuel/app/logs/*/*/*",
@@ -1403,7 +1403,7 @@
     "/fuel/app/config/crypt.php"
   ],
   "gcov@v1": ["*.gcno", "*.gcda", "*.gcov"],
-  "git-book@v1": [
+  "gitbook@v1": [
     ".grunt",
     "node_modules",
     "_book",
@@ -1411,7 +1411,7 @@
     "*.mobi",
     "*.pdf"
   ],
-  "git-hub-pages@v1": [
+  "github-pages@v1": [
     "_site/",
     ".sass-cache/",
     ".jekyll-cache/",
@@ -1420,7 +1420,7 @@
     "Gemfile.lock"
   ],
   "gleam@v1": ["*.beam", "*.ez", "/build", "erl_crash.dump"],
-  "gnomeshell-extension@v1": ["*.zip"],
+  "gnome-shell-extension@v1": ["*.zip"],
   "go-allow-list@v1": [
     "*",
     "!/.gitignore",
@@ -1594,7 +1594,7 @@
     "EWARM/settings"
   ],
   "idris@v1": ["*.ttc", "*.ttm", "*.ibc", "*.o"],
-  "igorpro@v1": ["*.pxp", "*.pxt", "*.uxp", "*.uxt"],
+  "igor-pro@v1": ["*.pxp", "*.pxt", "*.uxp", "*.uxt"],
   "images@v1": [
     "*.jpg",
     "*.jpeg",
@@ -2526,7 +2526,7 @@
     "AppSettings.config",
     "ConnectionStrings.config"
   ],
-  "ki-cad@v1": [
+  "kicad@v1": [
     "*.000",
     "*.bck",
     "*.kicad_pcb-bak",
@@ -2568,7 +2568,7 @@
     "replay_pid*",
     ".kotlin/"
   ],
-  "lab-view@v1": [
+  "labview@v1": [
     "*.lvlibp",
     "*.llb",
     "*.dll",
@@ -2582,7 +2582,7 @@
     ".cache/",
     "*.UserState"
   ],
-  "lang-chain@v1": [".langgraph_api/"],
+  "langchain@v1": [".langgraph_api/"],
   "lasal@v1": [
     "**/Runtime",
     "**/BAK",
@@ -2667,7 +2667,7 @@
     ".nrepl-port",
     ".cpcache/"
   ],
-  "lemon-stand@v1": [
+  "lemonstand@v1": [
     "boot.php",
     "index.php",
     "install.php",
@@ -2751,7 +2751,7 @@
     "Mkfile.old",
     "dkms.conf"
   ],
-  "libre-office@v1": [".~lock.*#"],
+  "libreoffice@v1": [".~lock.*#"],
   "lilypond@v1": ["*.pdf", "*.ps", "*.midi", "*.mid", "*~"],
   "lithium@v1": ["libraries/*", "resources/tmp/*"],
   "logtalk@v1": [
@@ -2797,7 +2797,7 @@
     "*.hex"
   ],
   "luau@v1": ["coverage.out", "profile.out", "profile.svg", "trace.json"],
-  "ly-x@v1": ["*.lyx~", "*.lyx#"],
+  "lyx@v1": ["*.lyx~", "*.lyx#"],
   "magento@v1": [
     "/PATCH_*.sh",
     "/app/etc/local.xml",
@@ -2980,7 +2980,8 @@
     "TEST-*.xml",
     "junit*.properties"
   ],
-  "meta-trader5@v1": [
+  "metals@v1": [".metals/", ".bloop/", ".ammonite/", "metals.sbt"],
+  "metatrader5@v1": [
     "*.ex5",
     "*.ex4",
     "*.slog",
@@ -3006,7 +3007,6 @@
     "*.pyc",
     "*.pyd"
   ],
-  "metals@v1": [".metals/", ".bloop/", ".ammonite/", "metals.sbt"],
   "meteor@v1": [
     "settings-production.json",
     "settings.json",
@@ -3049,25 +3049,6 @@
     "mise.local.lock",
     "mise.*.local.lock"
   ],
-  "model-sim@v1": [
-    "[_@]*",
-    "*.mti",
-    "*.dat",
-    "*.dbs",
-    "*.psm",
-    "*.cmp",
-    "*.jpg",
-    "*.html",
-    "*.bsf",
-    "wlf*",
-    "*.wlf",
-    "*.vstf",
-    "*.ucdb",
-    "cov*/",
-    "transcript*",
-    "sc_dpiheader.h",
-    "vsim.dbg"
-  ],
   "modelica@v1": [
     "*~",
     "*.bak-mo",
@@ -3098,15 +3079,34 @@
     "success",
     "*."
   ],
+  "modelsim@v1": [
+    "[_@]*",
+    "*.mti",
+    "*.dat",
+    "*.dbs",
+    "*.psm",
+    "*.cmp",
+    "*.jpg",
+    "*.html",
+    "*.bsf",
+    "wlf*",
+    "*.wlf",
+    "*.vstf",
+    "*.ucdb",
+    "cov*/",
+    "transcript*",
+    "sc_dpiheader.h",
+    "vsim.dbg"
+  ],
   "momentics@v1": ["x86/", "arm/", "arm-p/", "translations/*.qm", ".settings/"],
-  "mono-develop@v1": [
+  "monodevelop@v1": [
     "*.userprefs",
     "*.usertasks",
     "*.pidb",
     "*.resources",
     "test-results/"
   ],
-  "moon-bit@v1": [
+  "moonbit@v1": [
     "_build/",
     ".mooncakes/",
     "moonbit-coverage-*.txt",
@@ -3127,7 +3127,7 @@
   ],
   "move@v1": ["build/", ".aptos/"],
   "nanoc@v1": ["output/", "tmp/nanoc/", "crash.log"],
-  "nasa-specs-intact@v1": [
+  "nasa-specsintact@v1": [
     "*.se$",
     "*.RPT",
     "ADDRVER.*",
@@ -3160,7 +3160,7 @@
     ".temp",
     ".tmp"
   ],
-  "net-beans@v1": [
+  "netbeans@v1": [
     "**/nbproject/private/",
     "**/nbproject/Makefile-*.mk",
     "**/nbproject/Package-*.bash",
@@ -3203,7 +3203,7 @@
   "nim@v1": ["nimcache/", "nimblecache/", "htmldocs/"],
   "ninja@v1": [".ninja_deps", ".ninja_log"],
   "nix@v1": ["result", "result-*", ".direnv", "**/.nixos-test-history"],
-  "notepad-pp@v1": [],
+  "notepadpp@v1": [],
   "notes-and-core-configuration@v1": [
     ".obsidian/workspace.json",
     ".obsidian/workspace-mobile.json",
@@ -3303,7 +3303,7 @@
     "*.api-txt",
     "*.exe"
   ],
-  "open-cart@v1": [
+  "opencart@v1": [
     ".htaccess",
     "/config.php",
     "admin/config.php",
@@ -3319,7 +3319,7 @@
     "vqmod/checked.cache",
     "vqmod/mods.cache"
   ],
-  "open-ssl@v1": [
+  "openssl@v1": [
     "*.ca",
     "*.crt",
     "*.csr",
@@ -3400,7 +3400,7 @@
     "/website/var/user-image/*",
     "!.dummy"
   ],
-  "platform-io@v1": [
+  "platformio@v1": [
     ".pio",
     ".pioenvs",
     ".piolibdeps",
@@ -3595,7 +3595,7 @@
     "application.macosx",
     "out"
   ],
-  "pso-ccreator@v1": [
+  "psoc-creator@v1": [
     "*.cywrk.*",
     "*.cyprj.*",
     "Debug/",
@@ -3611,7 +3611,6 @@
     "*.svd",
     "*.zip"
   ],
-  "pu-tty@v1": ["*.ppk"],
   "puppet@v1": [
     "pkg/*",
     "Gemfile.lock",
@@ -3620,7 +3619,7 @@
     "vendor/*",
     ".bundle/*"
   ],
-  "pure-script@v1": [
+  "purescript@v1": [
     ".psci_modules",
     ".spago",
     "bower_components",
@@ -3628,6 +3627,7 @@
     ".psci",
     "output"
   ],
+  "putty@v1": ["*.ppk"],
   "qooxdoo@v1": [
     "cache",
     "cache-downloads",
@@ -3745,7 +3745,6 @@
     "/public/uploads"
   ],
   "raku@v1": [".precomp", "lib/.precomp"],
-  "re-script@v1": ["/node_modules/", "/lib/", ".bsb.lock"],
   "red@v1": [
     "*.red",
     "crush.dll",
@@ -3758,7 +3757,7 @@
   ],
   "redcar@v1": [".redcar"],
   "redis@v1": ["*.rdb"],
-  "ren-py@v1": [
+  "renpy@v1": [
     "saves/",
     "persistent",
     "errors.txt",
@@ -3771,6 +3770,7 @@
     "cache/",
     "game/saves/navigation.json"
   ],
+  "rescript@v1": ["/node_modules/", "/lib/", ".bsb.lock"],
   "rhodes-rhomobile@v1": [
     "rholog-*",
     "sim-*",
@@ -3928,8 +3928,8 @@
     "/target/",
     "temp-testng-customsuite.xml"
   ],
-  "sketch-up@v1": ["*.skb"],
-  "slick-edit@v1": ["*.vpw", "*.vpj", "*.vpwhistu", "*.vpwhist", "*.vtg"],
+  "sketchup@v1": ["*.skb"],
+  "slickedit@v1": ["*.vpw", "*.vpj", "*.vpwhistu", "*.vpwhist", "*.vtg"],
   "smalltalk@v1": [
     "*.changes",
     "*.chg",
@@ -3954,7 +3954,17 @@
     "/snap/.snapcraft/",
     "/*_source.tar.bz2"
   ],
-  "solid-works@v1": [
+  "solidity-remix@v1": [
+    "**/artifacts/",
+    "**/artifacts/**",
+    "deps/",
+    "states/",
+    "*.dbg.json",
+    "*.tsbuildinfo",
+    ".env",
+    ".env.local"
+  ],
+  "solidworks@v1": [
     "~$*.sldprt",
     "~$*.sldasm",
     "~$*.slddrw",
@@ -3965,16 +3975,6 @@
     "~$*.SLD",
     "*.swbak",
     "/simulation_results/"
-  ],
-  "solidity-remix@v1": [
-    "**/artifacts/",
-    "**/artifacts/**",
-    "deps/",
-    "states/",
-    "*.dbg.json",
-    "*.tsbuildinfo",
-    ".env",
-    ".env.local"
   ],
   "spfx@v1": [
     "logs",
@@ -4010,7 +4010,7 @@
   ],
   "stata@v1": ["*.dta", "*.gph", "*.smcl", "*.stpr", "*.stsem", "~*.stswp"],
   "stella@v1": ["obj/", "a.out", "*.bin", "*.a26", "*.a78"],
-  "stm32cube-ide@v1": [
+  "stm32cubeide@v1": [
     "Debug/",
     "Release/",
     "*.elf",
@@ -4112,7 +4112,7 @@
     "bh_unicode_properties.cache",
     "GitHub.sublime-settings"
   ],
-  "sugar-crm@v1": [
+  "sugarcrm@v1": [
     "/.htaccess",
     "/cache/*",
     "!/cache/index.html",
@@ -4221,7 +4221,9 @@
     "cscope.in.out",
     "cscope.po.out"
   ],
-  "te-x@v1": [
+  "terragrunt@v1": [".terragrunt-cache"],
+  "testcomplete@v1": ["*.tcCFGExtender", "*.tcLS", "*.tlb", "*.tcLogs"],
+  "tex@v1": [
     "*.aux",
     "*.lof",
     "*.lot",
@@ -4393,9 +4395,7 @@
     "*.lpz",
     "*.xwm"
   ],
-  "terragrunt@v1": [".terragrunt-cache"],
-  "test-complete@v1": ["*.tcCFGExtender", "*.tcLS", "*.tlb", "*.tcLogs"],
-  "text-mate@v1": ["*.tmproj", "*.tmproject", "tmtags"],
+  "textmate@v1": ["*.tmproj", "*.tmproject", "tmtags"],
   "textpattern@v1": [
     ".htaccess",
     "css.php",
@@ -4409,13 +4409,13 @@
     "HISTORY.txt",
     "README.txt"
   ],
-  "think-php@v1": [
+  "thinkphp@v1": [
     "/Application/Runtime/",
     "/Application/Common/Conf/config.php"
   ],
   "toit@v1": [".packages", "*_pb.toit"],
-  "tortoise-git@v1": ["/.tgitconfig"],
-  "touch-designer@v1": [
+  "tortoisegit@v1": ["/.tgitconfig"],
+  "touchdesigner@v1": [
     "**/Backup/",
     "**/CrashAutoSave.*",
     "*.dmp",
@@ -4427,7 +4427,7 @@
     "*.pyc",
     "*.pyo"
   ],
-  "turbo-gears2@v1": [
+  "turbogears2@v1": [
     "*.py[co]",
     "devdata.db",
     "data/*",
@@ -4439,7 +4439,7 @@
     ".coverage",
     ".tox"
   ],
-  "twin-cat3@v1": [
+  "twincat3@v1": [
     "*.plcproj.bak",
     "*.plcproj.orig",
     "*.tpy",
@@ -4496,36 +4496,7 @@
     "/index.php",
     "/typo3temp/"
   ],
-  "u-vision@v1": [
-    "*.uvguix.*",
-    "*.uvgui.*",
-    "*.i",
-    "*.lst",
-    "*.m51",
-    "*.m66",
-    "*.map",
-    "*.axf",
-    "*.b[0-2][0-9]",
-    "*.b3[0-1]",
-    "*.build_log.htm",
-    "*.crf",
-    "*.d",
-    "*.dep",
-    "*.elf",
-    "*.htm",
-    "*.iex",
-    "*.lnp",
-    "*.o",
-    "*.obj",
-    "*.sbr",
-    "*.bin",
-    "*.h86",
-    "*.hex",
-    ".bat",
-    ".ini",
-    "JLinkLog.txt"
-  ],
-  "ui-path@v1": [
+  "uipath@v1": [
     "**/.local/**",
     "**/.settings/**",
     "**/.objects/**",
@@ -4716,6 +4687,35 @@
     "*.rar",
     "*.exe"
   ],
+  "uvision@v1": [
+    "*.uvguix.*",
+    "*.uvgui.*",
+    "*.i",
+    "*.lst",
+    "*.m51",
+    "*.m66",
+    "*.map",
+    "*.axf",
+    "*.b[0-2][0-9]",
+    "*.b3[0-1]",
+    "*.build_log.htm",
+    "*.crf",
+    "*.d",
+    "*.dep",
+    "*.elf",
+    "*.htm",
+    "*.iex",
+    "*.lnp",
+    "*.o",
+    "*.obj",
+    "*.sbr",
+    "*.bin",
+    "*.h86",
+    "*.hex",
+    ".bat",
+    ".ini",
+    "JLinkLog.txt"
+  ],
   "v@v1": [
     "*.exe",
     "*.o",
@@ -4730,7 +4730,7 @@
   ],
   "vagrant@v1": [".vagrant/"],
   "vba@v1": ["~$*", "*.[lL][aA][cC][cC][dD][bB]", "*.[lL][dD][bB]"],
-  "virtual-env@v1": [
+  "virtualenv@v1": [
     ".venv/",
     "venv/",
     ".python-version",
@@ -4992,7 +4992,7 @@
     "waf3-*-*/",
     ".lock-waf_*_build"
   ],
-  "web-methods@v1": [
+  "webmethods@v1": [
     "**/IntegrationServer/datastore/",
     "**/IntegrationServer/db/",
     "**/IntegrationServer/DocumentStore/",
@@ -5008,7 +5008,7 @@
     "**/IntegrationServer/XAStore/",
     "**/IntegrationServer/packages/Wm*/"
   ],
-  "word-press@v1": [
+  "wordpress@v1": [
     "/wp-admin/",
     "/wp-content/index.php",
     "/wp-content/languages",

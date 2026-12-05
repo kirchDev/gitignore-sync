@@ -439,11 +439,84 @@ const FAMILY: Record<string, Family> = {
 };
 
 /**
+ * A name spelled the way its project spells itself, where splitting at the
+ * capitals would cut a brand in two (`WordPress` is one word, not
+ * `word-press`) or glue an acronym to the next word (`GNOMEShell`). Keyed by
+ * path segment, so a parent directory that qualifies a name is spelled the
+ * same way (`DotNet/core` → `dotnet-core`). Genuine multi-word names
+ * (`UnrealEngine`, `VisualStudio`) need no entry. The import fails on an
+ * entry no imported path uses.
+ */
+const NAMES: Record<string, string> = {
+  AutoIt: 'autoit',
+  BoxLang: 'boxlang',
+  BricxCC: 'bricxcc',
+  CakePHP: 'cakephp',
+  CodeIgniter: 'codeigniter',
+  CodeKit: 'codekit',
+  CodeSniffer: 'codesniffer',
+  ColdBox: 'coldbox',
+  DotNet: 'dotnet',
+  EiffelStudio: 'eiffelstudio',
+  EPiServer: 'episerver',
+  ExpressionEngine: 'expressionengine',
+  ForceDotCom: 'force-com',
+  FreeCAD: 'freecad',
+  FuelPHP: 'fuelphp',
+  GitBook: 'gitbook',
+  GitHubPages: 'github-pages',
+  GNOMEShellExtension: 'gnome-shell-extension',
+  IGORPro: 'igor-pro',
+  KiCad: 'kicad',
+  LabVIEW: 'labview',
+  LangChain: 'langchain',
+  LemonStand: 'lemonstand',
+  LibreOffice: 'libreoffice',
+  LyX: 'lyx',
+  MetaTrader5: 'metatrader5',
+  ModelSim: 'modelsim',
+  MonoDevelop: 'monodevelop',
+  MoonBit: 'moonbit',
+  NasaSpecsIntact: 'nasa-specsintact',
+  NetBeans: 'netbeans',
+  NotepadPP: 'notepadpp',
+  OpenCart: 'opencart',
+  OpenSSL: 'openssl',
+  PlatformIO: 'platformio',
+  PSoCCreator: 'psoc-creator',
+  PuTTY: 'putty',
+  PureScript: 'purescript',
+  ReScript: 'rescript',
+  RenPy: 'renpy',
+  SketchUp: 'sketchup',
+  SlickEdit: 'slickedit',
+  SolidWorks: 'solidworks',
+  STM32CubeIDE: 'stm32cubeide',
+  SugarCRM: 'sugarcrm',
+  TestComplete: 'testcomplete',
+  TeX: 'tex',
+  TextMate: 'textmate',
+  ThinkPHP: 'thinkphp',
+  TortoiseGit: 'tortoisegit',
+  TouchDesigner: 'touchdesigner',
+  TurboGears2: 'turbogears2',
+  TwinCAT3: 'twincat3',
+  UiPath: 'uipath',
+  uVision: 'uvision',
+  VirtualEnv: 'virtualenv',
+  WebMethods: 'webmethods',
+  WordPress: 'wordpress'
+};
+
+/**
  * Lowercase kebab-case of a name, symbols spelled out: `C++` → `cpp`,
  * `UnrealEngine` → `unreal-engine`, `CMake` → `cmake`. Only a lowercase
- * letter followed by a capital starts a new word, so an acronym stays whole.
+ * letter followed by a capital starts a new word, so an acronym stays whole;
+ * a brand in `NAMES` keeps its own spelling.
  */
 function kebab(name: string): string {
+  const own = NAMES[name];
+  if (own !== undefined) return own;
   return name
     .replaceAll('++', 'pp')
     .replaceAll('#', 'sharp')
@@ -599,6 +672,13 @@ function main(): void {
   if (stale.length > 0) {
     throw new Error(
       `FAMILY names templates that are not imported: ${stale.join(', ')}`
+    );
+  }
+  const segments = new Set(imported.flatMap((p) => id(p).split('/')));
+  const unused = Object.keys(NAMES).filter((k) => !segments.has(k));
+  if (unused.length > 0) {
+    throw new Error(
+      `NAMES spells names no imported path uses: ${unused.join(', ')}`
     );
   }
 

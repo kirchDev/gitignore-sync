@@ -627,10 +627,10 @@ fn audit_leftovers(text: &str) -> serde_json::Value {
 #[test]
 fn audit_measures_an_imported_block_s_lines_like_hand_written_ones() {
     let dir = tempfile::tempdir().unwrap();
-    let init = bin(dir.path(), &["init", "--stacks=te-x"]);
+    let init = bin(dir.path(), &["init", "--stacks=tex"]);
     assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
     let managed = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
-    let plain: String = current_template("te-x")
+    let plain: String = current_template("tex")
         .unwrap()
         .lines
         .iter()

@@ -344,7 +344,7 @@
       ]
     },
     {
-      "stack": "auto-it",
+      "stack": "autoit",
       "path": "community/AutoIt.gitignore",
       "family": "language",
       "versions": [
@@ -535,7 +535,7 @@
       ]
     },
     {
-      "stack": "box-lang-cold-box",
+      "stack": "boxlang-coldbox",
       "path": "community/BoxLang/ColdBox.gitignore",
       "family": "framework",
       "versions": [
@@ -564,7 +564,7 @@
       ]
     },
     {
-      "stack": "bricx-cc",
+      "stack": "bricxcc",
       "path": "Global/BricxCC.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -684,7 +684,7 @@
       ]
     },
     {
-      "stack": "cake-php",
+      "stack": "cakephp",
       "path": "CakePHP.gitignore",
       "family": "framework",
       "versions": [
@@ -747,7 +747,7 @@
       ]
     },
     {
-      "stack": "cfml-cold-box",
+      "stack": "cfml-coldbox",
       "path": "community/CFML/ColdBox.gitignore",
       "family": "framework",
       "versions": [
@@ -876,7 +876,7 @@
       ]
     },
     {
-      "stack": "code-igniter",
+      "stack": "codeigniter",
       "path": "CodeIgniter.gitignore",
       "family": "framework",
       "versions": [
@@ -904,7 +904,7 @@
       ]
     },
     {
-      "stack": "code-kit",
+      "stack": "codekit",
       "path": "Global/CodeKit.gitignore",
       "family": "tool",
       "versions": [
@@ -916,7 +916,7 @@
       ]
     },
     {
-      "stack": "code-sniffer",
+      "stack": "codesniffer",
       "path": "community/PHP/CodeSniffer.gitignore",
       "family": "tool",
       "versions": [
@@ -1308,44 +1308,6 @@
       ]
     },
     {
-      "stack": "dot-net-core",
-      "path": "community/DotNet/core.gitignore",
-      "family": "language",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [
-            "*.swp",
-            "*.*~",
-            "project.lock.json",
-            ".DS_Store",
-            "*.pyc",
-            "nupkg/",
-            "*.suo",
-            "*.user",
-            "*.userosscache",
-            "*.sln.docstates",
-            "[Dd]ebug/",
-            "[Dd]ebugPublic/",
-            "[Rr]elease/",
-            "[Rr]eleases/",
-            "x64/",
-            "x86/",
-            "build/",
-            "bld/",
-            "[Bb]in/",
-            "[Oo]bj/",
-            "[Oo]ut/",
-            "msbuild.log",
-            "msbuild.err",
-            "msbuild.wrn",
-            ".vs/"
-          ]
-        }
-      ]
-    },
-    {
       "stack": "dotnet",
       "path": "Dotnet.gitignore",
       "family": "language",
@@ -1384,6 +1346,44 @@
             "*.VisualState.xml",
             "TestResult.xml",
             "nunit-*.xml"
+          ]
+        }
+      ]
+    },
+    {
+      "stack": "dotnet-core",
+      "path": "community/DotNet/core.gitignore",
+      "family": "language",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "*.swp",
+            "*.*~",
+            "project.lock.json",
+            ".DS_Store",
+            "*.pyc",
+            "nupkg/",
+            "*.suo",
+            "*.user",
+            "*.userosscache",
+            "*.sln.docstates",
+            "[Dd]ebug/",
+            "[Dd]ebugPublic/",
+            "[Rr]elease/",
+            "[Rr]eleases/",
+            "x64/",
+            "x86/",
+            "build/",
+            "bld/",
+            "[Bb]in/",
+            "[Oo]bj/",
+            "[Oo]ut/",
+            "msbuild.log",
+            "msbuild.err",
+            "msbuild.wrn",
+            ".vs/"
           ]
         }
       ]
@@ -1671,7 +1671,7 @@
       ]
     },
     {
-      "stack": "eiffel-studio",
+      "stack": "eiffelstudio",
       "path": "Global/EiffelStudio.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -1789,7 +1789,7 @@
       ]
     },
     {
-      "stack": "epi-server",
+      "stack": "episerver",
       "path": "EPiServer.gitignore",
       "family": "framework",
       "versions": [
@@ -1888,7 +1888,7 @@
       ]
     },
     {
-      "stack": "expression-engine",
+      "stack": "expressionengine",
       "path": "ExpressionEngine.gitignore",
       "family": "framework",
       "versions": [
@@ -2183,7 +2183,7 @@
       ]
     },
     {
-      "stack": "force-dot-com",
+      "stack": "force-com",
       "path": "ForceDotCom.gitignore",
       "family": "framework",
       "versions": [
@@ -2249,7 +2249,7 @@
       ]
     },
     {
-      "stack": "free-cad",
+      "stack": "freecad",
       "path": "community/FreeCAD.gitignore",
       "family": "application",
       "versions": [
@@ -2261,7 +2261,7 @@
       ]
     },
     {
-      "stack": "fuel-php",
+      "stack": "fuelphp",
       "path": "FuelPHP.gitignore",
       "family": "framework",
       "versions": [
@@ -2291,7 +2291,7 @@
       ]
     },
     {
-      "stack": "git-book",
+      "stack": "gitbook",
       "path": "GitBook.gitignore",
       "family": "tool",
       "versions": [
@@ -2310,7 +2310,7 @@
       ]
     },
     {
-      "stack": "git-hub-pages",
+      "stack": "github-pages",
       "path": "GitHubPages.gitignore",
       "family": "tool",
       "versions": [
@@ -2341,7 +2341,7 @@
       ]
     },
     {
-      "stack": "gnomeshell-extension",
+      "stack": "gnome-shell-extension",
       "path": "community/GNOME/GNOMEShellExtension.gitignore",
       "family": "framework",
       "versions": [
@@ -2702,7 +2702,7 @@
       ]
     },
     {
-      "stack": "igorpro",
+      "stack": "igor-pro",
       "path": "IGORPro.gitignore",
       "family": "application",
       "versions": [
@@ -3832,7 +3832,7 @@
       ]
     },
     {
-      "stack": "ki-cad",
+      "stack": "kicad",
       "path": "KiCad.gitignore",
       "family": "application",
       "versions": [
@@ -3907,7 +3907,7 @@
       ]
     },
     {
-      "stack": "lab-view",
+      "stack": "labview",
       "path": "LabVIEW.gitignore",
       "family": "application",
       "versions": [
@@ -3932,7 +3932,7 @@
       ]
     },
     {
-      "stack": "lang-chain",
+      "stack": "langchain",
       "path": "LangChain.gitignore",
       "family": "framework",
       "versions": [
@@ -4083,7 +4083,7 @@
       ]
     },
     {
-      "stack": "lemon-stand",
+      "stack": "lemonstand",
       "path": "LemonStand.gitignore",
       "family": "framework",
       "versions": [
@@ -4200,7 +4200,7 @@
       ]
     },
     {
-      "stack": "libre-office",
+      "stack": "libreoffice",
       "path": "Global/LibreOffice.gitignore",
       "family": "application",
       "versions": [
@@ -4312,7 +4312,7 @@
       ]
     },
     {
-      "stack": "ly-x",
+      "stack": "lyx",
       "path": "Global/LyX.gitignore",
       "family": "application",
       "versions": [
@@ -4594,7 +4594,19 @@
       ]
     },
     {
-      "stack": "meta-trader5",
+      "stack": "metals",
+      "path": "Global/Metals.gitignore",
+      "family": "editor and IDE",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [".metals/", ".bloop/", ".ammonite/", "metals.sbt"]
+        }
+      ]
+    },
+    {
+      "stack": "metatrader5",
       "path": "community/MetaTrader5.gitignore",
       "family": "application",
       "versions": [
@@ -4627,18 +4639,6 @@
             "*.pyc",
             "*.pyd"
           ]
-        }
-      ]
-    },
-    {
-      "stack": "metals",
-      "path": "Global/Metals.gitignore",
-      "family": "editor and IDE",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [".metals/", ".bloop/", ".ammonite/", "metals.sbt"]
         }
       ]
     },
@@ -4729,36 +4729,6 @@
       ]
     },
     {
-      "stack": "model-sim",
-      "path": "ModelSim.gitignore",
-      "family": "application",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [
-            "[_@]*",
-            "*.mti",
-            "*.dat",
-            "*.dbs",
-            "*.psm",
-            "*.cmp",
-            "*.jpg",
-            "*.html",
-            "*.bsf",
-            "wlf*",
-            "*.wlf",
-            "*.vstf",
-            "*.ucdb",
-            "cov*/",
-            "transcript*",
-            "sc_dpiheader.h",
-            "vsim.dbg"
-          ]
-        }
-      ]
-    },
-    {
       "stack": "modelica",
       "path": "Modelica.gitignore",
       "family": "language",
@@ -4800,6 +4770,36 @@
       ]
     },
     {
+      "stack": "modelsim",
+      "path": "ModelSim.gitignore",
+      "family": "application",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "[_@]*",
+            "*.mti",
+            "*.dat",
+            "*.dbs",
+            "*.psm",
+            "*.cmp",
+            "*.jpg",
+            "*.html",
+            "*.bsf",
+            "wlf*",
+            "*.wlf",
+            "*.vstf",
+            "*.ucdb",
+            "cov*/",
+            "transcript*",
+            "sc_dpiheader.h",
+            "vsim.dbg"
+          ]
+        }
+      ]
+    },
+    {
       "stack": "momentics",
       "path": "Global/Momentics.gitignore",
       "family": "editor and IDE",
@@ -4812,7 +4812,7 @@
       ]
     },
     {
-      "stack": "mono-develop",
+      "stack": "monodevelop",
       "path": "Global/MonoDevelop.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -4830,7 +4830,7 @@
       ]
     },
     {
-      "stack": "moon-bit",
+      "stack": "moonbit",
       "path": "MoonBit.gitignore",
       "family": "language",
       "versions": [
@@ -4884,7 +4884,7 @@
       ]
     },
     {
-      "stack": "nasa-specs-intact",
+      "stack": "nasa-specsintact",
       "path": "community/NasaSpecsIntact.gitignore",
       "family": "application",
       "versions": [
@@ -4939,7 +4939,7 @@
       ]
     },
     {
-      "stack": "net-beans",
+      "stack": "netbeans",
       "path": "Global/NetBeans.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -5048,7 +5048,7 @@
       ]
     },
     {
-      "stack": "notepad-pp",
+      "stack": "notepadpp",
       "path": "Global/NotepadPP.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -5258,7 +5258,7 @@
       ]
     },
     {
-      "stack": "open-cart",
+      "stack": "opencart",
       "path": "OpenCart.gitignore",
       "family": "framework",
       "versions": [
@@ -5285,7 +5285,7 @@
       ]
     },
     {
-      "stack": "open-ssl",
+      "stack": "openssl",
       "path": "community/OpenSSL.gitignore",
       "family": "tool",
       "versions": [
@@ -5465,7 +5465,7 @@
       ]
     },
     {
-      "stack": "platform-io",
+      "stack": "platformio",
       "path": "Global/PlatformIO.gitignore",
       "family": "build tool",
       "versions": [
@@ -5715,7 +5715,7 @@
       ]
     },
     {
-      "stack": "pso-ccreator",
+      "stack": "psoc-creator",
       "path": "Global/PSoCCreator.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -5742,18 +5742,6 @@
       ]
     },
     {
-      "stack": "pu-tty",
-      "path": "Global/PuTTY.gitignore",
-      "family": "tool",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": ["*.ppk"]
-        }
-      ]
-    },
-    {
       "stack": "puppet",
       "path": "community/Puppet.gitignore",
       "family": "tool",
@@ -5773,7 +5761,7 @@
       ]
     },
     {
-      "stack": "pure-script",
+      "stack": "purescript",
       "path": "PureScript.gitignore",
       "family": "language",
       "versions": [
@@ -5788,6 +5776,18 @@
             ".psci",
             "output"
           ]
+        }
+      ]
+    },
+    {
+      "stack": "putty",
+      "path": "Global/PuTTY.gitignore",
+      "family": "tool",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": ["*.ppk"]
         }
       ]
     },
@@ -5975,18 +5975,6 @@
       ]
     },
     {
-      "stack": "re-script",
-      "path": "ReScript.gitignore",
-      "family": "language",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": ["/node_modules/", "/lib/", ".bsb.lock"]
-        }
-      ]
-    },
-    {
       "stack": "red",
       "path": "community/Red.gitignore",
       "family": "language",
@@ -6032,7 +6020,7 @@
       ]
     },
     {
-      "stack": "ren-py",
+      "stack": "renpy",
       "path": "community/Python/RenPy.gitignore",
       "family": "game engine",
       "versions": [
@@ -6052,6 +6040,18 @@
             "cache/",
             "game/saves/navigation.json"
           ]
+        }
+      ]
+    },
+    {
+      "stack": "rescript",
+      "path": "ReScript.gitignore",
+      "family": "language",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": ["/node_modules/", "/lib/", ".bsb.lock"]
         }
       ]
     },
@@ -6386,7 +6386,7 @@
       ]
     },
     {
-      "stack": "sketch-up",
+      "stack": "sketchup",
       "path": "SketchUp.gitignore",
       "family": "application",
       "versions": [
@@ -6398,7 +6398,7 @@
       ]
     },
     {
-      "stack": "slick-edit",
+      "stack": "slickedit",
       "path": "Global/SlickEdit.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -6456,7 +6456,28 @@
       ]
     },
     {
-      "stack": "solid-works",
+      "stack": "solidity-remix",
+      "path": "Solidity-Remix.gitignore",
+      "family": "editor and IDE",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "**/artifacts/",
+            "**/artifacts/**",
+            "deps/",
+            "states/",
+            "*.dbg.json",
+            "*.tsbuildinfo",
+            ".env",
+            ".env.local"
+          ]
+        }
+      ]
+    },
+    {
+      "stack": "solidworks",
       "path": "SolidWorks.gitignore",
       "family": "application",
       "versions": [
@@ -6474,27 +6495,6 @@
             "~$*.SLD",
             "*.swbak",
             "/simulation_results/"
-          ]
-        }
-      ]
-    },
-    {
-      "stack": "solidity-remix",
-      "path": "Solidity-Remix.gitignore",
-      "family": "editor and IDE",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [
-            "**/artifacts/",
-            "**/artifacts/**",
-            "deps/",
-            "states/",
-            "*.dbg.json",
-            "*.tsbuildinfo",
-            ".env",
-            ".env.local"
           ]
         }
       ]
@@ -6589,7 +6589,7 @@
       ]
     },
     {
-      "stack": "stm32cube-ide",
+      "stack": "stm32cubeide",
       "path": "Global/STM32CubeIDE.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -6724,7 +6724,7 @@
       ]
     },
     {
-      "stack": "sugar-crm",
+      "stack": "sugarcrm",
       "path": "SugarCRM.gitignore",
       "family": "framework",
       "versions": [
@@ -6921,7 +6921,31 @@
       ]
     },
     {
-      "stack": "te-x",
+      "stack": "terragrunt",
+      "path": "community/Terragrunt.gitignore",
+      "family": "tool",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [".terragrunt-cache"]
+        }
+      ]
+    },
+    {
+      "stack": "testcomplete",
+      "path": "TestComplete.gitignore",
+      "family": "tool",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": ["*.tcCFGExtender", "*.tcLS", "*.tlb", "*.tcLogs"]
+        }
+      ]
+    },
+    {
+      "stack": "tex",
       "path": "TeX.gitignore",
       "family": "language",
       "versions": [
@@ -7104,31 +7128,7 @@
       ]
     },
     {
-      "stack": "terragrunt",
-      "path": "community/Terragrunt.gitignore",
-      "family": "tool",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [".terragrunt-cache"]
-        }
-      ]
-    },
-    {
-      "stack": "test-complete",
-      "path": "TestComplete.gitignore",
-      "family": "tool",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": ["*.tcCFGExtender", "*.tcLS", "*.tlb", "*.tcLogs"]
-        }
-      ]
-    },
-    {
-      "stack": "text-mate",
+      "stack": "textmate",
       "path": "Global/TextMate.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -7164,7 +7164,7 @@
       ]
     },
     {
-      "stack": "think-php",
+      "stack": "thinkphp",
       "path": "community/PHP/ThinkPHP.gitignore",
       "family": "framework",
       "versions": [
@@ -7191,7 +7191,7 @@
       ]
     },
     {
-      "stack": "tortoise-git",
+      "stack": "tortoisegit",
       "path": "Global/TortoiseGit.gitignore",
       "family": "tool",
       "versions": [
@@ -7203,7 +7203,7 @@
       ]
     },
     {
-      "stack": "touch-designer",
+      "stack": "touchdesigner",
       "path": "TouchDesigner.gitignore",
       "family": "application",
       "versions": [
@@ -7226,7 +7226,7 @@
       ]
     },
     {
-      "stack": "turbo-gears2",
+      "stack": "turbogears2",
       "path": "TurboGears2.gitignore",
       "family": "framework",
       "versions": [
@@ -7249,7 +7249,7 @@
       ]
     },
     {
-      "stack": "twin-cat3",
+      "stack": "twincat3",
       "path": "TwinCAT3.gitignore",
       "family": "editor and IDE",
       "versions": [
@@ -7328,47 +7328,7 @@
       ]
     },
     {
-      "stack": "u-vision",
-      "path": "community/embedded/uVision.gitignore",
-      "family": "editor and IDE",
-      "versions": [
-        {
-          "version": 1,
-          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
-          "lines": [
-            "*.uvguix.*",
-            "*.uvgui.*",
-            "*.i",
-            "*.lst",
-            "*.m51",
-            "*.m66",
-            "*.map",
-            "*.axf",
-            "*.b[0-2][0-9]",
-            "*.b3[0-1]",
-            "*.build_log.htm",
-            "*.crf",
-            "*.d",
-            "*.dep",
-            "*.elf",
-            "*.htm",
-            "*.iex",
-            "*.lnp",
-            "*.o",
-            "*.obj",
-            "*.sbr",
-            "*.bin",
-            "*.h86",
-            "*.hex",
-            ".bat",
-            ".ini",
-            "JLinkLog.txt"
-          ]
-        }
-      ]
-    },
-    {
-      "stack": "ui-path",
+      "stack": "uipath",
       "path": "community/UiPath.gitignore",
       "family": "application",
       "versions": [
@@ -7614,6 +7574,46 @@
       ]
     },
     {
+      "stack": "uvision",
+      "path": "community/embedded/uVision.gitignore",
+      "family": "editor and IDE",
+      "versions": [
+        {
+          "version": 1,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "*.uvguix.*",
+            "*.uvgui.*",
+            "*.i",
+            "*.lst",
+            "*.m51",
+            "*.m66",
+            "*.map",
+            "*.axf",
+            "*.b[0-2][0-9]",
+            "*.b3[0-1]",
+            "*.build_log.htm",
+            "*.crf",
+            "*.d",
+            "*.dep",
+            "*.elf",
+            "*.htm",
+            "*.iex",
+            "*.lnp",
+            "*.o",
+            "*.obj",
+            "*.sbr",
+            "*.bin",
+            "*.h86",
+            "*.hex",
+            ".bat",
+            ".ini",
+            "JLinkLog.txt"
+          ]
+        }
+      ]
+    },
+    {
       "stack": "v",
       "path": "community/V.gitignore",
       "family": "language",
@@ -7661,7 +7661,7 @@
       ]
     },
     {
-      "stack": "virtual-env",
+      "stack": "virtualenv",
       "path": "Global/VirtualEnv.gitignore",
       "family": "tool",
       "versions": [
@@ -7989,7 +7989,7 @@
       ]
     },
     {
-      "stack": "web-methods",
+      "stack": "webmethods",
       "path": "Global/WebMethods.gitignore",
       "family": "tool",
       "versions": [
@@ -8016,7 +8016,7 @@
       ]
     },
     {
-      "stack": "word-press",
+      "stack": "wordpress",
       "path": "WordPress.gitignore",
       "family": "framework",
       "versions": [
