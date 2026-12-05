@@ -734,6 +734,38 @@ fn the_hint_names_the_directory_the_command_resolved() {
     }
 }
 
+/// A path that is not valid UTF-8 cannot be printed without changing it, and
+/// a changed path can name another directory: the hint names the stack and
+/// prints no command.
+#[test]
+fn the_hint_prints_no_command_for_a_path_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    for command in ["check", "sync"] {
+        let root = tempfile::tempdir().unwrap();
+        let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+        std::os::unix::fs::symlink(&raw, root.path().join("raw-alias")).unwrap();
+        // The lossy spelling of the raw name, as a directory of its own.
+        let lossy = root.path().join("pkg-\u{FFFD}");
+        for (dir, arg) in [(&raw, "raw-alias"), (&lossy, "pkg-\u{FFFD}")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core,agents", arg]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        }
+
+        let run = bin(root.path(), &[command, "raw-alias"]);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(0), "{command}: {err}");
+        assert!(err.contains("tituskirch-skills does"), "{command}: {err}");
+        assert!(err.contains("not valid UTF-8"), "{command}: {err}");
+        assert!(!err.contains("Add it:"), "{command}: {err}");
+        assert!(!err.contains("--dir"), "{command}: {err}");
+        assert!(!err.contains('\u{FFFD}'), "{command}: {err}");
+        assert!(!header(&raw).contains("tituskirch-skills"), "{command}");
+        assert!(!header(&lossy).contains("tituskirch-skills"), "{command}");
+    }
+}
+
 #[test]
 fn check_recursive_names_the_stack_for_a_child_repo_too() {
     let root = skills_repo("core");

@@ -89,22 +89,56 @@ pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
             marker
         ));
         let mut add = format!("gitignore-sync add {}", handover.to);
-        if let Some(target) = elsewhere(dir) {
-            add.push_str(&format!(" --dir={}", crate::install::sh_quote(&target)));
+        match target(dir) {
+            Target::Here => {}
+            Target::There(path) => {
+                add.push_str(&format!(" --dir={}", crate::install::sh_quote(&path)));
+            }
+            Target::Unprintable => {
+                crate::ui::detail(&format!(
+                    "Declare {} in that directory; its path is not valid UTF-8, so no command printed here could name it.",
+                    crate::ui::cyan(handover.to)
+                ));
+                continue;
+            }
         }
         crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
     }
 }
 
-/// The directory a command given `dir` acts on, absolute, when it is not
-/// the working directory: `..` first resolved lexically, as the command's
-/// reads and writes do, then symlinks, so a printed `--dir` lands there too.
-fn elsewhere(dir: &str) -> Option<String> {
-    let lexical = crate::js::resolve(dir);
-    let target =
-        std::fs::canonicalize(&lexical).map_or(lexical, |p| p.to_string_lossy().into_owned());
-    let here = std::env::current_dir().and_then(std::fs::canonicalize).ok();
-    (here.as_deref() != Some(std::path::Path::new(&target))).then_some(target)
+/// Where a command given `dir` acts, as a printed command must name it.
+enum Target {
+    /// The working directory: no `--dir` needed.
+    Here,
+    /// Elsewhere, absolute.
+    There(String),
+    /// Elsewhere, but not valid UTF-8: any spelling of it would name
+    /// another path.
+    Unprintable,
+}
+
+/// `..` first resolved lexically, as the command's reads and writes do, then
+/// symlinks, so a printed `--dir` lands where the command acted.
+fn target(dir: &str) -> Target {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut lexical = std::path::PathBuf::new();
+    for part in cwd.join(dir).components() {
+        match part {
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => lexical.push(part),
+        }
+    }
+    let target = std::fs::canonicalize(&lexical).unwrap_or(lexical);
+    if std::fs::canonicalize(&cwd).is_ok_and(|here| here == target) {
+        return Target::Here;
+    }
+    target
+        .into_os_string()
+        .into_string()
+        .map_or(Target::Unprintable, Target::There)
 }
 
 /// The command that updates this binary, for messages that ask for it.
