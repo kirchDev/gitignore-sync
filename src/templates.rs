@@ -465,28 +465,28 @@ pub struct Handover {
     pub to: &'static str,
 }
 
-/// Every line a declared stack gave up — present in one of its earlier
-/// versions, absent from its newest — that another, undeclared stack's
-/// newest version carries. Whether to name that stack is the caller's call:
+/// Every line a declared stack's newest version gave up — present in the
+/// version just before it, absent from the newest — that another, undeclared
+/// stack's newest version carries. Only the newest transition counts: once a
+/// later version ships that hands nothing over, the hint ends. Whether to name that stack is the caller's call:
 /// only where the repository shows it uses it (ADR-0016).
 pub fn handovers<S: AsRef<str>>(declared: &[S]) -> Vec<Handover> {
     let declared: Vec<&str> = declared.iter().map(AsRef::as_ref).collect();
+    handovers_in(REGISTRY, &declared)
+}
+
+fn handovers_in(registry: &[(&'static str, &[Template])], declared: &[&str]) -> Vec<Handover> {
     let mut found = Vec::new();
-    for (from, history) in REGISTRY {
+    for (from, history) in registry {
         if !declared.contains(from) {
             continue;
         }
-        let Some(newest) = history.last() else {
+        let [.., before, newest] = history else {
             continue;
         };
-        let mut given_up: Vec<&'static str> = Vec::new();
-        for line in history.iter().flat_map(|t| t.lines.iter().copied()) {
-            if !newest.lines.contains(&line) && !given_up.contains(&line) {
-                given_up.push(line);
-            }
-        }
-        for line in given_up {
-            for (to, versions) in REGISTRY {
+        let given_up = before.lines.iter().filter(|l| !newest.lines.contains(l));
+        for &line in given_up {
+            for (to, versions) in registry {
                 if to == from || declared.contains(to) {
                     continue;
                 }
@@ -497,4 +497,35 @@ pub fn handovers<S: AsRef<str>>(declared: &[S]) -> Vec<Handover> {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOCAL: &str = ".tituskirch-skills.local.json";
+    static AGENTS: &[Template] = &[
+        t("agents", 3, &["settings.local.json", LOCAL]),
+        t("agents", 4, &["settings.local.json"]),
+        t("agents", 5, &["settings.local.json", ".claude/worktrees/"]),
+    ];
+    static SKILLS: &[Template] = &[t("tituskirch-skills", 1, &[LOCAL])];
+
+    /// The hint follows the newest transition only: v3 → v4 gave the line
+    /// up, so it stands while v4 is newest, and an unrelated v5 ends it.
+    #[test]
+    fn names_a_handover_only_while_the_newest_version_made_it() {
+        let v4 = [("agents", &AGENTS[..2]), ("tituskirch-skills", SKILLS)];
+        let handed = handovers_in(&v4, &["core", "agents"]);
+        assert_eq!(
+            handed,
+            [Handover {
+                line: LOCAL,
+                from: "agents",
+                to: "tituskirch-skills"
+            }]
+        );
+        let v5 = [("agents", AGENTS), ("tituskirch-skills", SKILLS)];
+        assert!(handovers_in(&v5, &["core", "agents"]).is_empty());
+    }
 }
