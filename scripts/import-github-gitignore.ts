@@ -50,11 +50,15 @@ const REPOSITORY = 'https://github.com/github/gitignore';
  */
 const BALLAST: Record<string, string> = {
   '*.log': 'generic: every tool writes logs; `node` and the free zone carry it',
+  '**/*.log': 'the same generic logs as `*.log`, spelled for every depth',
   '*.bak': 'generic backup suffix, not any one tool’s output',
   '*.tmp': 'generic temporary suffix, not any one tool’s output',
   '*.jar': 'the Gradle and Maven wrapper jars are committed',
   'composer.lock':
     'a project decision: a library ignores it, an app commits it',
+  '/composer.lock': 'the same project decision as `composer.lock`, anchored',
+  '/web/composer.lock':
+    'the same project decision as `composer.lock`, for a `web/` docroot',
   '.terraform.lock.hcl': 'meant to be committed',
   'Chart.lock': 'meant to be committed',
   '*.py[cod]': 'CPython writes bytecode into `__pycache__/` since 3.2',
@@ -64,6 +68,23 @@ const BALLAST: Record<string, string> = {
   '.idea': 'a bare editor directory leaves no room for `!` exceptions',
   '.idea/': 'a bare editor directory leaves no room for `!` exceptions'
 };
+
+/**
+ * The only `.vscode/` files a `!` line may re-include: the ones the estate
+ * tracks, as the `vscode` stack does. Any other exception would hand a
+ * repository its editor's machine files.
+ */
+const VSCODE_SHARED = new Set(['extensions.json', 'settings.json', 'mcp.json']);
+
+/** Why `line` is never imported, or `undefined` when it is. */
+function ballast(line: string): string | undefined {
+  if (line in BALLAST) return BALLAST[line];
+  const vscode = /^!(?:\/|\*\*\/)?\.vscode\/(.+)$/.exec(line);
+  if (vscode && !VSCODE_SHARED.has(vscode[1] ?? '')) {
+    return '`.vscode/` exceptions are limited to the files the estate tracks';
+  }
+  return undefined;
+}
 
 /** Templates never imported, by path without `.gitignore`. */
 const EXCLUDED: Record<string, string> = {
@@ -457,62 +478,86 @@ function templates(dir: string, base = dir): string[] {
     });
 }
 
-/** The pattern lines of one template, as git reads them. */
+/**
+ * The pattern lines of one template, as git reads them. A repeated line is
+ * kept at its last place: git takes the last pattern that matches, so an
+ * earlier copy decides nothing, while the later one may undo a `!` between.
+ */
 function patterns(text: string): string[] {
-  const seen = new Set<string>();
+  const lines: string[] = [];
   for (const raw of text.split('\n')) {
     // git drops trailing spaces unless the last one is escaped.
     const line = raw.replace(/\r$/, '').replace(/(?<!\\) +$/, '');
-    if (line === '' || line.startsWith('#') || line in BALLAST) continue;
-    seen.add(line);
+    if (line === '' || line.startsWith('#') || ballast(line)) continue;
+    lines.push(line);
   }
-  return [...seen];
+  return lines.filter((line, i) => lines.indexOf(line, i + 1) === -1);
+}
+
+/** The last `segments` path segments of a template, kebab-cased. */
+function qualified(path: string, segments: number): string | undefined {
+  const parts = path.replace(/\.gitignore$/, '').split('/');
+  if (segments > parts.length) return undefined;
+  return parts.slice(-segments).map(kebab).join('-');
 }
 
 /**
- * The stack names, unique. A name ours already holds, or one two templates
- * would share, is qualified with the template's parent directory — the
- * deeper template first, both on a tie.
+ * The stack names, unique. A path that shipped keeps its name. A new one
+ * takes the kebab-case of its file name unless a curated stack, a name that
+ * ever shipped (a retired path's included) or another new template holds it;
+ * then it is qualified with its parent directory — the deeper template first,
+ * both on a tie — and with the next one up while that is taken too.
  */
-function names(paths: string[], curated: Set<string>): Map<string, string> {
-  const named = new Map(
-    paths.map(
-      (p) =>
-        [
-          p,
-          kebab(
-            p
-              .replace(/\.gitignore$/, '')
-              .split('/')
-              .at(-1) ?? p
-          )
-        ] as const
-    )
-  );
+function names(
+  paths: string[],
+  curated: Set<string>,
+  shipped: Map<string, string>
+): Map<string, string> {
+  const named = new Map<string, string>();
+  const reserved = new Set([...curated, ...shipped.values()]);
+  const level = new Map<string, number>();
+  for (const path of paths) {
+    const kept = shipped.get(path);
+    if (kept) named.set(path, kept);
+    else level.set(path, 1);
+  }
   for (;;) {
-    const holders = new Map<string, string[]>();
-    for (const [path, name] of named) {
-      holders.set(name, [...(holders.get(name) ?? []), path]);
+    const fresh = new Map<string, string[]>();
+    for (const [path, segments] of level) {
+      const name = qualified(path, segments);
+      if (!name) throw new Error(`no free name for ${path}`);
+      fresh.set(name, [...(fresh.get(name) ?? []), path]);
     }
-    const clash = [...holders].find(
-      ([name, held]) => held.length > 1 || curated.has(name)
+    const clash = [...fresh].find(
+      ([name, held]) => held.length > 1 || reserved.has(name)
     );
-    if (!clash) return named;
+    if (!clash) {
+      for (const [name, [path]] of fresh) named.set(path ?? '', name);
+      break;
+    }
     const [name, held] = clash;
     const depth = (p: string) => p.split('/').length;
     const shallowest = Math.min(...held.map(depth));
-    const qualify = curated.has(name)
+    const qualify = reserved.has(name)
       ? held
       : held.filter(
           (p) =>
             depth(p) > shallowest || held.every((q) => depth(q) === shallowest)
         );
-    for (const path of qualify) {
-      const parent = path.split('/').at(-2);
-      if (!parent) throw new Error(`cannot qualify ${path} as ${name}`);
-      named.set(path, `${kebab(parent)}-${name}`);
-    }
+    for (const path of qualify) level.set(path, (level.get(path) ?? 1) + 1);
   }
+  const owners = new Map<string, Set<string>>();
+  for (const [path, name] of [...named, ...shipped]) {
+    owners.set(name, (owners.get(name) ?? new Set()).add(path));
+  }
+  const twice = [...owners].filter(([, held]) => held.size > 1);
+  const ours = [...named.values()].filter((n) => curated.has(n));
+  if (twice.length > 0 || ours.length > 0) {
+    throw new Error(
+      `stack names are not unique: ${[...twice.map(([n]) => n), ...ours].join(', ')}`
+    );
+  }
+  return named;
 }
 
 function main(): void {
@@ -561,18 +606,17 @@ function main(): void {
     ? (JSON.parse(readFileSync(DATA, 'utf8')) as Data)
     : undefined;
   const byPath = new Map(previous?.stacks.map((s) => [s.path, s]) ?? []);
-  const named = names(imported, curated);
+  const named = names(
+    imported,
+    curated,
+    new Map(previous?.stacks.map((s) => [s.path, s.stack]) ?? [])
+  );
   let changed = 0;
 
   const stacks: Stack[] = imported.map((path) => {
     const stack = named.get(path) ?? '';
     const lines = patterns(readFileSync(join(clone, path), 'utf8'));
     const before = byPath.get(path);
-    if (before && before.stack !== stack) {
-      throw new Error(
-        `${path} was ${before.stack}, would now be ${stack}: a shipped name never changes`
-      );
-    }
     const versions = [...(before?.versions ?? [])];
     const last = versions.at(-1);
     if (!last || JSON.stringify(last.lines) !== JSON.stringify(lines)) {
@@ -588,7 +632,8 @@ function main(): void {
 
   rmSync(COPY, { recursive: true, force: true });
   for (const path of all) {
-    cpSync(join(clone, path), join(COPY, path));
+    // A link keeps upstream's own, relative target.
+    cpSync(join(clone, path), join(COPY, path), { verbatimSymlinks: true });
   }
   cpSync(join(clone, 'LICENSE'), join(COPY, 'LICENSE'));
   writeFileSync(

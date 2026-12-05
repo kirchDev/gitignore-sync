@@ -192,8 +192,6 @@
   "al@v1": [
     ".vscode/*",
     "!.vscode/settings.json",
-    "!.vscode/tasks.json",
-    "!.vscode/launch.json",
     "!.vscode/extensions.json",
     "*.code-workspace",
     ".history/",
@@ -919,7 +917,6 @@
     "/web/.ht.router.php",
     "/web/autoload.php",
     "/web/composer.json",
-    "/web/composer.lock",
     "/web/example.gitignore",
     "/web/index.php",
     "/web/INSTALL.txt",
@@ -3509,7 +3506,6 @@
     "!/upload/.htaccess",
     "/vendor/*",
     "/docs/phpdoc-sf/",
-    "/composer.lock",
     "*.hot-update.js",
     "*.hot-update.json",
     "/admin-dev/autoupgrade/*",
@@ -4533,8 +4529,7 @@
     "**/.local/**",
     "**/.settings/**",
     "**/.objects/**",
-    "**/.tmh/**",
-    "**/*.log"
+    "**/.tmh/**"
   ],
   "umbraco@v1": [
     "**/App_Data/Logs/",
@@ -4978,10 +4973,7 @@
     "FodyWeavers.xsd",
     ".vscode/*",
     "!.vscode/settings.json",
-    "!.vscode/tasks.json",
-    "!.vscode/launch.json",
     "!.vscode/extensions.json",
-    "!.vscode/*.code-snippets",
     ".history/",
     "*.vsix",
     "*.cab",

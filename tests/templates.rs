@@ -233,9 +233,24 @@ fn never_imports_ballast_or_a_bare_editor_directory() {
         ".idea",
         ".idea/",
     ];
+    // The same pattern anchored or at any depth; a lockfile under any path.
+    let bare = |line: &str| {
+        let line = line
+            .strip_prefix("**/")
+            .or_else(|| line.strip_prefix('/'))
+            .unwrap_or(line);
+        match line.rsplit('/').next() {
+            Some(file) if file.ends_with(".lock") || file.ends_with(".lock.hcl") => file.to_owned(),
+            _ => line.to_owned(),
+        }
+    };
     for t in all_versions().filter(|t| t.source.is_some()) {
         for line in t.lines {
-            assert!(!ballast.contains(line), "{line} in {}", t.stack);
+            assert!(
+                !ballast.contains(&bare(line).as_str()),
+                "{line} in {}",
+                t.stack
+            );
             assert!(
                 !line.starts_with('#') && !line.trim().is_empty(),
                 "{}",
@@ -273,4 +288,59 @@ fn renders_a_shared_line_in_the_first_stack_in_registry_order() {
             .iter()
             .any(|c| c.line == "coverage" && c.by == "node")
     );
+}
+
+#[test]
+fn unignores_no_other_vscode_file_in_an_imported_stack() {
+    let shared = ["extensions.json", "settings.json", "mcp.json"];
+    for t in all_versions().filter(|t| t.source.is_some()) {
+        for line in t.lines {
+            if let Some(file) = line.strip_prefix("!.vscode/") {
+                assert!(shared.contains(&file), "{line} in {}", t.stack);
+            }
+            assert!(!line.starts_with("!/.vscode/") && !line.starts_with("!**/.vscode/"));
+        }
+    }
+    for header in [["vscode", "al"], ["vscode", "visual-studio"]] {
+        let rendered: Vec<&str> = resolve(&header)
+            .iter()
+            .flat_map(|r| r.lines.clone())
+            .collect();
+        for line in [
+            "!.vscode/tasks.json",
+            "!.vscode/launch.json",
+            "!.vscode/*.code-snippets",
+        ] {
+            assert!(!rendered.contains(&line), "{line} with {header:?}");
+        }
+    }
+}
+
+/// Upstream links one template to another; the copy keeps the link's own
+/// relative text, so the crate packages wherever it is checked out.
+#[test]
+fn links_in_the_imported_copy_stay_inside_it() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/github");
+    let mut links = 0;
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_symlink() {
+                links += 1;
+                let target = std::fs::read_link(&path).unwrap();
+                assert!(target.is_relative(), "{}", path.display());
+                let resolved = std::fs::canonicalize(&path).unwrap();
+                assert!(
+                    resolved.starts_with(root.canonicalize().unwrap()),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(links > 0);
 }
