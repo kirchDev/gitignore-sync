@@ -83,7 +83,7 @@ Why the zeros: `rust` matches a root `Cargo.toml` only; `playwright` and `python
 - **Keep JavaScript semantics spelled out in `src/js.rs`** (`trim`, `\s`, `localeCompare`, path joining) — files the former TypeScript implementation wrote must render byte for byte the same. Do not swap them for Rust's defaults.
 - **Never `--no-verify`** unless explicitly asked: `pre-commit` runs `lint-staged` (skips `README.md`, `AGENTS.md`, `pnpm-lock.yaml`), `commit-msg` runs commitlint.
 - **Action pins:** GitHub's own actions by major version (`actions/checkout@v7`), everything else — `kirchDev/workflows` included — by commit SHA with the version as a comment.
-- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`); never put the queue app's id there.
+- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`).
 
 ## Branching
 
