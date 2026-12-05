@@ -60,7 +60,10 @@ pub fn read_text(path: &str) -> std::io::Result<String> {
 
 /// A missing `.gitignore` reads as empty — that is `init`'s first-run case.
 pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
-    match read_text(&gitignore_path(dir)?) {
+    let path = gitignore_path(dir)?;
+    // Where a link leads to a path with no exact spelling, nothing is read.
+    link_target(&path).map_err(|e| at("read", &path, e))?;
+    match read_text(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         other => other,
     }
@@ -89,7 +92,7 @@ pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
 /// As many links as Linux follows on one path (`MAXSYMLINKS`).
 const MAX_LINKS: usize = 40;
 
-fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
+fn link_target(path: &str) -> std::io::Result<std::path::PathBuf> {
     let mut target = std::path::PathBuf::from(path);
     let mut followed = 0;
     loop {
@@ -102,6 +105,11 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
                 let next = std::fs::read_link(&target)?;
                 let base = target.parent().unwrap_or(std::path::Path::new("/"));
                 target = base.join(next);
+                // A hop with no exact spelling is refused before it is
+                // followed, read, created or replaced.
+                if target.to_str().is_none() {
+                    return Err(refused(target.as_os_str()));
+                }
             }
             Ok(_) => return Ok(target),
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(target),
@@ -120,7 +128,7 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
 pub fn write_gitignore(dir: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let path = gitignore_path(dir)?;
-    let target = write_target(&path).map_err(|e| at("write", &path, e))?;
+    let target = link_target(&path).map_err(|e| at("write", &path, e))?;
     let existing = match std::fs::metadata(&target) {
         Ok(m) => {
             // The same access a direct write needed, without changing a byte.

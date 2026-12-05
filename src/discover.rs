@@ -146,6 +146,10 @@ fn classify(rel: &str, text: Option<&str>) -> FoundKind {
 pub struct Options {
     pub recursive: bool,
     pub max_depth: u32,
+    /// Read a file below a name that is not valid UTF-8, to classify it.
+    /// Only `check --recursive` needs to, to fail on a managed one; unread,
+    /// such a file is listed as `plain`.
+    pub read_unspellable: bool,
 }
 
 impl Default for Options {
@@ -153,6 +157,7 @@ impl Default for Options {
         Self {
             recursive: false,
             max_depth: 12,
+            read_unspellable: false,
         }
     }
 }
@@ -161,9 +166,13 @@ impl Default for Options {
 /// root's own file.
 pub fn find_gitignores(root: &str, options: &Options) -> Vec<Found> {
     let mut found = Vec::new();
+    // Lexically, as every file below it is joined and as the root was
+    // checked: `link/..` is the directory holding `link`, not the parent of
+    // wherever `link` points.
+    let root = js::normalize(root);
     let at = At {
-        path: PathBuf::from(root),
-        spelled: Some(root.to_owned()),
+        path: PathBuf::from(&root),
+        spelled: Some(root),
         relative: String::new(),
     };
     walk(&at, 0, &skip_directories(), options, &mut found);
@@ -242,8 +251,10 @@ fn walk(
             }
             None => {
                 let path = at.path.join(".gitignore");
-                let text = fs::read(&path)
-                    .ok()
+                let text = options
+                    .read_unspellable
+                    .then(|| fs::read(&path).ok())
+                    .flatten()
                     .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
                 (escape(path.as_os_str()), text)
             }

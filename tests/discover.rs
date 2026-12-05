@@ -197,6 +197,7 @@ fn reaches_a_name_that_is_not_utf8_by_its_raw_path_and_marks_it() {
         root.path().to_str().unwrap(),
         &Options {
             recursive: true,
+            read_unspellable: true,
             ..Options::default()
         },
     )
@@ -209,5 +210,38 @@ fn reaches_a_name_that_is_not_utf8_by_its_raw_path_and_marks_it() {
             ("pkg-\\xFF/.gitignore".to_owned(), "managed", true),
             ("pkg-\u{FFFD}/.gitignore".to_owned(), "plain", false),
         ]
+    );
+}
+
+/// Unread unless asked: what a file below such a name holds cannot change
+/// how it is listed.
+#[cfg(target_os = "linux")]
+#[test]
+fn reads_a_file_below_a_name_that_is_not_utf8_only_when_asked() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = fresh();
+    let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::write(raw.join(".gitignore"), "# region gitignore-sync\n").unwrap();
+    let kind = |read_unspellable| {
+        find_gitignores(
+            root.path().to_str().unwrap(),
+            &Options {
+                recursive: true,
+                read_unspellable,
+                ..Options::default()
+            },
+        )
+        .into_iter()
+        .map(|f| (f.relative, f.kind.as_str(), f.unspellable))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        kind(false),
+        [("pkg-\\xFF/.gitignore".to_owned(), "plain", true)]
+    );
+    assert_eq!(
+        kind(true),
+        [("pkg-\\xFF/.gitignore".to_owned(), "managed", true)]
     );
 }

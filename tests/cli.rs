@@ -1053,3 +1053,104 @@ fn audit_recursive_leaves_out_a_name_that_is_not_utf8_and_says_so() {
     );
     assert_eq!(report["files"].as_array().unwrap().len(), 2, "{report}");
 }
+
+/// `repo/link/..` names `repo` lexically, wherever `link` points.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recursive_run_walks_the_root_it_resolved_not_the_link_s_parent() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    let other = top.path().join("other");
+    fs::create_dir_all(other.join("child")).unwrap();
+    for dir in [&repo, &other] {
+        fs::create_dir_all(dir).unwrap();
+        let init = bin(dir, &["init", "--stacks=core"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    }
+    std::os::unix::fs::symlink("../other/child", repo.join("link")).unwrap();
+    let raw = repo.join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::copy(repo.join(".gitignore"), raw.join(".gitignore")).unwrap();
+
+    let check = bin(top.path(), &["check", "-r", "repo/link/.."]);
+    let err = stderr(&check);
+    assert_eq!(check.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{err}"
+    );
+    let audit = bin(top.path(), &["audit", "-r", "--json", "repo/link/.."]);
+    let err = stderr(&audit);
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{err}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gitignore_link_to_a_name_that_is_not_utf8_is_neither_created_nor_replaced() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut target = std::ffi::OsString::from("../");
+    target.push(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    target.push("/target");
+    std::os::unix::fs::symlink(&target, repo.join(".gitignore")).unwrap();
+
+    let init = bin(&repo, &["init", "--stacks=core"]);
+    let err = stderr(&init);
+    assert_eq!(init.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
+    assert!(!raw.join("target").exists());
+
+    // Through a second link, onto a file that is there.
+    std::os::unix::fs::symlink(&target, repo.join("hop")).unwrap();
+    fs::remove_file(repo.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink("hop", repo.join(".gitignore")).unwrap();
+    let other = top.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let init = bin(&other, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::copy(other.join(".gitignore"), raw.join("target")).unwrap();
+    let before = fs::read(raw.join("target")).unwrap();
+    for args in [&["add", "tituskirch-skills"][..], &["sync"]] {
+        let run = bin(&repo, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("pkg-\\xFF/target is not valid UTF-8"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(fs::read(raw.join("target")).unwrap(), before, "{args:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn check_recursive_reports_every_file_past_one_that_does_not_parse() {
+    let root = tempfile::tempdir().unwrap();
+    raw_and_lossy(root.path());
+    let valid = root.path().join("z-valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::write(
+        root.path().join(".gitignore"),
+        "# region gitignore-sync\n# stacks: core\n",
+    )
+    .unwrap();
+    let check = bin(root.path(), &["check", "--recursive"]);
+    let out = format!("{}{}", stdout(&check), stderr(&check));
+    assert_eq!(check.status.code(), Some(1), "{out}");
+    assert!(out.contains("unterminated"), "{out}");
+    assert!(
+        out.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{out}"
+    );
+    assert!(out.contains("z-valid/.gitignore is in sync"), "{out}");
+}

@@ -15,6 +15,7 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
             dir,
             &Options {
                 recursive: true,
+                read_unspellable: true,
                 ..Options::default()
             },
         )
@@ -35,12 +36,28 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
                 drifted += 1;
                 continue;
             }
-            let text = read_text(&found.file)?;
+            // One file that cannot be read or parsed fails the check, and
+            // every other file is still checked.
+            let text = match read_text(&found.file) {
+                Ok(text) => text,
+                Err(e) => {
+                    ui::error(&e.to_string());
+                    drifted += 1;
+                    continue;
+                }
+            };
             if newer_than_binary(&found.relative, &text) {
                 drifted += 1;
                 continue;
             }
-            let doc = parse(&text)?;
+            let doc = match parse(&text) {
+                Ok(doc) => doc,
+                Err(e) => {
+                    ui::error(&format!("{}: {e}", found.relative));
+                    drifted += 1;
+                    continue;
+                }
+            };
             let result = reconcile(&doc);
             report(&result);
             let child = found.file.strip_suffix("/.gitignore").unwrap_or(dir);

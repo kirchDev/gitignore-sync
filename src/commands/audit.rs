@@ -15,7 +15,7 @@ use crate::discover::{Found, FoundKind, Options, find_gitignores};
 use crate::gitignore::markers::{DIVIDER, dedup, stacks_line};
 use crate::gitignore::{Document, parse, reconcile};
 use crate::io::{not_utf8, read_text};
-use crate::js::{basename, dirname, locale_compare, trim};
+use crate::js::{basename, dirname, locale_compare, normalize, trim};
 use crate::templates::{curated_stacks, current_template};
 use crate::ui::{self, bold, dim};
 
@@ -139,7 +139,8 @@ pub fn run(args: Args<'_>) -> Outcome {
         .into_iter()
         .filter(|d| !d.is_empty())
         .filter(|d| {
-            let ok = Path::new(d).is_dir();
+            // The directory discovery walks: `link/..` resolved lexically.
+            let ok = Path::new(&normalize(d)).is_dir();
             if !ok {
                 ui::warn(&format!("Not a directory, skipped: {d}"));
             }
