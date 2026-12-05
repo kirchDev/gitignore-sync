@@ -121,24 +121,25 @@ test('imports a literal rule named like an inherited object property', () => {
 });
 
 test('copies the pinned bytes whatever the checkout converted', () => {
-  const pin = fixture('pin');
+  // A template of the fixture's own, LF only and in a known family, so the
+  // conversion is shown whatever line endings the vendored pin's files have.
+  const probe = { path: 'CMake.gitignore', text: 'probe-a\nprobe-b\n' };
+  const pin = fixture('pin', { [probe.path]: probe.text });
   const clone = join(scratch, 'crlf');
   execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=true', pin, clone]);
-  const expected = files(VENDORED).filter((f) => f.path !== 'SOURCE.md');
-  // Any pinned file with a line ending shows the conversion; which one
-  // depends on the pin.
-  const probe = expected.find(
-    (f) => !f.link && readFileSync(join(VENDORED, f.path)).includes('\n')
+  assert.equal(
+    readFileSync(join(clone, probe.path), 'utf8'),
+    'probe-a\r\nprobe-b\r\n',
+    'the checkout converts line endings'
   );
-  assert.ok(probe, 'a pinned file has a line ending');
-  const checkout = readFileSync(join(clone, probe.path), 'utf8');
-  assert.ok(checkout.includes('\r\n'), 'the checkout converts line endings');
   const out = target('crlf');
   importClone(clone, out);
-  assert.deepEqual(
-    files(out.copy).filter((f) => f.path !== 'SOURCE.md'),
-    expected
-  );
+  assert.equal(readFileSync(join(out.copy, probe.path), 'utf8'), probe.text);
+  // The rest of the pinned tree, byte for byte and link for link.
+  const rest = (dir: string) =>
+    files(dir).filter((f) => f.path !== 'SOURCE.md' && f.path !== probe.path);
+  const expected = rest(VENDORED);
+  assert.deepEqual(rest(out.copy), expected);
   for (const { path, link } of expected) {
     const want = join(VENDORED, path);
     const got = join(out.copy, path);
