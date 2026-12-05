@@ -81,8 +81,17 @@ fn audit_file(found: &Found, label: String) -> Result<Row, super::Failure> {
             section.version = current.version;
         }
     }
+    // The header is swapped for the curated stacks, which would drop an
+    // imported block unread: its lines are input like hand-written ones.
+    let curated = curated_stacks();
+    let (kept, imported): (Vec<_>, Vec<_>) = std::mem::take(&mut doc.sections)
+        .into_iter()
+        .partition(|s| curated.contains(&s.stack.as_str()) || current_template(&s.stack).is_none());
+    doc.sections = kept;
+    doc.free_zone
+        .extend(imported.into_iter().flat_map(|s| s.lines));
     let result = reconcile(&Document {
-        header: vec![stacks_line(&curated_stacks()), DIVIDER.to_owned()],
+        header: vec![stacks_line(&curated), DIVIDER.to_owned()],
         has_region: true,
         ..doc
     });

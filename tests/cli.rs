@@ -613,3 +613,30 @@ fn a_second_sync_leaves_an_empty_covered_block_alone() {
     let check = bin(dir.path(), &["check"]);
     assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
 }
+
+/// What `audit` leaves over in a repo whose `.gitignore` is `text`.
+fn audit_leftovers(text: &str) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), text).unwrap();
+    let out = bin(dir.path(), &["audit", "--json", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    report["files"][0]["leftovers"].clone()
+}
+
+#[test]
+fn audit_measures_an_imported_block_s_lines_like_hand_written_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=te-x"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let managed = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let plain: String = current_template("te-x")
+        .unwrap()
+        .lines
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let leftovers = audit_leftovers(&managed);
+    assert!(leftovers.as_array().unwrap().len() > 100, "{leftovers}");
+    assert_eq!(leftovers, audit_leftovers(&plain));
+}
