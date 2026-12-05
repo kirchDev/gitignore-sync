@@ -33,7 +33,8 @@ rewriting them.
   and template where github/gitignore has one for the same thing
   (`Global/VisualStudioCode` is `vscode`).
 - **Pinned and vendored.** `pnpm templates:import` copies a clone at one
-  commit into `templates/github/` — byte for byte, links as their relative
+  commit into `templates/github/` — byte for byte as git stores them, read
+  from the commit's tree rather than the checkout, links as their relative
   upstream target, with its CC0 licence and the repository and commit — and writes `templates/imported.json`, which the
   binary embeds. Neither is edited by hand. A template that changed on a later
   import is a new version
