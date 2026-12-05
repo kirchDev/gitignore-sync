@@ -475,6 +475,8 @@ const NAMES: Record<string, string> = {
   GitHubPages: 'github-pages',
   GNOMEShellExtension: 'gnome-shell-extension',
   IGORPro: 'igor-pro',
+  // The template's own header names Infor CRM; the file says CMS.
+  InforCMS: 'infor-crm',
   KiCad: 'kicad',
   LabVIEW: 'labview',
   LangChain: 'langchain',
@@ -488,6 +490,7 @@ const NAMES: Record<string, string> = {
   NasaSpecsIntact: 'nasa-specsintact',
   NetBeans: 'netbeans',
   NotepadPP: 'notepadpp',
+  OhMyOpenAgent: 'oh-my-openagent',
   OpenCart: 'opencart',
   OpenSSL: 'openssl',
   PlatformIO: 'platformio',

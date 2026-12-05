@@ -181,6 +181,9 @@ fn names_imported_stacks_in_lowercase_kebab_case() {
         ("CodeIgniter.gitignore", "codeigniter"),
         ("community/DotNet/core.gitignore", "dotnet-core"),
         ("LangChain.gitignore", "langchain"),
+        ("Global/OhMyOpenAgent.gitignore", "oh-my-openagent"),
+        // The template's own header names Infor CRM.
+        ("community/DotNet/InforCMS.gitignore", "infor-crm"),
     ] {
         let source = current_template(stack).and_then(|t| t.source);
         assert_eq!(source.map(|s| s.path), Some(path), "{stack}");

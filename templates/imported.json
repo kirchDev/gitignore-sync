@@ -2759,7 +2759,7 @@
       ]
     },
     {
-      "stack": "infor-cms",
+      "stack": "infor-crm",
       "path": "community/DotNet/InforCMS.gitignore",
       "family": "framework",
       "versions": [
@@ -5223,7 +5223,7 @@
       ]
     },
     {
-      "stack": "oh-my-open-agent",
+      "stack": "oh-my-openagent",
       "path": "Global/OhMyOpenAgent.gitignore",
       "family": "tool",
       "versions": [
