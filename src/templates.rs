@@ -610,32 +610,158 @@ pub struct Resolved {
 /// their lines and dropping a stack hands its lines to the next one. A block
 /// whose every line is covered resolves to no lines, and stays.
 pub fn resolve<S: AsRef<str>>(declared: &[S]) -> Vec<Resolved> {
-    let wanted: std::collections::HashSet<&str> = declared.iter().map(AsRef::as_ref).collect();
-    let mut owner: HashMap<&'static str, &'static str> = HashMap::new();
-    let mut resolved = Vec::new();
-    for entry in &registry().entries {
-        if !wanted.contains(entry.stack) {
+    let rank: HashMap<&str, usize> = registry()
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.stack, i))
+        .collect();
+    let mut blocks: Vec<(usize, &'static Template)> = Vec::new();
+    for stack in declared {
+        let stack = stack.as_ref();
+        if blocks.iter().any(|(_, t)| t.stack == stack) {
             continue;
         }
-        let Some(template) = entry.versions.last() else {
-            continue;
-        };
-        let mut lines = Vec::new();
-        let mut covered = Vec::new();
-        for &line in template.lines {
-            match owner.get(line) {
-                Some(&by) => covered.push(Covered { line, by }),
-                None => {
-                    owner.insert(line, entry.stack);
-                    lines.push(line);
+        if let (Some(&r), Some(template)) = (rank.get(stack), current_template(stack)) {
+            blocks.push((r, template));
+        }
+    }
+    let placed = place(
+        &blocks
+            .iter()
+            .map(|&(r, t)| (t.stack, r, t.lines))
+            .collect::<Vec<_>>(),
+    );
+    let mut resolved: Vec<(usize, Resolved)> = blocks
+        .iter()
+        .zip(placed)
+        .map(|(&(r, template), (lines, covered))| {
+            (
+                r,
+                Resolved {
+                    template,
+                    lines,
+                    covered,
+                },
+            )
+        })
+        .collect();
+    resolved.sort_by_key(|(r, _)| *r);
+    resolved.into_iter().map(|(_, r)| r).collect()
+}
+
+/// What each block renders, for `(stack, registry rank, template lines)` in
+/// the order the blocks stand in the file.
+///
+/// A shared line belongs to the declared stack first in registry order, and
+/// another block leaves its copy out only where that cannot change git's last
+/// match: when the owner's copy comes later in the file, or when no line of
+/// the other sign (`!` or not) stands between the two. Of a line a template
+/// repeats, only its last copy counts.
+fn place(
+    blocks: &[(&'static str, usize, &[&'static str])],
+) -> Vec<(Vec<&'static str>, Vec<Covered>)> {
+    let own: Vec<Vec<&'static str>> = blocks
+        .iter()
+        .map(|(_, _, lines)| {
+            let mut kept = Vec::new();
+            for (i, &line) in lines.iter().enumerate() {
+                if !lines[i + 1..].contains(&line) {
+                    kept.push(line);
                 }
             }
+            kept
+        })
+        .collect();
+    // Every copy in file order, and how many `!` lines precede each position.
+    let mut negations_before = vec![0];
+    let mut at: HashMap<(usize, &str), usize> = HashMap::new();
+    for (b, lines) in own.iter().enumerate() {
+        for &line in lines {
+            at.insert((b, line), negations_before.len() - 1);
+            let last = *negations_before.last().unwrap_or(&0);
+            negations_before.push(last + usize::from(line.starts_with('!')));
         }
-        resolved.push(Resolved {
-            template,
-            lines,
-            covered,
-        });
     }
-    resolved
+    let mut owner: HashMap<&str, usize> = HashMap::new();
+    for (b, lines) in own.iter().enumerate() {
+        for &line in lines {
+            let first = owner.entry(line).or_insert(b);
+            if blocks[b].1 < blocks[*first].1 {
+                *first = b;
+            }
+        }
+    }
+    own.iter()
+        .enumerate()
+        .map(|(b, lines)| {
+            let mut rendered = Vec::new();
+            let mut covered = Vec::new();
+            for &line in lines {
+                let o = owner[line];
+                let (p, q) = (at[&(b, line)], at[&(o, line)]);
+                let between = |from: usize, to: usize| {
+                    let negations = negations_before[to] - negations_before[from + 1];
+                    if line.starts_with('!') {
+                        to - from - 1 - negations
+                    } else {
+                        negations
+                    }
+                };
+                if o != b && (q > p || between(q, p) == 0) {
+                    covered.push(Covered {
+                        line,
+                        by: blocks[o].0,
+                    });
+                } else {
+                    rendered.push(line);
+                }
+            }
+            (rendered, covered)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_last_copy_of_a_line_a_template_repeats() {
+        let template = ["*.gis-cache", "!keep.gis-cache", "*.gis-cache"];
+        let placed = place(&[("gis", 0, &template)]);
+        assert_eq!(placed[0].0, ["!keep.gis-cache", "*.gis-cache"]);
+        assert!(placed[0].1.is_empty());
+    }
+
+    #[test]
+    fn keeps_a_shared_line_a_negation_stands_before() {
+        // The negation is the later block's own.
+        let placed = place(&[
+            ("a", 0, &["*.x", "*.y"]),
+            ("b", 1, &["*.y", "!keep.x", "*.x"]),
+        ]);
+        assert_eq!(placed[1].0, ["!keep.x", "*.x"]);
+        assert_eq!(
+            placed[1].1,
+            [Covered {
+                line: "*.y",
+                by: "a"
+            }]
+        );
+        // The negation is the owner's, after its copy.
+        let placed = place(&[("a", 0, &["*.x", "!keep.x"]), ("b", 1, &["*.x"])]);
+        assert_eq!(placed[1].0, ["*.x"]);
+    }
+
+    #[test]
+    fn leaves_out_a_copy_the_owner_s_later_copy_overrides() {
+        // `b` stands first in the file, `a` first in the registry.
+        let placed = place(&[("b", 1, &["!keep.x", "*.x"]), ("a", 0, &["*.x", "!keep.x"])]);
+        assert_eq!(placed[0].0, Vec::<&str>::new());
+        assert_eq!(placed[1].0, ["*.x", "!keep.x"]);
+        // A positive line between keeps the later copy of a negation.
+        let placed = place(&[("a", 0, &["!keep.x", "*.x"]), ("b", 1, &["!keep.x"])]);
+        assert_eq!(placed[1].0, ["!keep.x"]);
+    }
 }
