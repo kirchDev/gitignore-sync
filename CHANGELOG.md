@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/kirchDev/gitignore-sync/compare/v0.7.1...v0.7.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update dependencies and reconcile the repo's docs and config ([#60](https://github.com/kirchDev/gitignore-sync/issues/60)) ([24a9247](https://github.com/kirchDev/gitignore-sync/commit/24a9247c2f804f0f10f9cbf4d7bb5665f53317b9))
+
 ## [0.7.1](https://github.com/kirchDev/gitignore-sync/compare/v0.7.0...v0.7.1) (2026-12-04)
 
 
