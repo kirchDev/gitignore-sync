@@ -313,6 +313,12 @@ fn unignores_no_other_vscode_file_in_an_imported_stack() {
         ] {
             assert!(!rendered.contains(&line), "{line} with {header:?}");
         }
+        // Nor does the later block take back an exception `vscode` keeps.
+        let later = resolve(&header)
+            .into_iter()
+            .find(|r| r.template.stack != "vscode")
+            .unwrap();
+        assert!(!later.lines.contains(&".vscode/*"), "{header:?}");
     }
 }
 
