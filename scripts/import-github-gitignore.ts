@@ -26,15 +26,14 @@
 
 import { execFileSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
+  mkdirSync,
   readFileSync,
-  readdirSync,
   rmSync,
-  statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,9 +75,18 @@ const BALLAST: Record<string, string> = {
  */
 const VSCODE_SHARED = new Set(['extensions.json', 'settings.json', 'mcp.json']);
 
+/**
+ * `table`'s own entry for `key`. Never `in` or a bare index: those also find
+ * what every object inherits, so a rule spelled `constructor` would match.
+ */
+function own<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** Why `line` is never imported, or `undefined` when it is. */
 function ballast(line: string): string | undefined {
-  if (line in BALLAST) return BALLAST[line];
+  const reason = own(BALLAST, line);
+  if (reason !== undefined) return reason;
   const vscode = /^!(?:\/|\*\*\/)?\.vscode\/(.+)$/.exec(line);
   if (vscode && !VSCODE_SHARED.has(vscode[1] ?? '')) {
     return '`.vscode/` exceptions are limited to the files the estate tracks';
@@ -117,7 +125,7 @@ const OURS: Record<string, string> = {
 };
 
 /** The stacks this binary curates itself, from `src/templates.rs`. */
-function curatedStacks(): Set<string> {
+export function curatedStacks(): Set<string> {
   const source = readFileSync(join(root, 'src/templates.rs'), 'utf8');
   return new Set(
     [...source.matchAll(/^ {4}\(\s*"([a-z0-9-]+)",/gm)].map((m) => m[1] ?? '')
@@ -515,8 +523,8 @@ const NAMES: Record<string, string> = {
  * a brand in `NAMES` keeps its own spelling.
  */
 function kebab(name: string): string {
-  const own = NAMES[name];
-  if (own !== undefined) return own;
+  const spelled = own(NAMES, name);
+  if (spelled !== undefined) return spelled;
   return name
     .replaceAll('++', 'pp')
     .replaceAll('#', 'sharp')
@@ -540,15 +548,55 @@ type Data = {
   stacks: Stack[];
 };
 
-function templates(dir: string, base = dir): string[] {
-  return readdirSync(dir)
-    .toSorted()
-    .flatMap((name) => {
-      const path = join(dir, name);
-      if (name.startsWith('.')) return [];
-      if (statSync(path).isDirectory()) return templates(path, base);
-      return name.endsWith('.gitignore') ? [relative(base, path)] : [];
-    });
+type Entry = { mode: string; object: string };
+type Tree = {
+  entries: Map<string, Entry>;
+  bytes: (path: string) => Buffer;
+  resolve: (path: string) => string;
+};
+
+const LINK = '120000';
+
+/**
+ * The pinned commit's files as git stores them, never as the checkout shows
+ * them: `core.autocrlf` or a local edit would otherwise reach the copy.
+ */
+function pinned(clone: string): Tree {
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', clone, ...args], { maxBuffer: 1 << 26 });
+  const entries = new Map<string, Entry>();
+  for (const record of git('ls-tree', '-r', '-z', 'HEAD')
+    .toString('utf8')
+    .split('\0')) {
+    const tab = record.indexOf('\t');
+    if (tab === -1) continue;
+    const [mode = '', , object = ''] = record.slice(0, tab).split(' ');
+    entries.set(record.slice(tab + 1), { mode, object });
+  }
+  const bytes = (path: string): Buffer => {
+    const entry = entries.get(path);
+    if (!entry) throw new Error(`${path} is not in the pinned tree`);
+    return git('cat-file', 'blob', entry.object);
+  };
+  // A link's blob is its target, relative to the link's own directory.
+  const resolve = (path: string, hops = 0): string => {
+    if (entries.get(path)?.mode !== LINK) return path;
+    if (hops > 8) throw new Error(`${path} links in a loop`);
+    const target = bytes(path).toString('utf8');
+    return resolve(posix.join(posix.dirname(path), target), hops + 1);
+  };
+  return { entries, bytes, resolve };
+}
+
+/** The templates in the tree, outside any dot directory. */
+function templates(tree: Tree): string[] {
+  return [...tree.entries.keys()]
+    .filter(
+      (p) =>
+        p.endsWith('.gitignore') &&
+        !p.split('/').some((segment) => segment.startsWith('.'))
+    )
+    .toSorted();
 }
 
 /**
@@ -581,7 +629,7 @@ function qualified(path: string, segments: number): string | undefined {
  * then it is qualified with its parent directory — the deeper template first,
  * both on a tie — and with the next one up while that is taken too.
  */
-function names(
+export function names(
   paths: string[],
   curated: Set<string>,
   shipped: Map<string, string>
@@ -624,7 +672,8 @@ function names(
     owners.set(name, (owners.get(name) ?? new Set()).add(path));
   }
   const twice = [...owners].filter(([, held]) => held.size > 1);
-  const ours = [...named.values()].filter((n) => curated.has(n));
+  // A retired path's name counts too: it is still in files out there.
+  const ours = [...owners.keys()].filter((n) => curated.has(n));
   if (twice.length > 0 || ours.length > 0) {
     throw new Error(
       `stack names are not unique: ${[...twice.map(([n]) => n), ...ours].join(', ')}`
@@ -633,13 +682,18 @@ function names(
   return named;
 }
 
-function main(): void {
-  const clone = process.argv[2];
-  if (!clone || !existsSync(join(clone, '.git'))) {
-    throw new Error(
-      'usage: import-github-gitignore.ts <github/gitignore clone>'
-    );
-  }
+/** Where an import writes, and the stacks it must leave to us. */
+export type Target = { copy: string; data: string; curated: Set<string> };
+
+/**
+ * Imports the commit `clone` has checked out into `target`, keeping what
+ * `target.data` already shipped. Returns the stack and changed counts.
+ */
+export function importClone(
+  clone: string,
+  target: Target
+): { stacks: number; changed: number; commit: string } {
+  const { copy, data: dataPath, curated } = target;
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8' }).trim();
   if (git('status', '--porcelain') !== '') {
@@ -650,17 +704,19 @@ function main(): void {
   const commit = git('rev-parse', 'HEAD');
   const date = git('show', '-s', '--format=%cs', 'HEAD');
 
-  const curated = curatedStacks();
-  const all = templates(clone);
+  const tree = pinned(clone);
+  const all = templates(tree);
   const id = (p: string) => p.replace(/\.gitignore$/, '');
-  const imported = all.filter((p) => !(id(p) in EXCLUDED || id(p) in OURS));
+  const imported = all.filter(
+    (p) => own(EXCLUDED, id(p)) === undefined && own(OURS, id(p)) === undefined
+  );
   const unknown = Object.entries(OURS).filter(([, s]) => !curated.has(s));
   if (unknown.length > 0) {
     throw new Error(
       `OURS names stacks we do not ship: ${unknown.map(([, s]) => s).join(', ')}`
     );
   }
-  const unclassified = imported.filter((p) => !(id(p) in FAMILY));
+  const unclassified = imported.filter((p) => own(FAMILY, id(p)) === undefined);
   if (unclassified.length > 0) {
     throw new Error(
       `no family for ${unclassified.map(id).join(', ')} — add them to FAMILY`
@@ -682,8 +738,8 @@ function main(): void {
     );
   }
 
-  const previous: Data | undefined = existsSync(DATA)
-    ? (JSON.parse(readFileSync(DATA, 'utf8')) as Data)
+  const previous: Data | undefined = existsSync(dataPath)
+    ? (JSON.parse(readFileSync(dataPath, 'utf8')) as Data)
     : undefined;
   const byPath = new Map(previous?.stacks.map((s) => [s.path, s]) ?? []);
   const named = names(
@@ -695,7 +751,7 @@ function main(): void {
 
   const stacks: Stack[] = imported.map((path) => {
     const stack = named.get(path) ?? '';
-    const lines = patterns(readFileSync(join(clone, path), 'utf8'));
+    const lines = patterns(tree.bytes(tree.resolve(path)).toString('utf8'));
     const before = byPath.get(path);
     const versions = [...(before?.versions ?? [])];
     const last = versions.at(-1);
@@ -704,20 +760,27 @@ function main(): void {
       changed += 1;
     }
     byPath.delete(path);
-    return { stack, path, family: FAMILY[id(path)] as Family, versions };
+    return { stack, path, family: own(FAMILY, id(path)) as Family, versions };
   });
   // Gone upstream, still named in files out there: keep every version.
   stacks.push(...byPath.values());
   stacks.sort((a, b) => (a.stack < b.stack ? -1 : a.stack > b.stack ? 1 : 0));
 
-  rmSync(COPY, { recursive: true, force: true });
-  for (const path of all) {
+  rmSync(copy, { recursive: true, force: true });
+  for (const path of [...all, 'LICENSE']) {
+    const dest = join(copy, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    const mode = tree.entries.get(path)?.mode;
     // A link keeps upstream's own, relative target.
-    cpSync(join(clone, path), join(COPY, path), { verbatimSymlinks: true });
+    if (mode === LINK) symlinkSync(tree.bytes(path).toString('utf8'), dest);
+    else {
+      writeFileSync(dest, tree.bytes(path), {
+        mode: mode === '100755' ? 0o755 : 0o644
+      });
+    }
   }
-  cpSync(join(clone, 'LICENSE'), join(COPY, 'LICENSE'));
   writeFileSync(
-    join(COPY, 'SOURCE.md'),
+    join(copy, 'SOURCE.md'),
     [
       '# github/gitignore',
       '',
@@ -732,14 +795,29 @@ function main(): void {
   );
 
   const data: Data = { repository: REPOSITORY, commit, date, stacks };
-  writeFileSync(DATA, `${JSON.stringify(data, null, 2)}\n`);
+  writeFileSync(dataPath, `${JSON.stringify(data, null, 2)}\n`);
+  return { stacks: stacks.length, changed, commit };
+}
+
+function main(): void {
+  const clone = process.argv[2];
+  if (!clone || !existsSync(join(clone, '.git'))) {
+    throw new Error(
+      'usage: import-github-gitignore.ts <github/gitignore clone>'
+    );
+  }
+  const { stacks, changed, commit } = importClone(clone, {
+    copy: COPY,
+    data: DATA,
+    curated: curatedStacks()
+  });
   execFileSync('pnpm', ['exec', 'oxfmt', DATA, join(COPY, 'SOURCE.md')], {
     cwd: root,
     stdio: 'inherit'
   });
   console.log(
-    `Imported ${stacks.length} stacks from ${commit.slice(0, 7)}; ${changed} new or changed.`
+    `Imported ${stacks} stacks from ${commit.slice(0, 7)}; ${changed} new or changed.`
   );
 }
 
-main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
