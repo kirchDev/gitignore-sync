@@ -27,13 +27,18 @@ declares the new stack — and nothing would tell them.
 
 ## Decision
 
-- Where a declared stack's newest version gives up a line — present in the
-  version just before it, absent from the newest — that another stack's newest
-  version carries, `check` and `sync` name that stack and the command that adds
-  it (`gitignore-sync add tituskirch-skills`, with `--dir` and the directory
-  when it is not the one the command ran in). Only the newest transition
-  counts: the hint stands while `agents@v4` is newest, and a later version
-  that hands nothing over ends it.
+- Where a declared stack gives up a line — present in the version its block's
+  marker names or any later one, absent from the newest — that another stack's
+  newest version carries, `check` and `sync` name that stack and the command
+  that adds it (`gitignore-sync add tituskirch-skills`). Every handover
+  between the marker and the newest counts, so a block on `agents@v3` hears of
+  v4's even after a v5 ships, while one on v4 does not. A block already on the
+  newest version counts the newest transition: the hint stands while
+  `agents@v4` is newest.
+- When the directory is not the one the command ran in, the command carries
+  it as `--dir=<path>`: absolute, resolved the way the command resolves it
+  (`..` lexically, then symlinks), shell-quoted, and in the `=` form so a
+  directory starting with `-` is never read as a flag.
 - Only when that stack's committed marker is in the repository and the header
   does not declare it. The marker is a `repo` fingerprint's own file, checked
   by name — for `tituskirch-skills` a file, never a directory of that name; a
