@@ -1,0 +1,620 @@
+#!/usr/bin/env node
+
+/**
+ * Imports github/gitignore as stacks (ADR-0015).
+ *
+ *   node scripts/import-github-gitignore.ts <path to a github/gitignore clone>
+ *
+ * Run it as `pnpm templates:import <clone>`, with the clone checked out at
+ * the commit to pin. It writes two things, and neither is ever edited by
+ * hand:
+ *
+ *   - `templates/github/` — the clone's templates byte for byte, its CC0
+ *     licence, and `SOURCE.md` naming the repository and the commit.
+ *   - `templates/imported.json` — what the binary embeds: every imported
+ *     stack with every version it has ever shipped.
+ *
+ * A template whose lines changed since the last import gets a new version;
+ * every earlier version stays (ADR-0005). A template that disappeared
+ * upstream keeps its versions too, because files out there still name them.
+ *
+ * What is imported of a template is its pattern lines, as written: comments
+ * and blank lines stay in the copy, the lines on `BALLAST` stay out, and a
+ * line repeated within one template is kept once. Trailing spaces git itself
+ * ignores are dropped, so a line renders as git reads it.
+ */
+
+import { execFileSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const COPY = join(root, 'templates/github');
+const DATA = join(root, 'templates/imported.json');
+const REPOSITORY = 'https://github.com/github/gitignore';
+
+/**
+ * Lines never imported, whichever template carries them. Generic patterns
+ * belong to the project's own rules or to the stack of the tool that writes
+ * them, and the rest are files meant to be committed or a reach-around of a
+ * rule our own stacks keep.
+ */
+const BALLAST: Record<string, string> = {
+  '*.log': 'generic: every tool writes logs; `node` and the free zone carry it',
+  '*.bak': 'generic backup suffix, not any one tool’s output',
+  '*.tmp': 'generic temporary suffix, not any one tool’s output',
+  '*.jar': 'the Gradle and Maven wrapper jars are committed',
+  'composer.lock':
+    'a project decision: a library ignores it, an app commits it',
+  '.terraform.lock.hcl': 'meant to be committed',
+  'Chart.lock': 'meant to be committed',
+  '*.py[cod]': 'CPython writes bytecode into `__pycache__/` since 3.2',
+  '.vscode': 'a bare editor directory disables the `vscode` stack’s exceptions',
+  '.vscode/':
+    'a bare editor directory disables the `vscode` stack’s exceptions',
+  '.idea': 'a bare editor directory leaves no room for `!` exceptions',
+  '.idea/': 'a bare editor directory leaves no room for `!` exceptions'
+};
+
+/** Templates never imported, by path without `.gitignore`. */
+const EXCLUDED: Record<string, string> = {
+  Java: 'what a JVM repository ignores follows its build tool: `gradle`, `maven`'
+};
+
+/**
+ * Templates for a stack we already ship. Ours keeps its name and its
+ * template, and the upstream one is not imported. Any other template whose
+ * name one of ours holds is a different stack, and is qualified instead.
+ */
+const OURS: Record<string, string> = {
+  Composer: 'php',
+  'Global/Agents': 'agents',
+  'Global/JetBrains': 'intellij',
+  'Global/Linux': 'linux',
+  'Global/Vim': 'vim',
+  'Global/VisualStudioCode': 'vscode',
+  'Global/Windows': 'windows',
+  'Global/macOS': 'macos',
+  Go: 'go',
+  Gradle: 'gradle',
+  Laravel: 'laravel',
+  Node: 'node',
+  Python: 'python',
+  Rust: 'rust',
+  Terraform: 'tofu',
+  'community/OpenTofu': 'tofu',
+  'community/Tauri': 'tauri'
+};
+
+/** The stacks this binary curates itself, from `src/templates.rs`. */
+function curatedStacks(): Set<string> {
+  const source = readFileSync(join(root, 'src/templates.rs'), 'utf8');
+  return new Set(
+    [...source.matchAll(/^ {4}\(\s*"([a-z0-9-]+)",/gm)].map((m) => m[1] ?? '')
+  );
+}
+
+const FAMILIES = [
+  'language',
+  'framework',
+  'game engine',
+  'build tool',
+  'editor and IDE',
+  'tool',
+  'application',
+  'operating system'
+] as const;
+type Family = (typeof FAMILIES)[number];
+
+/** What `edit` groups a stack under. A new upstream template needs a line. */
+const FAMILY: Record<string, Family> = {
+  Actionscript: 'language',
+  Ada: 'language',
+  AdventureGameStudio: 'game engine',
+  Agda: 'language',
+  Android: 'framework',
+  Angular: 'framework',
+  AppEngine: 'framework',
+  AppceleratorTitanium: 'framework',
+  ArchLinuxPackages: 'tool',
+  Autotools: 'build tool',
+  Ballerina: 'language',
+  'C++': 'language',
+  C: 'language',
+  CFWheels: 'framework',
+  CMake: 'build tool',
+  CUDA: 'language',
+  CakePHP: 'framework',
+  ChefCookbook: 'tool',
+  Clojure: 'language',
+  CodeIgniter: 'framework',
+  CommonLisp: 'language',
+  Concrete5: 'framework',
+  Coq: 'language',
+  CraftCMS: 'framework',
+  D: 'language',
+  DM: 'language',
+  Dart: 'language',
+  Delphi: 'language',
+  Deno: 'language',
+  Dotnet: 'language',
+  Drupal: 'framework',
+  EPiServer: 'framework',
+  Eagle: 'application',
+  Elisp: 'language',
+  Elixir: 'language',
+  Elm: 'language',
+  Erlang: 'language',
+  ExpressionEngine: 'framework',
+  ExtJs: 'framework',
+  Fancy: 'language',
+  Finale: 'application',
+  Firebase: 'tool',
+  FlaxEngine: 'game engine',
+  Flutter: 'framework',
+  ForceDotCom: 'framework',
+  Fortran: 'language',
+  FuelPHP: 'framework',
+  GWT: 'framework',
+  Gcov: 'tool',
+  GitBook: 'tool',
+  GitHubPages: 'tool',
+  Gleam: 'language',
+  'Global/AL': 'language',
+  'Global/Anjuta': 'editor and IDE',
+  'Global/Ansible': 'tool',
+  'Global/Archives': 'tool',
+  'Global/Backup': 'tool',
+  'Global/Bazaar': 'tool',
+  'Global/BricxCC': 'editor and IDE',
+  'Global/CVS': 'tool',
+  'Global/Calabash': 'tool',
+  'Global/Cloud9': 'editor and IDE',
+  'Global/CodeKit': 'tool',
+  'Global/Cursor': 'editor and IDE',
+  'Global/DartEditor': 'editor and IDE',
+  'Global/Diff': 'tool',
+  'Global/Dreamweaver': 'editor and IDE',
+  'Global/Dropbox': 'tool',
+  'Global/Eclipse': 'editor and IDE',
+  'Global/EiffelStudio': 'editor and IDE',
+  'Global/Emacs': 'editor and IDE',
+  'Global/Ensime': 'editor and IDE',
+  'Global/Espresso': 'editor and IDE',
+  'Global/FlexBuilder': 'editor and IDE',
+  'Global/GPG': 'tool',
+  'Global/Images': 'tool',
+  'Global/JDeveloper': 'editor and IDE',
+  'Global/JEnv': 'tool',
+  'Global/KDevelop4': 'editor and IDE',
+  'Global/Kate': 'editor and IDE',
+  'Global/Lazarus': 'editor and IDE',
+  'Global/Lefthook': 'tool',
+  'Global/LibreOffice': 'application',
+  'Global/LyX': 'application',
+  'Global/MATLAB': 'language',
+  'Global/Mercurial': 'tool',
+  'Global/Metals': 'editor and IDE',
+  'Global/MicrosoftOffice': 'application',
+  'Global/Momentics': 'editor and IDE',
+  'Global/MonoDevelop': 'editor and IDE',
+  'Global/NetBeans': 'editor and IDE',
+  'Global/Ninja': 'build tool',
+  'Global/NotepadPP': 'editor and IDE',
+  'Global/Octave': 'language',
+  'Global/OhMyOpenAgent': 'tool',
+  'Global/Otto': 'tool',
+  'Global/PSoCCreator': 'editor and IDE',
+  'Global/Patch': 'tool',
+  'Global/PlatformIO': 'build tool',
+  'Global/PuTTY': 'tool',
+  'Global/Redcar': 'editor and IDE',
+  'Global/Redis': 'tool',
+  'Global/SBT': 'build tool',
+  'Global/STM32CubeIDE': 'editor and IDE',
+  'Global/SVN': 'tool',
+  'Global/SlickEdit': 'editor and IDE',
+  'Global/Stata': 'application',
+  'Global/SublimeText': 'editor and IDE',
+  'Global/Syncthing': 'tool',
+  'Global/SynopsysVCS': 'application',
+  'Global/Tags': 'tool',
+  'Global/TextMate': 'editor and IDE',
+  'Global/TortoiseGit': 'tool',
+  'Global/Vagrant': 'tool',
+  'Global/VirtualEnv': 'tool',
+  'Global/Virtuoso': 'application',
+  'Global/WebMethods': 'tool',
+  'Global/Xcode': 'editor and IDE',
+  'Global/XilinxISE': 'application',
+  'Global/Zed': 'editor and IDE',
+  'Global/mise': 'tool',
+  Godot: 'game engine',
+  Grails: 'framework',
+  HIP: 'language',
+  Haskell: 'language',
+  Haxe: 'language',
+  IAR: 'editor and IDE',
+  IGORPro: 'application',
+  Idris: 'language',
+  JBoss: 'framework',
+  JENKINS_HOME: 'tool',
+  Jekyll: 'framework',
+  Joomla: 'framework',
+  Julia: 'language',
+  Katalon: 'tool',
+  KiCad: 'application',
+  Kohana: 'framework',
+  Kotlin: 'language',
+  LabVIEW: 'application',
+  LangChain: 'framework',
+  Lasal: 'editor and IDE',
+  Lean: 'language',
+  Leiningen: 'build tool',
+  LemonStand: 'framework',
+  Lilypond: 'application',
+  Lithium: 'framework',
+  Lua: 'language',
+  Luau: 'language',
+  Magento: 'framework',
+  Maven: 'build tool',
+  Mercury: 'language',
+  MetaProgrammingSystem: 'editor and IDE',
+  ModelSim: 'application',
+  Modelica: 'language',
+  MoonBit: 'language',
+  Nanoc: 'framework',
+  Nestjs: 'framework',
+  Nextjs: 'framework',
+  Nim: 'language',
+  Nix: 'tool',
+  OCaml: 'language',
+  'Objective-C': 'language',
+  Opa: 'language',
+  OpenCart: 'framework',
+  OracleForms: 'application',
+  Packer: 'tool',
+  Perl: 'language',
+  Phalcon: 'framework',
+  PlayFramework: 'framework',
+  Plone: 'framework',
+  Prestashop: 'framework',
+  Processing: 'language',
+  PureScript: 'language',
+  Qooxdoo: 'framework',
+  Qt: 'framework',
+  R: 'language',
+  ROS: 'framework',
+  Racket: 'language',
+  Rails: 'framework',
+  Raku: 'language',
+  ReScript: 'language',
+  RhodesRhomobile: 'framework',
+  Ruby: 'language',
+  Rux: 'language',
+  SCons: 'build tool',
+  'SSDT-sqlproj': 'editor and IDE',
+  Salesforce: 'framework',
+  Sass: 'language',
+  Scala: 'language',
+  Scheme: 'language',
+  Scrivener: 'application',
+  Sdcc: 'language',
+  SeamGen: 'framework',
+  SketchUp: 'application',
+  Smalltalk: 'language',
+  SolidWorks: 'application',
+  'Solidity-Remix': 'editor and IDE',
+  Stella: 'application',
+  SugarCRM: 'framework',
+  Swift: 'language',
+  Symfony: 'framework',
+  SymphonyCMS: 'framework',
+  TeX: 'language',
+  TestComplete: 'tool',
+  Textpattern: 'framework',
+  TouchDesigner: 'application',
+  TurboGears2: 'framework',
+  TwinCAT3: 'editor and IDE',
+  Typo3: 'framework',
+  Unity: 'game engine',
+  UnrealEngine: 'game engine',
+  VBA: 'language',
+  VVVV: 'application',
+  VisualStudio: 'editor and IDE',
+  Waf: 'build tool',
+  WordPress: 'framework',
+  Xojo: 'language',
+  Yeoman: 'tool',
+  Yii: 'framework',
+  ZendFramework: 'framework',
+  Zephir: 'language',
+  Zig: 'language',
+  bun: 'language',
+  'community/AWS/CDK': 'tool',
+  'community/AWS/SAM': 'tool',
+  'community/Alteryx': 'application',
+  'community/AltiumDesigner': 'application',
+  'community/AutoIt': 'language',
+  'community/AutomationStudio': 'editor and IDE',
+  'community/B4X': 'language',
+  'community/Bazel': 'build tool',
+  'community/Beef': 'language',
+  'community/BoxLang/ColdBox': 'framework',
+  'community/CFML/ColdBox': 'framework',
+  'community/DotNet/InforCMS': 'framework',
+  'community/DotNet/Kentico': 'framework',
+  'community/DotNet/Umbraco': 'framework',
+  'community/DotNet/core': 'language',
+  'community/Dotter': 'tool',
+  'community/Elixir/Phoenix': 'framework',
+  'community/Exercism': 'tool',
+  'community/FreeCAD': 'application',
+  'community/GNOME/GNOMEShellExtension': 'framework',
+  'community/Golang/Go.AllowList': 'language',
+  'community/Golang/Hugo': 'framework',
+  'community/Gretl': 'application',
+  'community/HOL': 'language',
+  'community/Hexo': 'framework',
+  'community/Java/JBoss4': 'framework',
+  'community/Java/JBoss6': 'framework',
+  'community/JavaScript/Cordova': 'framework',
+  'community/JavaScript/Expo': 'framework',
+  'community/JavaScript/Hardhat': 'framework',
+  'community/JavaScript/Meteor': 'framework',
+  'community/JavaScript/NWjs': 'framework',
+  'community/JavaScript/Vue': 'framework',
+  'community/LensStudio': 'application',
+  'community/Linux/Flatpak': 'tool',
+  'community/Linux/Snap': 'tool',
+  'community/Logtalk': 'language',
+  'community/MetaTrader5': 'application',
+  'community/Move': 'language',
+  'community/NasaSpecsIntact': 'application',
+  'community/Obsidian/NotesAndCoreConfiguration': 'application',
+  'community/Obsidian/NotesAndExtendedConfiguration': 'application',
+  'community/Obsidian/NotesOnly': 'application',
+  'community/OpenSSL': 'tool',
+  'community/PHP/Bitrix': 'framework',
+  'community/PHP/CodeSniffer': 'tool',
+  'community/PHP/Drupal7': 'framework',
+  'community/PHP/Jigsaw': 'framework',
+  'community/PHP/Magento1': 'framework',
+  'community/PHP/Magento2': 'framework',
+  'community/PHP/Pimcore': 'framework',
+  'community/PHP/ThinkPHP': 'framework',
+  'community/Puppet': 'tool',
+  'community/Python/JupyterNotebooks': 'tool',
+  'community/Python/Nikola': 'framework',
+  'community/Python/RenPy': 'game engine',
+  'community/ROS2': 'framework',
+  'community/Racket': 'language',
+  'community/Red': 'language',
+  'community/SPFx': 'framework',
+  'community/Splunk': 'application',
+  'community/Strapi': 'framework',
+  'community/Terragrunt': 'tool',
+  'community/Toit': 'language',
+  'community/UTAU': 'application',
+  'community/UiPath': 'application',
+  'community/V': 'language',
+  'community/Xilinx': 'application',
+  'community/embedded/AtmelStudio': 'editor and IDE',
+  'community/embedded/IAR_EWARM': 'editor and IDE',
+  'community/embedded/Microchip_MPLAB_X_IDE': 'editor and IDE',
+  'community/embedded/esp-idf': 'framework',
+  'community/embedded/uVision': 'editor and IDE',
+  'community/libogc': 'framework',
+  'ecu.test': 'tool'
+};
+
+/**
+ * Lowercase kebab-case of a name, symbols spelled out: `C++` → `cpp`,
+ * `UnrealEngine` → `unreal-engine`, `CMake` → `cmake`. Only a lowercase
+ * letter followed by a capital starts a new word, so an acronym stays whole.
+ */
+function kebab(name: string): string {
+  return name
+    .replaceAll('++', 'pp')
+    .replaceAll('#', 'sharp')
+    .replaceAll(/([a-z])([A-Z])/g, '$1-$2')
+    .replaceAll(/[^A-Za-z0-9]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '')
+    .toLowerCase();
+}
+
+type Version = { version: number; commit: string; lines: string[] };
+type Stack = {
+  stack: string;
+  path: string;
+  family: Family;
+  versions: Version[];
+};
+type Data = {
+  repository: string;
+  commit: string;
+  date: string;
+  stacks: Stack[];
+};
+
+function templates(dir: string, base = dir): string[] {
+  return readdirSync(dir)
+    .toSorted()
+    .flatMap((name) => {
+      const path = join(dir, name);
+      if (name.startsWith('.')) return [];
+      if (statSync(path).isDirectory()) return templates(path, base);
+      return name.endsWith('.gitignore') ? [relative(base, path)] : [];
+    });
+}
+
+/** The pattern lines of one template, as git reads them. */
+function patterns(text: string): string[] {
+  const seen = new Set<string>();
+  for (const raw of text.split('\n')) {
+    // git drops trailing spaces unless the last one is escaped.
+    const line = raw.replace(/\r$/, '').replace(/(?<!\\) +$/, '');
+    if (line === '' || line.startsWith('#') || line in BALLAST) continue;
+    seen.add(line);
+  }
+  return [...seen];
+}
+
+/**
+ * The stack names, unique. A name ours already holds, or one two templates
+ * would share, is qualified with the template's parent directory — the
+ * deeper template first, both on a tie.
+ */
+function names(paths: string[], curated: Set<string>): Map<string, string> {
+  const named = new Map(
+    paths.map(
+      (p) =>
+        [
+          p,
+          kebab(
+            p
+              .replace(/\.gitignore$/, '')
+              .split('/')
+              .at(-1) ?? p
+          )
+        ] as const
+    )
+  );
+  for (;;) {
+    const holders = new Map<string, string[]>();
+    for (const [path, name] of named) {
+      holders.set(name, [...(holders.get(name) ?? []), path]);
+    }
+    const clash = [...holders].find(
+      ([name, held]) => held.length > 1 || curated.has(name)
+    );
+    if (!clash) return named;
+    const [name, held] = clash;
+    const depth = (p: string) => p.split('/').length;
+    const shallowest = Math.min(...held.map(depth));
+    const qualify = curated.has(name)
+      ? held
+      : held.filter(
+          (p) =>
+            depth(p) > shallowest || held.every((q) => depth(q) === shallowest)
+        );
+    for (const path of qualify) {
+      const parent = path.split('/').at(-2);
+      if (!parent) throw new Error(`cannot qualify ${path} as ${name}`);
+      named.set(path, `${kebab(parent)}-${name}`);
+    }
+  }
+}
+
+function main(): void {
+  const clone = process.argv[2];
+  if (!clone || !existsSync(join(clone, '.git'))) {
+    throw new Error(
+      'usage: import-github-gitignore.ts <github/gitignore clone>'
+    );
+  }
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8' }).trim();
+  if (git('status', '--porcelain') !== '') {
+    throw new Error(
+      `${clone} has uncommitted changes — check out a clean commit`
+    );
+  }
+  const commit = git('rev-parse', 'HEAD');
+  const date = git('show', '-s', '--format=%cs', 'HEAD');
+
+  const curated = curatedStacks();
+  const all = templates(clone);
+  const id = (p: string) => p.replace(/\.gitignore$/, '');
+  const imported = all.filter((p) => !(id(p) in EXCLUDED || id(p) in OURS));
+  const unknown = Object.entries(OURS).filter(([, s]) => !curated.has(s));
+  if (unknown.length > 0) {
+    throw new Error(
+      `OURS names stacks we do not ship: ${unknown.map(([, s]) => s).join(', ')}`
+    );
+  }
+  const unclassified = imported.filter((p) => !(id(p) in FAMILY));
+  if (unclassified.length > 0) {
+    throw new Error(
+      `no family for ${unclassified.map(id).join(', ')} — add them to FAMILY`
+    );
+  }
+  const stale = Object.keys(FAMILY).filter(
+    (k) => !imported.some((p) => id(p) === k)
+  );
+  if (stale.length > 0) {
+    throw new Error(
+      `FAMILY names templates that are not imported: ${stale.join(', ')}`
+    );
+  }
+
+  const previous: Data | undefined = existsSync(DATA)
+    ? (JSON.parse(readFileSync(DATA, 'utf8')) as Data)
+    : undefined;
+  const byPath = new Map(previous?.stacks.map((s) => [s.path, s]) ?? []);
+  const named = names(imported, curated);
+  let changed = 0;
+
+  const stacks: Stack[] = imported.map((path) => {
+    const stack = named.get(path) ?? '';
+    const lines = patterns(readFileSync(join(clone, path), 'utf8'));
+    const before = byPath.get(path);
+    if (before && before.stack !== stack) {
+      throw new Error(
+        `${path} was ${before.stack}, would now be ${stack}: a shipped name never changes`
+      );
+    }
+    const versions = [...(before?.versions ?? [])];
+    const last = versions.at(-1);
+    if (!last || JSON.stringify(last.lines) !== JSON.stringify(lines)) {
+      versions.push({ version: (last?.version ?? 0) + 1, commit, lines });
+      changed += 1;
+    }
+    byPath.delete(path);
+    return { stack, path, family: FAMILY[id(path)] as Family, versions };
+  });
+  // Gone upstream, still named in files out there: keep every version.
+  stacks.push(...byPath.values());
+  stacks.sort((a, b) => (a.stack < b.stack ? -1 : a.stack > b.stack ? 1 : 0));
+
+  rmSync(COPY, { recursive: true, force: true });
+  for (const path of all) {
+    cpSync(join(clone, path), join(COPY, path));
+  }
+  cpSync(join(clone, 'LICENSE'), join(COPY, 'LICENSE'));
+  writeFileSync(
+    join(COPY, 'SOURCE.md'),
+    [
+      '# github/gitignore',
+      '',
+      `A copy of [github/gitignore](${REPOSITORY}) at commit`,
+      `[\`${commit.slice(0, 7)}\`](${REPOSITORY}/tree/${commit}) (${date}),`,
+      'under the CC0 1.0 Universal dedication in `LICENSE`.',
+      '',
+      'Written by `pnpm templates:import` (`scripts/import-github-gitignore.ts`).',
+      'Never edit a file here by hand: import a newer commit instead.',
+      ''
+    ].join('\n')
+  );
+
+  const data: Data = { repository: REPOSITORY, commit, date, stacks };
+  writeFileSync(DATA, `${JSON.stringify(data, null, 2)}\n`);
+  execFileSync('pnpm', ['exec', 'oxfmt', DATA, join(COPY, 'SOURCE.md')], {
+    cwd: root,
+    stdio: 'inherit'
+  });
+  console.log(
+    `Imported ${stacks.length} stacks from ${commit.slice(0, 7)}; ${changed} new or changed.`
+  );
+}
+
+main();

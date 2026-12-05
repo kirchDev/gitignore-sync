@@ -3,7 +3,8 @@ mod common;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gitignore_sync::templates::{
-    all_versions, current_template, known_stacks, stack_order, template_at,
+    FAMILIES, all_versions, curated_stacks, current_template, family, known_stacks, resolve,
+    stack_order, template_at,
 };
 
 fn lines(stack: &str) -> Vec<&'static str> {
@@ -116,11 +117,13 @@ fn has_no_duplicate_lines_within_a_block() {
     }
 }
 
+/// Precedence renders a shared line once, but among the stacks curated here
+/// a collision is a curation mistake: one of them has to own the line.
 #[test]
-fn never_puts_the_same_line_in_two_stacks() {
+fn never_puts_the_same_line_in_two_curated_stacks() {
     let mut owner: HashMap<&str, &str> = HashMap::new();
     let mut collisions = Vec::new();
-    for stack in known_stacks() {
+    for stack in curated_stacks() {
         for line in lines(stack) {
             if let Some(first) = owner.insert(line, stack) {
                 collisions.push(format!("{line} in {first} and {stack}"));
@@ -135,4 +138,139 @@ fn ships_a_template_for_every_stack_in_the_registry() {
     for stack in stack_order() {
         assert!(current_template(stack).is_some(), "{stack}");
     }
+}
+
+#[test]
+fn names_every_stack_once_and_keeps_the_curated_ones_first() {
+    let order = stack_order();
+    let unique: HashSet<&str> = order.iter().copied().collect();
+    assert_eq!(unique.len(), order.len(), "a stack name is taken twice");
+    let curated = curated_stacks();
+    assert_eq!(order[..curated.len()], curated[..]);
+}
+
+#[test]
+fn names_imported_stacks_in_lowercase_kebab_case() {
+    let kebab = |s: &str| {
+        !s.is_empty()
+            && s.split('-').all(|w| {
+                !w.is_empty()
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    };
+    for stack in stack_order() {
+        assert!(kebab(stack), "{stack}");
+    }
+    for (path, stack) in [
+        ("C++.gitignore", "cpp"),
+        ("Objective-C.gitignore", "objective-c"),
+        ("UnrealEngine.gitignore", "unreal-engine"),
+        ("community/PHP/Magento2.gitignore", "magento2"),
+        ("CMake.gitignore", "cmake"),
+        ("VisualStudio.gitignore", "visual-studio"),
+    ] {
+        let source = current_template(stack).and_then(|t| t.source);
+        assert_eq!(source.map(|s| s.path), Some(path), "{stack}");
+    }
+}
+
+#[test]
+fn lets_the_curated_stack_win_over_the_imported_one() {
+    // `Global/VisualStudioCode` is `vscode`: ours, with its exceptions.
+    assert!(current_template("vscode").unwrap().source.is_none());
+    assert!(current_template("visual-studio-code").is_none());
+    for stack in curated_stacks() {
+        assert!(current_template(stack).unwrap().source.is_none(), "{stack}");
+    }
+}
+
+#[test]
+fn imports_maven_but_not_java() {
+    assert!(current_template("maven").is_some());
+    assert!(current_template("java").is_none());
+}
+
+#[test]
+fn ships_the_first_detection_wave() {
+    for stack in [
+        "c",
+        "cpp",
+        "dotnet",
+        "cmake",
+        "visual-studio",
+        "unity",
+        "unreal-engine",
+        "godot",
+    ] {
+        assert!(current_template(stack).is_some(), "{stack}");
+    }
+}
+
+#[test]
+fn records_where_every_imported_version_came_from() {
+    for t in all_versions().filter(|t| t.source.is_some()) {
+        let source = t.source.unwrap();
+        assert_eq!(source.repository, "https://github.com/github/gitignore");
+        assert!(source.path.ends_with(".gitignore"), "{}", t.stack);
+        assert_eq!(source.commit.len(), 40, "{}", t.stack);
+    }
+}
+
+#[test]
+fn never_imports_ballast_or_a_bare_editor_directory() {
+    let ballast = [
+        "*.log",
+        "*.bak",
+        "*.tmp",
+        "*.jar",
+        "composer.lock",
+        ".terraform.lock.hcl",
+        "Chart.lock",
+        "*.py[cod]",
+        ".vscode",
+        ".vscode/",
+        ".idea",
+        ".idea/",
+    ];
+    for t in all_versions().filter(|t| t.source.is_some()) {
+        for line in t.lines {
+            assert!(!ballast.contains(line), "{line} in {}", t.stack);
+            assert!(
+                !line.starts_with('#') && !line.trim().is_empty(),
+                "{}",
+                t.stack
+            );
+        }
+    }
+}
+
+#[test]
+fn groups_every_stack_in_a_family() {
+    for stack in stack_order() {
+        let f = family(stack).unwrap();
+        assert!(FAMILIES.contains(&f), "{stack}: {f}");
+    }
+}
+
+#[test]
+fn renders_a_shared_line_in_the_first_stack_in_registry_order() {
+    // `Fortran.gitignore` is a link to `C++.gitignore`: every line is shared.
+    for header in [["cpp", "fortran"], ["fortran", "cpp"]] {
+        let resolved = resolve(&header);
+        let by: HashMap<&str, _> = resolved.iter().map(|r| (r.template.stack, r)).collect();
+        assert_eq!(by["cpp"].lines, current_template("cpp").unwrap().lines);
+        assert!(by["cpp"].covered.is_empty());
+        assert!(by["fortran"].lines.is_empty());
+        assert!(by["fortran"].covered.iter().all(|c| c.by == "cpp"));
+    }
+    // A curated stack keeps its line against an imported one.
+    let resolved = resolve(&["bun", "node"]);
+    let bun = resolved.iter().find(|r| r.template.stack == "bun").unwrap();
+    assert!(!bun.lines.contains(&"coverage"));
+    assert!(
+        bun.covered
+            .iter()
+            .any(|c| c.line == "coverage" && c.by == "node")
+    );
 }

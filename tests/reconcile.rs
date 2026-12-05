@@ -171,8 +171,8 @@ fn still_reports_the_other_spellings_in_a_smothered_lines_group() {
 #[test]
 fn reports_a_stack_the_binary_ships_no_template_for() {
     assert_eq!(
-        rec(&doc("core, deno", "")).unknown_stacks,
-        strings(&["deno"])
+        rec(&doc("core, made-up", "")).unknown_stacks,
+        strings(&["made-up"])
     );
 }
 
@@ -387,4 +387,23 @@ fn a_users_own_region_is_no_version_marker() {
         "{HEAD}# stacks: core\n{DIV}\n# region core@v1\n.DS_Store\n# region agents@v99\n# endregion\n# endregion\n\n# endregion\n\n{own}"
     );
     assert!(newer_markers(&nested).is_empty());
+}
+
+#[test]
+fn does_not_report_spellings_only_the_managed_blocks_bring_together() {
+    // `node` renders `node_modules`, `bun` renders `node_modules/`: nothing in
+    // the free zone could change either.
+    let r = rec(&doc("core, node, bun", ""));
+    assert!(r.equivalences.iter().all(|e| e.key != "node_modules"));
+    // A free-zone spelling still is.
+    let r = rec(&doc("core, node, bun", "\n# endregion\n/node_modules"));
+    assert!(r.equivalences.iter().any(|e| e.key == "node_modules"));
+}
+
+#[test]
+fn keeps_a_block_whose_every_line_an_earlier_stack_renders() {
+    let r = rec(&doc("core, cpp, fortran", ""));
+    assert_eq!(section_stacks(&r), ["core", "cpp", "fortran"]);
+    assert!(r.document.sections[2].lines.is_empty());
+    assert!(r.rescued.is_empty());
 }

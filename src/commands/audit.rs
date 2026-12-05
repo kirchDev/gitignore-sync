@@ -1,4 +1,5 @@
-//! Measure one or more repos against every stack this binary ships.
+//! Measure one or more repos against every stack curated in this binary —
+//! the imported ones would cover what a new curated stack is measured for.
 //!
 //! The point is not to rewrite anything — it is to answer "what would still
 //! be left over if this repo declared everything?", because that remainder
@@ -15,7 +16,7 @@ use crate::gitignore::markers::{DIVIDER, dedup, stacks_line};
 use crate::gitignore::{Document, parse, reconcile};
 use crate::io::read_text;
 use crate::js::{basename, dirname, locale_compare, trim};
-use crate::templates::{current_template, stack_order};
+use crate::templates::{curated_stacks, current_template};
 use crate::ui::{self, bold, dim};
 
 #[derive(Serialize)]
@@ -81,7 +82,7 @@ fn audit_file(found: &Found, label: String) -> Result<Row, super::Failure> {
         }
     }
     let result = reconcile(&Document {
-        header: vec![stacks_line(&stack_order()), DIVIDER.to_owned()],
+        header: vec![stacks_line(&curated_stacks()), DIVIDER.to_owned()],
         has_region: true,
         ..doc
     });
@@ -263,7 +264,7 @@ pub fn run(args: Args<'_>) -> Outcome {
     ui::log(&format!(
         "\n  {} {}",
         bold(&format!("{} patterns → {} left", t.before, t.after)),
-        dim(&format!("({}% covered by the shipped stacks)", t.percent))
+        dim(&format!("({}% covered by the curated stacks)", t.percent))
     ));
 
     if !report.skipped.is_empty() {
