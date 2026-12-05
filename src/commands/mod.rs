@@ -89,22 +89,22 @@ pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
             marker
         ));
         let mut add = format!("gitignore-sync add {}", handover.to);
-        if !is_working_dir(dir) {
-            add.push_str(&format!(" --dir {}", crate::install::sh_quote(dir)));
+        if let Some(target) = elsewhere(dir) {
+            add.push_str(&format!(" --dir={}", crate::install::sh_quote(&target)));
         }
         crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
     }
 }
 
-/// Whether `dir` is where the command runs, so a printed command needs no
-/// `--dir` to act on it. Unsure counts as elsewhere: a needless `--dir` is
-/// harmless, a missing one edits another repository.
-fn is_working_dir(dir: &str) -> bool {
-    let here = std::env::current_dir().and_then(std::fs::canonicalize);
-    match (here, std::fs::canonicalize(dir)) {
-        (Ok(here), Ok(there)) => here == there,
-        _ => false,
-    }
+/// The directory a command given `dir` acts on, absolute, when it is not
+/// the working directory: `..` first resolved lexically, as the command's
+/// reads and writes do, then symlinks, so a printed `--dir` lands there too.
+fn elsewhere(dir: &str) -> Option<String> {
+    let lexical = crate::js::resolve(dir);
+    let target =
+        std::fs::canonicalize(&lexical).map_or(lexical, |p| p.to_string_lossy().into_owned());
+    let here = std::env::current_dir().and_then(std::fs::canonicalize).ok();
+    (here.as_deref() != Some(std::path::Path::new(&target))).then_some(target)
 }
 
 /// The command that updates this binary, for messages that ask for it.

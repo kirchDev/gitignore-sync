@@ -682,6 +682,38 @@ fn the_hint_s_command_adds_the_stack_where_the_hint_was_found() {
     }
 }
 
+/// The directory a command resolved — `..` lexically, as it reads and
+/// writes, then symlinks — printed absolute in the `=` form, so neither a
+/// link nor a leading `-` sends the suggestion elsewhere.
+#[test]
+fn the_hint_names_the_directory_the_command_resolved() {
+    for (target, child) in [("pkg/link/..", "pkg"), ("-pkg", "-pkg")] {
+        for command in ["check", "sync"] {
+            let root = tempfile::tempdir().unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+            let dir = root.path().join(child);
+            fs::create_dir_all(&dir).unwrap();
+            fs::create_dir_all(root.path().join("sibling")).unwrap();
+            std::os::unix::fs::symlink("../sibling", dir.join("link")).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(&dir, &["init", "--stacks=core,agents"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+            let run = bin(root.path(), &[command, "--", target]);
+            let case = format!("{command} -- {target}");
+            assert_eq!(run.status.code(), Some(0), "{case}: {}", stderr(&run));
+            let canonical = fs::canonicalize(&dir).unwrap();
+            let flag = format!("--dir={}", canonical.display());
+            assert!(stderr(&run).contains(&flag), "{case}: {}", stderr(&run));
+            let added = follow_hint(root.path(), &run);
+            assert_eq!(added.status.code(), Some(0), "{case}: {}", stderr(&added));
+            assert!(header(&dir).contains("tituskirch-skills"), "{case}");
+            assert!(!header(root.path()).contains("tituskirch-skills"), "{case}");
+        }
+    }
+}
+
 #[test]
 fn check_recursive_names_the_stack_for_a_child_repo_too() {
     let root = skills_repo("core");
