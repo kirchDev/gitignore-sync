@@ -22,7 +22,7 @@
 ## Behaviour that must not change
 
 - **Configuration lives in the `.gitignore` itself** — no second config file ([ADR-0001](docs/99.adr/0001-keep-the-configuration-in-the-gitignore-itself.md)). The `# stacks:` header is input, the sections are output; `core` is declared, never rendered implicitly.
-- **Only `init` detects.** `sync` renders from the header alone and `sync --detect` only proposes — adding a `composer.json` must never quietly rewrite a `.gitignore` ([ADR-0003](docs/99.adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence.md)). `init` and `sync` never walk the tree.
+- **Only `init` detects.** `sync` renders from the header alone and `sync --detect` only proposes — adding a `composer.json` must never quietly rewrite a `.gitignore` ([ADR-0003](docs/99.adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence.md)). `init` and `sync` never walk the tree. One exception names, never writes: where a declared stack's newest version gives up a line another stack carries, `check` and `sync` name that stack — only if its committed marker file is present and the header does not declare it — and `check` still exits 0 on that alone ([ADR-0016](docs/99.adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to.md)).
 - **Never drop a hand-written line:** one found inside a managed section moves to the free zone. Dedup removes only exact duplicates; equivalent spellings (`.idea`, `.idea/`, `/.idea`, `.idea/*`) are reported, never merged ([ADR-0004](docs/99.adr/0004-rescue-hand-written-lines-and-report-equivalent-spellings.md)). Every non-blank free-zone line survives verbatim and in order — that is what makes a second `sync` a no-op and `check` usable as a gate.
 - **`edit`, `add` and `remove` only rewrite the `# stacks:` line and re-render.**
 - **`init` and `edit` are interactive, `add` and `remove` their scriptable form.** `init` asks in two steps: confirm the whole proposal, then a multiselect over the rest; answering "no" falls back to picking by hand with nothing pre-ticked. `edit` is the same multiselect over an existing header.
@@ -46,6 +46,7 @@ A stack ships on evidence from the 52 locally cloned `kirchDev` / `TitusKirch` r
 |    52 | `core`, `git`                                                        |
 |    50 | `node`                                                               |
 |    47 | `agents`                                                             |
+|    46 | `tituskirch-skills`                                                  |
 |    11 | `dotenv`                                                             |
 |     8 | `go`                                                                 |
 |     5 | `rust`                                                               |
@@ -61,7 +62,7 @@ Why the zeros: `octane` matches `config/octane.php`, which no clone carries toda
 - **Add a version, never edit one in place** — `reconcile` reads the version the marker names. `tests/templates.rs` fails on a changed locked version and on an unlocked one; run `pnpm templates:lock` after adding one, and treat a diff on an existing entry as a reviewer question. Dropping a very old version is allowed ([ADR-0005](docs/99.adr/0005-version-templates-append-only-behind-a-lock.md)).
 - **No line in two stacks**, and **`core` holds `.DS_Store` only** — enforced by `tests/templates.rs` ([ADR-0006](docs/99.adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store.md)).
 - **Never a bare `.vscode/` or `.idea/`:** `.vscode/*` plus `!` exceptions only for files the estate tracks (`extensions.json`, `settings.json`, `mcp.json`). `intellij` ships none.
-- **`agents` holds machine-local files only** (`settings.local.json`, `.claude/worktrees/`, `.codex/config.toml` from v2, `.tituskirch-skills.local.json` from v3 on the skills' word) — the rest of `.claude/`, `.codex/`, `.opencode/` is committed. Ignore the file, never the directory.
+- **`agents` holds machine-local files only** (`settings.local.json`, `.claude/worktrees/`, `.codex/config.toml` from v2) — the rest of `.claude/`, `.codex/`, `.opencode/` is committed. Ignore the file, never the directory. `.tituskirch-skills.local.json` was in `agents@v3` only; from `agents@v4` it is `tituskirch-skills`', on the skills' word, fingerprinted on the committed `.tituskirch-skills.json`.
 - **`node_modules` and `dist` belong to `node`**, not `core` or `go`; `dist/` and `build/` stay out of `python`.
 - **`octane`, `php@v2` and `laravel@v2` use their installer's or skeleton's exact spelling**, so a fresh install is absorbed rather than reported. `/auth.json`, `.phpactor.json` and `/.phpstan.cache` are `php`'s; `/storage/pail` is the only `storage/` path a template may name; the skeleton's `/.codex`, `/.cursor/`, `/.nova`, `/.zed` are in neither.
 - **Deliberately absent:** `composer.lock`, `.terraform.lock.hcl`, `Chart.lock`, a bare `charts/` (`helm` names `**/charts/*.tgz` only), `*.jar`, `*.py[cod]`, a `java`, `maven` or `prisma` stack ([`docs/1.concepts/4.templates.md`](docs/1.concepts/4.templates.md)).

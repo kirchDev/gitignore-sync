@@ -1,5 +1,5 @@
 use super::report::report;
-use super::{Outcome, newer_than_binary, no_region};
+use super::{Outcome, name_handed_over, newer_than_binary, no_region};
 use crate::discover::{FoundKind, Options, find_gitignores};
 use crate::gitignore::{parse, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore, read_text};
@@ -35,8 +35,11 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
                 drifted += 1;
                 continue;
             }
-            let result = reconcile(&parse(&text)?);
+            let doc = parse(&text)?;
+            let result = reconcile(&doc);
             report(&result);
+            let child = found.file.strip_suffix("/.gitignore").unwrap_or(dir);
+            name_handed_over(child, &doc);
             if render(&result.document) == text {
                 ui::success(&format!("{} is in sync.", found.relative));
             } else {
@@ -64,6 +67,7 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
     }
     let result = reconcile(&doc);
     report(&result);
+    name_handed_over(dir, &doc);
 
     if render(&result.document) != text {
         ui::error(&format!(

@@ -583,3 +583,199 @@ fn a_dangling_link_gets_its_file() {
             .is_symlink()
     );
 }
+
+/// A repo that commits the skills config and declares `agents` only.
+fn skills_repo(declared: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(dir.path(), &["init", &format!("--stacks={declared}")]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    dir
+}
+
+const HINT: &str = "gitignore-sync add tituskirch-skills";
+
+#[test]
+fn check_and_sync_name_the_stack_a_newer_version_hands_a_line_to() {
+    let dir = skills_repo("core,agents");
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+    // In the directory it is about, the command needs no `--dir`.
+    assert!(!stderr(&check).contains("--dir"), "{}", stderr(&check));
+    let before = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let sync = bin(dir.path(), &["sync"]);
+    assert_eq!(sync.status.code(), Some(0), "{}", stderr(&sync));
+    assert!(stderr(&sync).contains(HINT), "{}", stderr(&sync));
+    // Named, never written.
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(before, after);
+    assert!(!after.contains("tituskirch-skills"));
+}
+
+#[test]
+fn the_hint_needs_the_committed_config_and_an_undeclared_stack() {
+    let dir = skills_repo("core,agents,tituskirch-skills");
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+}
+
+/// Runs the `Add it:` command a run printed, from `cwd`, the way a shell
+/// would, with this build standing in for `gitignore-sync`.
+fn follow_hint(cwd: &Path, out: &Output) -> Output {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let args = command.strip_prefix("gitignore-sync ").unwrap();
+    Command::new("sh")
+        .arg("-c")
+        .arg(format!("\"$0\" {args}"))
+        .arg(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .current_dir(cwd)
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .expect("runs the hint")
+}
+
+/// The words of the `Add it:` command a run printed, as a shell splits and
+/// unquotes them.
+fn hint_words(out: &Output) -> Vec<String> {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let words = Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\n' {command}"))
+        .output()
+        .expect("splits the hint");
+    String::from_utf8(words.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn header(dir: &Path) -> String {
+    let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
+    text.lines()
+        .find(|l| l.starts_with("# stacks:"))
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_hint_s_command_adds_the_stack_where_the_hint_was_found() {
+    for args in [
+        &["check", "--recursive"][..],
+        &["check", "pkg with space"],
+        &["sync", "pkg with space"],
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let init = bin(root.path(), &["init", "--stacks=core"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        let child = root.path().join("pkg with space");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+        let init = bin(&child, &["init", "--stacks=core,agents"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+        let run = bin(root.path(), args);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {}", stderr(&run));
+        let added = follow_hint(root.path(), &run);
+        assert_eq!(added.status.code(), Some(0), "{args:?}: {}", stderr(&added));
+        assert!(header(&child).contains("tituskirch-skills"), "{args:?}");
+        assert!(
+            !header(root.path()).contains("tituskirch-skills"),
+            "{args:?}"
+        );
+    }
+}
+
+/// The directory a command resolved — `..` lexically, as it reads and
+/// writes, then symlinks — printed absolute in the `=` form, so neither a
+/// link nor a leading `-` sends the suggestion elsewhere.
+#[test]
+fn the_hint_names_the_directory_the_command_resolved() {
+    for (target, child) in [("pkg/link/..", "pkg"), ("-pkg", "-pkg")] {
+        for command in ["check", "sync"] {
+            let root = tempfile::tempdir().unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+            let dir = root.path().join(child);
+            fs::create_dir_all(&dir).unwrap();
+            fs::create_dir_all(root.path().join("sibling")).unwrap();
+            std::os::unix::fs::symlink("../sibling", dir.join("link")).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(&dir, &["init", "--stacks=core,agents"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+            let run = bin(root.path(), &[command, "--", target]);
+            let case = format!("{command} -- {target}");
+            assert_eq!(run.status.code(), Some(0), "{case}: {}", stderr(&run));
+            let canonical = fs::canonicalize(&dir).unwrap();
+            let flag = format!("--dir={}", canonical.display());
+            assert!(hint_words(&run).contains(&flag), "{case}: {}", stderr(&run));
+            let added = follow_hint(root.path(), &run);
+            assert_eq!(added.status.code(), Some(0), "{case}: {}", stderr(&added));
+            assert!(header(&dir).contains("tituskirch-skills"), "{case}");
+            assert!(!header(root.path()).contains("tituskirch-skills"), "{case}");
+        }
+    }
+}
+
+/// A path that is not valid UTF-8 cannot be printed without changing it, and
+/// a changed path can name another directory: the hint names the stack and
+/// prints no command. macOS file systems refuse such a name outright.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_hint_prints_no_command_for_a_path_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    for command in ["check", "sync"] {
+        let root = tempfile::tempdir().unwrap();
+        let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+        std::os::unix::fs::symlink(&raw, root.path().join("raw-alias")).unwrap();
+        // The lossy spelling of the raw name, as a directory of its own.
+        let lossy = root.path().join("pkg-\u{FFFD}");
+        for (dir, arg) in [(&raw, "raw-alias"), (&lossy, "pkg-\u{FFFD}")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core,agents", arg]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        }
+
+        let run = bin(root.path(), &[command, "raw-alias"]);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(0), "{command}: {err}");
+        assert!(err.contains("tituskirch-skills does"), "{command}: {err}");
+        assert!(err.contains("not valid UTF-8"), "{command}: {err}");
+        assert!(!err.contains("Add it:"), "{command}: {err}");
+        assert!(!err.contains("--dir"), "{command}: {err}");
+        assert!(!err.contains('\u{FFFD}'), "{command}: {err}");
+        assert!(!header(&raw).contains("tituskirch-skills"), "{command}");
+        assert!(!header(&lossy).contains("tituskirch-skills"), "{command}");
+    }
+}
+
+#[test]
+fn check_recursive_names_the_stack_for_a_child_repo_too() {
+    let root = skills_repo("core");
+    let child = root.path().join("pkg");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(&child, &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+}
