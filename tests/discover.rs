@@ -245,3 +245,40 @@ fn reads_a_file_below_a_name_that_is_not_utf8_only_when_asked() {
         [("pkg-\\xFF/.gitignore".to_owned(), "managed", true)]
     );
 }
+
+/// A refused file is read only for its managed marker: without one it stays
+/// plain, whatever it holds and wherever it lies.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_file_without_a_marker_stays_plain_whatever_it_holds() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = fresh();
+    let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::write(raw.join(".gitignore"), "*\n!.gitignore\n").unwrap();
+    write(&raw, "storage/framework", "compiled.php\n");
+    write(&raw, "database", "*.sqlite*\n");
+    let found: Vec<_> = find_gitignores(
+        root.path().to_str().unwrap(),
+        &Options {
+            recursive: true,
+            read_unspellable: true,
+            ..Options::default()
+        },
+    )
+    .into_iter()
+    .map(|f| (f.relative, f.kind.as_str(), f.unspellable))
+    .collect();
+    assert_eq!(
+        found,
+        [
+            ("pkg-\\xFF/.gitignore".to_owned(), "plain", true),
+            ("pkg-\\xFF/database/.gitignore".to_owned(), "plain", true),
+            (
+                "pkg-\\xFF/storage/framework/.gitignore".to_owned(),
+                "plain",
+                true
+            ),
+        ]
+    );
+}

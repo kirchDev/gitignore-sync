@@ -273,7 +273,12 @@ fn walk(
             }
         };
         found.push(Found {
-            kind: classify(&relative, text.as_deref()),
+            // A refused file is read for its marker only: managed or plain.
+            kind: if unspellable && !text.as_deref().is_some_and(has_outer_start) {
+                FoundKind::Plain
+            } else {
+                classify(&relative, text.as_deref())
+            },
             file,
             relative,
             unspellable,
