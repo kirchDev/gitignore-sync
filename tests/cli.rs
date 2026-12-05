@@ -736,7 +736,8 @@ fn the_hint_names_the_directory_the_command_resolved() {
 
 /// A path that is not valid UTF-8 cannot be printed without changing it, and
 /// a changed path can name another directory: the hint names the stack and
-/// prints no command.
+/// prints no command. macOS file systems refuse such a name outright.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_hint_prints_no_command_for_a_path_that_is_not_utf8() {
     use std::os::unix::ffi::OsStrExt;
