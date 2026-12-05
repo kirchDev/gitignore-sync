@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use gitignore_sync::detect::{Detected, Machine, Source, committed_only, detect_with, stacks_of};
+use gitignore_sync::detect::{
+    Detected, Machine, Source, committed_marker, committed_only, detect_with, stacks_of,
+};
 
 fn fresh() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -45,6 +47,7 @@ fn fingerprints_committed_markers() {
         ("playwright.config.mts", "playwright"),
         ("nuxt.config.ts", "nuxt"),
         ("Cargo.toml", "rust"),
+        (".tituskirch-skills.json", "tituskirch-skills"),
     ] {
         let dir = fresh();
         touch(dir.path(), file);
@@ -178,4 +181,44 @@ fn reads_a_dot_dot_through_a_symlink_lexically_like_the_write_target() {
     let found = stacks_of(&detect_with(&dir, &quiet()));
     assert!(found.contains(&"node".into()), "{found:?}");
     assert!(!found.contains(&"go".into()), "{found:?}");
+}
+
+#[test]
+fn takes_the_skills_config_as_committed_evidence() {
+    let dir = fresh();
+    touch(dir.path(), ".tituskirch-skills.json");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    assert!(stacks_of(&committed_only(&found)).contains(&"tituskirch-skills".into()));
+}
+
+#[test]
+fn takes_only_a_file_as_the_skills_config() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    touch(dir.path(), ".tituskirch-skills.json/readme");
+    // Other stacks' directory markers still count.
+    touch(dir.path(), ".claude/settings.json");
+    let found = stacks_of(&detect_with(path, &quiet()));
+    assert!(!found.contains(&"tituskirch-skills".into()), "{found:?}");
+    assert!(found.contains(&"agents".into()), "{found:?}");
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    assert_eq!(committed_marker(path, "agents"), Some(".claude"));
+}
+
+#[test]
+fn names_the_committed_marker_without_walking_the_tree() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    touch(dir.path(), ".tituskirch-skills.json");
+    assert_eq!(
+        committed_marker(path, "tituskirch-skills"),
+        Some(".tituskirch-skills.json")
+    );
+    // A machine signal is no evidence about the repository.
+    fs::create_dir_all(dir.path().join(".vscode")).unwrap();
+    assert_eq!(committed_marker(path, "vscode"), None);
+    // A pattern fingerprint would need a walk, so it never counts here.
+    touch(dir.path(), "main.tf");
+    assert_eq!(committed_marker(path, "tofu"), None);
 }

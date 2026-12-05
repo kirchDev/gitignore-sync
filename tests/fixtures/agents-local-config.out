@@ -6,14 +6,14 @@
 .DS_Store
 # endregion
 
-# region agents@v3
+# region agents@v4
 .claude/settings.local.json
 .claude/worktrees/
 .codex/config.toml
+# endregion
+
+# endregion
+
 .tituskirch-skills.local.json
-# endregion
-
-# endregion
-
 mine
 .claude/scratch/

@@ -3,7 +3,7 @@ mod common;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gitignore_sync::templates::{
-    all_versions, current_template, known_stacks, stack_order, template_at,
+    all_versions, current_template, handovers, known_stacks, stack_order, template_at,
 };
 
 fn lines(stack: &str) -> Vec<&'static str> {
@@ -67,10 +67,36 @@ fn keeps_core_to_ds_store() {
 fn carries_the_agent_working_files_not_the_shared_configuration() {
     let agents = lines("agents");
     assert!(agents.contains(&".claude/settings.local.json"));
-    assert!(agents.contains(&".tituskirch-skills.local.json"));
     assert!(!agents.contains(&".claude/settings.json"));
-    assert!(!agents.contains(&".tituskirch-skills.json"));
     assert!(!agents.iter().any(|l| l.contains("skills/")));
+}
+
+#[test]
+fn gives_the_skills_local_config_to_the_skills_stack() {
+    assert_eq!(
+        lines("tituskirch-skills"),
+        [".tituskirch-skills.local.json"]
+    );
+    assert!(!lines("agents").contains(&".tituskirch-skills.local.json"));
+    // Earlier versions stay as they shipped.
+    assert!(
+        template_at("agents", 3)
+            .unwrap()
+            .lines
+            .contains(&".tituskirch-skills.local.json")
+    );
+}
+
+#[test]
+fn names_the_stack_a_newer_version_hands_a_line_to() {
+    let handed = handovers(&["core", "agents"]);
+    assert_eq!(handed.len(), 1, "{handed:?}");
+    assert_eq!(handed[0].line, ".tituskirch-skills.local.json");
+    assert_eq!(handed[0].from, "agents");
+    assert_eq!(handed[0].to, "tituskirch-skills");
+    // Declared already, or the giving stack not declared: nothing to name.
+    assert!(handovers(&["core", "agents", "tituskirch-skills"]).is_empty());
+    assert!(handovers(&["core"]).is_empty());
 }
 
 #[test]

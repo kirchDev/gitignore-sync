@@ -583,3 +583,114 @@ fn a_dangling_link_gets_its_file() {
             .is_symlink()
     );
 }
+
+/// A repo that commits the skills config and declares `agents` only.
+fn skills_repo(declared: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(dir.path(), &["init", &format!("--stacks={declared}")]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    dir
+}
+
+const HINT: &str = "gitignore-sync add tituskirch-skills";
+
+#[test]
+fn check_and_sync_name_the_stack_a_newer_version_hands_a_line_to() {
+    let dir = skills_repo("core,agents");
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+    // In the directory it is about, the command needs no `--dir`.
+    assert!(!stderr(&check).contains("--dir"), "{}", stderr(&check));
+    let before = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let sync = bin(dir.path(), &["sync"]);
+    assert_eq!(sync.status.code(), Some(0), "{}", stderr(&sync));
+    assert!(stderr(&sync).contains(HINT), "{}", stderr(&sync));
+    // Named, never written.
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(before, after);
+    assert!(!after.contains("tituskirch-skills"));
+}
+
+#[test]
+fn the_hint_needs_the_committed_config_and_an_undeclared_stack() {
+    let dir = skills_repo("core,agents,tituskirch-skills");
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+}
+
+/// Runs the `Add it:` command a run printed, from `cwd`, the way a shell
+/// would, with this build standing in for `gitignore-sync`.
+fn follow_hint(cwd: &Path, out: &Output) -> Output {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let args = command.strip_prefix("gitignore-sync ").unwrap();
+    Command::new("sh")
+        .arg("-c")
+        .arg(format!("\"$0\" {args}"))
+        .arg(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .current_dir(cwd)
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .expect("runs the hint")
+}
+
+fn header(dir: &Path) -> String {
+    let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
+    text.lines()
+        .find(|l| l.starts_with("# stacks:"))
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_hint_s_command_adds_the_stack_where_the_hint_was_found() {
+    for args in [
+        &["check", "--recursive"][..],
+        &["check", "pkg with space"],
+        &["sync", "pkg with space"],
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let init = bin(root.path(), &["init", "--stacks=core"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        let child = root.path().join("pkg with space");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+        let init = bin(&child, &["init", "--stacks=core,agents"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+        let run = bin(root.path(), args);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {}", stderr(&run));
+        let added = follow_hint(root.path(), &run);
+        assert_eq!(added.status.code(), Some(0), "{args:?}: {}", stderr(&added));
+        assert!(header(&child).contains("tituskirch-skills"), "{args:?}");
+        assert!(
+            !header(root.path()).contains("tituskirch-skills"),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn check_recursive_names_the_stack_for_a_child_repo_too() {
+    let root = skills_repo("core");
+    let child = root.path().join("pkg");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(&child, &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+}

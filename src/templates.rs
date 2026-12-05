@@ -71,7 +71,32 @@ static REGISTRY: &[(&str, &[Template])] = &[
                     ".tituskirch-skills.local.json",
                 ],
             ),
+            // v4: the skills' local config moves to `tituskirch-skills`, the
+            // stack of the tool that reads it. `check` and `sync` name that
+            // stack where `.tituskirch-skills.json` is committed (ADR-0016).
+            t(
+                "agents",
+                4,
+                &[
+                    ".claude/settings.local.json",
+                    ".claude/worktrees/",
+                    ".codex/config.toml",
+                ],
+            ),
         ],
+    ),
+    // The TitusKirch skills' repo-local, never-committed config beside the
+    // committed `.tituskirch-skills.json` (46 of 52 repos), on the word of
+    // the tool that reads it (TitusKirch/skills `tituskirch-skills-config`,
+    // `skills/README.md`). Its other machine-local files — the global config
+    // and the cache — live outside the repository.
+    (
+        "tituskirch-skills",
+        &[t(
+            "tituskirch-skills",
+            1,
+            &[".tituskirch-skills.local.json"],
+        )],
     ),
     // Conflict and backup droppings every git repo can produce. Fingerprinted
     // on `.git` itself, but a stack you can drop, so not folded into `core`.
@@ -427,4 +452,80 @@ pub fn template_at(stack: &str, version: u64) -> Option<&'static Template> {
 /// Every shipped version, for the lock test.
 pub fn all_versions() -> impl Iterator<Item = &'static Template> {
     REGISTRY.iter().flat_map(|(_, v)| v.iter())
+}
+
+/// A line a declared stack's newest version no longer carries, and a stack
+/// the header does not declare now does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handover {
+    pub line: &'static str,
+    /// The declared stack that gave the line up.
+    pub from: &'static str,
+    /// The undeclared stack that carries it now.
+    pub to: &'static str,
+}
+
+/// Every line a declared stack's newest version gave up — present in the
+/// version just before it, absent from the newest — that another, undeclared
+/// stack's newest version carries. Only the newest transition counts: once a
+/// later version ships that hands nothing over, the hint ends. Whether to name that stack is the caller's call:
+/// only where the repository shows it uses it (ADR-0016).
+pub fn handovers<S: AsRef<str>>(declared: &[S]) -> Vec<Handover> {
+    let declared: Vec<&str> = declared.iter().map(AsRef::as_ref).collect();
+    handovers_in(REGISTRY, &declared)
+}
+
+fn handovers_in(registry: &[(&'static str, &[Template])], declared: &[&str]) -> Vec<Handover> {
+    let mut found = Vec::new();
+    for (from, history) in registry {
+        if !declared.contains(from) {
+            continue;
+        }
+        let [.., before, newest] = history else {
+            continue;
+        };
+        let given_up = before.lines.iter().filter(|l| !newest.lines.contains(l));
+        for &line in given_up {
+            for (to, versions) in registry {
+                if to == from || declared.contains(to) {
+                    continue;
+                }
+                if versions.last().is_some_and(|t| t.lines.contains(&line)) {
+                    found.push(Handover { line, from, to });
+                }
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOCAL: &str = ".tituskirch-skills.local.json";
+    static AGENTS: &[Template] = &[
+        t("agents", 3, &["settings.local.json", LOCAL]),
+        t("agents", 4, &["settings.local.json"]),
+        t("agents", 5, &["settings.local.json", ".claude/worktrees/"]),
+    ];
+    static SKILLS: &[Template] = &[t("tituskirch-skills", 1, &[LOCAL])];
+
+    /// The hint follows the newest transition only: v3 → v4 gave the line
+    /// up, so it stands while v4 is newest, and an unrelated v5 ends it.
+    #[test]
+    fn names_a_handover_only_while_the_newest_version_made_it() {
+        let v4 = [("agents", &AGENTS[..2]), ("tituskirch-skills", SKILLS)];
+        let handed = handovers_in(&v4, &["core", "agents"]);
+        assert_eq!(
+            handed,
+            [Handover {
+                line: LOCAL,
+                from: "agents",
+                to: "tituskirch-skills"
+            }]
+        );
+        let v5 = [("agents", AGENTS), ("tituskirch-skills", SKILLS)];
+        assert!(handovers_in(&v5, &["core", "agents"]).is_empty());
+    }
 }

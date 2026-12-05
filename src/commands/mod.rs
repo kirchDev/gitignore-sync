@@ -61,6 +61,47 @@ pub(crate) fn no_region(file: &str) -> i32 {
     1
 }
 
+/// Name each stack a declared stack's newer version handed a line to, where
+/// the repository commits that stack's marker and the header does not
+/// declare it. Advisory only: it writes nothing and fails nothing
+/// (ADR-0016).
+pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
+    let declared = crate::gitignore::read_stacks(doc);
+    let mut named: Vec<&str> = Vec::new();
+    for handover in crate::templates::handovers(&declared) {
+        if named.contains(&handover.to) {
+            continue;
+        }
+        let Some(marker) = crate::detect::committed_marker(dir, handover.to) else {
+            continue;
+        };
+        named.push(handover.to);
+        crate::ui::warn(&format!(
+            "{} no longer ignores {}; {} does, and this repo has {} but does not declare it.",
+            crate::ui::cyan(handover.from),
+            crate::ui::yellow(handover.line),
+            crate::ui::cyan(handover.to),
+            marker
+        ));
+        let mut add = format!("gitignore-sync add {}", handover.to);
+        if !is_working_dir(dir) {
+            add.push_str(&format!(" --dir {}", crate::install::sh_quote(dir)));
+        }
+        crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
+    }
+}
+
+/// Whether `dir` is where the command runs, so a printed command needs no
+/// `--dir` to act on it. Unsure counts as elsewhere: a needless `--dir` is
+/// harmless, a missing one edits another repository.
+fn is_working_dir(dir: &str) -> bool {
+    let here = std::env::current_dir().and_then(std::fs::canonicalize);
+    match (here, std::fs::canonicalize(dir)) {
+        (Ok(here), Ok(there)) => here == there,
+        _ => false,
+    }
+}
+
 /// The command that updates this binary, for messages that ask for it.
 pub const UPDATE_COMMAND: &str = "gitignore-sync self-update";
 
