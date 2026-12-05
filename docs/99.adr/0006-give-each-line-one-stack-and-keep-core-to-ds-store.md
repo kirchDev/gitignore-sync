@@ -7,6 +7,10 @@ date: 2026-09-01
 
 # ADR-0006 — Give each line one stack, and keep core to .DS_Store
 
+> **Partly superseded by** [ADR-0015](/adr/0015-ship-github-gitignore-as-stacks-pinned-to-a-commit):
+> a line may now live in two stacks and is rendered once; `core` still holds
+> `.DS_Store` alone.
+
 ## Context
 
 Stacks are combined freely in one header. If two stacks shipped the same line,

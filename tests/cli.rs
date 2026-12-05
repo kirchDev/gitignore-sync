@@ -584,6 +584,79 @@ fn a_dangling_link_gets_its_file() {
     );
 }
 
+#[test]
+fn list_names_the_lines_an_earlier_block_covers_and_where_a_stack_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let out = bin(dir.path(), &["list"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(text.contains("lines covered by cpp: *.d, *.slo"), "{text}");
+    assert!(
+        text.contains("github/gitignore Fortran.gitignore@"),
+        "{text}"
+    );
+    assert!(text.contains("language"), "{text}");
+}
+
+#[test]
+fn a_second_sync_leaves_an_empty_covered_block_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(
+        text.contains("# region fortran@v1\n# endregion\n"),
+        "{text}"
+    );
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+}
+
+/// What `audit` leaves over in a repo whose `.gitignore` is `text`.
+fn audit_leftovers(text: &str) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), text).unwrap();
+    let out = bin(dir.path(), &["audit", "--json", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    report["files"][0]["leftovers"].clone()
+}
+
+#[test]
+fn audit_measures_an_imported_block_s_lines_like_hand_written_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=tex"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let managed = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let plain: String = current_template("tex")
+        .unwrap()
+        .lines
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let leftovers = audit_leftovers(&managed);
+    assert!(leftovers.as_array().unwrap().len() > 100, "{leftovers}");
+    assert_eq!(leftovers, audit_leftovers(&plain));
+}
+
+#[test]
+fn check_reports_equivalent_spellings_two_blocks_render_and_still_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=node,bun"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(text.contains("\nnode_modules\n") && text.contains("\nnode_modules/\n"));
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    let err = stderr(&check);
+    assert!(
+        err.contains("node_modules / node_modules/ mean different things to git"),
+        "{err}"
+    );
+}
+
 /// A repo that commits the skills config and declares `agents` only.
 fn skills_repo(declared: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();

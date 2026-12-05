@@ -48,6 +48,18 @@ fn fingerprints_committed_markers() {
         ("nuxt.config.ts", "nuxt"),
         ("Cargo.toml", "rust"),
         (".tituskirch-skills.json", "tituskirch-skills"),
+        ("src/main.c", "c"),
+        ("src/main.cpp", "cpp"),
+        ("lib.hpp", "cpp"),
+        ("App/App.csproj", "dotnet"),
+        ("Directory.Build.props", "dotnet"),
+        ("CMakeLists.txt", "cmake"),
+        ("App.sln", "visual-studio"),
+        ("native/core.vcxproj", "visual-studio"),
+        ("ProjectSettings/ProjectVersion.txt", "unity"),
+        ("Game.uproject", "unreal-engine"),
+        ("Plugins/Tool.uplugin", "unreal-engine"),
+        ("project.godot", "godot"),
     ] {
         let dir = fresh();
         touch(dir.path(), file);
@@ -221,4 +233,42 @@ fn names_the_committed_marker_without_walking_the_tree() {
     // A pattern fingerprint would need a walk, so it never counts here.
     touch(dir.path(), "main.tf");
     assert_eq!(committed_marker(path, "tofu"), None);
+}
+
+#[test]
+fn takes_the_first_wave_of_imported_stacks_as_committed_evidence() {
+    let dir = fresh();
+    touch(dir.path(), "src/main.cpp");
+    touch(dir.path(), "CMakeLists.txt");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    let committed = stacks_of(&committed_only(&found));
+    assert!(committed.contains(&"cpp".into()));
+    assert!(committed.contains(&"cmake".into()));
+    assert!(!committed.contains(&"c".into()));
+}
+
+#[test]
+fn needs_unity_s_project_version_not_just_an_assets_directory() {
+    let dir = fresh();
+    touch(dir.path(), "Assets/readme.txt");
+    touch(dir.path(), "ProjectSettings/other.asset");
+    assert!(!names(dir.path()).contains(&"unity".into()));
+}
+
+#[test]
+fn proposes_no_imported_stack_outside_the_first_wave() {
+    let dir = fresh();
+    for file in [
+        "Gemfile",
+        "pom.xml",
+        "mix.exs",
+        "pubspec.yaml",
+        "Package.swift",
+    ] {
+        touch(dir.path(), file);
+    }
+    let found = names(dir.path());
+    for stack in ["ruby", "maven", "elixir", "dart", "swift"] {
+        assert!(!found.contains(&stack.into()), "{stack}");
+    }
 }
