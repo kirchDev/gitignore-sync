@@ -38,7 +38,10 @@ declares the new stack — and nothing would tell them.
 - When the directory is not the one the command ran in, the command carries
   it as `--dir=<path>`: absolute, resolved the way the command resolves it
   (`..` lexically, then symlinks), shell-quoted, and in the `=` form so a
-  directory starting with `-` is never read as a flag.
+  directory starting with `-` is never read as a flag. A path that is not
+  valid UTF-8 has no lossless spelling, and a lossy one can name another
+  directory: then the hint names the stack and says why, and prints no
+  command.
 - Only when that stack's committed marker is in the repository and the header
   does not declare it. The marker is a `repo` fingerprint's own file, checked
   by name — for `tituskirch-skills` a file, never a directory of that name; a
