@@ -583,3 +583,33 @@ fn a_dangling_link_gets_its_file() {
             .is_symlink()
     );
 }
+
+#[test]
+fn list_names_the_lines_an_earlier_block_covers_and_where_a_stack_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let out = bin(dir.path(), &["list"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(text.contains("lines covered by cpp: *.d, *.slo"), "{text}");
+    assert!(
+        text.contains("github/gitignore Fortran.gitignore@"),
+        "{text}"
+    );
+    assert!(text.contains("language"), "{text}");
+}
+
+#[test]
+fn a_second_sync_leaves_an_empty_covered_block_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(
+        text.contains("# region fortran@v1\n# endregion\n"),
+        "{text}"
+    );
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+}
