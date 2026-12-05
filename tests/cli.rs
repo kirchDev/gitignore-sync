@@ -1297,3 +1297,59 @@ fn a_file_found_through_an_alias_to_a_name_that_is_not_utf8_is_refused() {
     assert_eq!(report["files"].as_array().unwrap().len(), 1, "{report}");
     assert!(!report.to_string().contains("raw-only"), "{report}");
 }
+
+/// A file found further down a raw name keeps its whole canonical path in
+/// the refusal, every raw component escaped.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_nested_find_below_an_alias_is_refused_by_its_full_canonical_path() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let child = raw.join(std::ffi::OsStr::from_bytes(b"child-\xfe"));
+    fs::create_dir_all(&child).unwrap();
+    fs::copy(valid.join(".gitignore"), child.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/child-\\xFE/.gitignore is not valid UTF-8";
+
+    let check = bin(top.path(), &["check", "-r", "alias"]);
+    let err = stderr(&check);
+    assert_eq!(check.status.code(), Some(1), "{err}");
+    assert!(err.contains(refused), "{err}");
+
+    let audit = bin(top.path(), &["audit", "-r", "--json", "valid", "alias"]);
+    let err = stderr(&audit);
+    assert_eq!(audit.status.code(), Some(0), "{err}");
+    assert!(err.contains(refused), "{err}");
+}
+
+/// A refused file is read only to see whether it is managed: what it
+/// ignores never decides which directories below it a walk visits.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_file_does_not_hide_a_managed_one_below_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let team = raw.join("team");
+    fs::create_dir_all(&team).unwrap();
+    fs::write(raw.join(".gitignore"), "team/\n").unwrap();
+    fs::copy(valid.join(".gitignore"), team.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/team/.gitignore is not valid UTF-8";
+
+    for dir in ["alias", "."] {
+        let check = bin(top.path(), &["check", "-r", dir]);
+        let err = stderr(&check);
+        assert_ne!(check.status.code(), Some(0), "{dir}: {err}");
+        assert!(err.contains(refused), "{dir}: {err}");
+    }
+}

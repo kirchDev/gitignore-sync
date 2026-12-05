@@ -265,8 +265,11 @@ fn walk(
                 }
             }
             None => {
+                // Resolved by its raw path before it is escaped, so every raw
+                // component the file ends up under is shown.
                 let path = at.path.join(".gitignore");
-                (escape(path.as_os_str()), read_raw(&path), true)
+                let target = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                (escape(target.as_os_str()), read_raw(&path), true)
             }
         };
         found.push(Found {
@@ -275,8 +278,9 @@ fn walk(
             relative,
             unspellable,
         });
-        // What this file ignores applies to everything below it.
-        if let Some(text) = text {
+        // What this file ignores applies to everything below it — unless it
+        // was refused: read only to classify it, it decides nothing.
+        if let Some(text) = text.filter(|_| !unspellable) {
             let mut set = inherited.clone();
             set.extend(ignored_directories(&text));
             here = Some(set);
