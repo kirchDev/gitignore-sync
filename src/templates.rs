@@ -655,6 +655,35 @@ fn take_lines(
     (lines, covered)
 }
 
+/// The lines each marked block rendered, aligned with `marked`: its template
+/// at the version the marker names (the current one where that version is no
+/// longer shipped), minus what an earlier block in registry order took — the
+/// precedence [`resolve`] applies. `None` for a stack this binary ships no
+/// template for.
+pub fn rendered(marked: &[(&str, u64)]) -> Vec<Option<Vec<&'static str>>> {
+    let mut out = vec![None; marked.len()];
+    let mut owner: HashMap<&'static str, &'static str> = HashMap::new();
+    for entry in &registry().entries {
+        for (i, &(stack, version)) in marked.iter().enumerate() {
+            if stack != entry.stack {
+                continue;
+            }
+            let Some(template) = template_at(stack, version).or(entry.versions.last()) else {
+                continue;
+            };
+            // A stack's second block renders what its first one did.
+            let lines = template
+                .lines
+                .iter()
+                .copied()
+                .filter(|line| *owner.entry(line).or_insert(entry.stack) == entry.stack)
+                .collect();
+            out[i] = Some(lines);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
