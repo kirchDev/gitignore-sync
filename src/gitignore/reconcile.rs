@@ -384,12 +384,8 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     // specific finding says everything the vague one would, and says what to
     // do. Other spellings in the same group still get theirs.
     let smothered_lines: HashSet<&str> = smothered.iter().map(|s| s.line.as_str()).collect();
-    // Spellings the managed blocks alone bring together are the templates'
-    // business: nothing in the file the user owns could change them.
-    let free_lines: HashSet<&str> = free_zone.iter().map(String::as_str).collect();
     let equivalences = groups
         .into_iter()
-        .filter(|(_, spellings)| spellings.iter().any(|s| free_lines.contains(s.as_str())))
         .map(|(key, spellings)| Equivalence {
             key,
             spellings: spellings

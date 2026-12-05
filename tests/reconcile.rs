@@ -390,14 +390,18 @@ fn a_users_own_region_is_no_version_marker() {
 }
 
 #[test]
-fn does_not_report_spellings_only_the_managed_blocks_bring_together() {
-    // `node` renders `node_modules`, `bun` renders `node_modules/`: nothing in
-    // the free zone could change either.
+fn reports_spellings_two_managed_blocks_bring_together_and_keeps_both() {
+    // `node` renders `node_modules`, `bun` renders `node_modules/`.
     let r = rec(&doc("core, node, bun", ""));
-    assert!(r.equivalences.iter().all(|e| e.key != "node_modules"));
-    // A free-zone spelling still is.
-    let r = rec(&doc("core, node, bun", "\n# endregion\n/node_modules"));
-    assert!(r.equivalences.iter().any(|e| e.key == "node_modules"));
+    let eq = r
+        .equivalences
+        .iter()
+        .find(|e| e.key == "node_modules")
+        .unwrap();
+    assert_eq!(eq.spellings, ["node_modules", "node_modules/"]);
+    let rendered: Vec<&String> = r.document.sections.iter().flat_map(|s| &s.lines).collect();
+    assert!(rendered.contains(&&"node_modules".to_owned()));
+    assert!(rendered.contains(&&"node_modules/".to_owned()));
 }
 
 #[test]

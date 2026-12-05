@@ -640,3 +640,19 @@ fn audit_measures_an_imported_block_s_lines_like_hand_written_ones() {
     assert!(leftovers.as_array().unwrap().len() > 100, "{leftovers}");
     assert_eq!(leftovers, audit_leftovers(&plain));
 }
+
+#[test]
+fn check_reports_equivalent_spellings_two_blocks_render_and_still_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=node,bun"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(text.contains("\nnode_modules\n") && text.contains("\nnode_modules/\n"));
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    let err = stderr(&check);
+    assert!(
+        err.contains("node_modules / node_modules/ mean different things to git"),
+        "{err}"
+    );
+}
