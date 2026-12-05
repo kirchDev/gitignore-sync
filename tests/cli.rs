@@ -841,6 +841,11 @@ fn the_hint_prints_no_command_for_a_path_that_is_not_utf8() {
         let root = tempfile::tempdir().unwrap();
         let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
         std::os::unix::fs::symlink(&raw, root.path().join("raw-alias")).unwrap();
+        // The directory has no UTF-8 spelling; its `.gitignore` ends up in
+        // one that has, or nothing would read it.
+        fs::create_dir_all(&raw).unwrap();
+        fs::create_dir_all(root.path().join("store")).unwrap();
+        std::os::unix::fs::symlink("../store/gitignore", raw.join(".gitignore")).unwrap();
         // The lossy spelling of the raw name, as a directory of its own.
         let lossy = root.path().join("pkg-\u{FFFD}");
         for (dir, arg) in [(&raw, "raw-alias"), (&lossy, "pkg-\u{FFFD}")] {
@@ -1153,4 +1158,101 @@ fn check_recursive_reports_every_file_past_one_that_does_not_parse() {
         "{out}"
     );
     assert!(out.contains("z-valid/.gitignore is in sync"), "{out}");
+}
+
+/// `.gitignore -> bridge/target`, `bridge -> pkg-\xff`: the hop the kernel
+/// takes inside the link's own target is checked too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_link_inside_the_gitignore_link_s_target_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    std::os::unix::fs::symlink(&raw, repo.join("bridge")).unwrap();
+    std::os::unix::fs::symlink("bridge/target", repo.join(".gitignore")).unwrap();
+
+    let init = bin(&repo, &["init", "--stacks=core"]);
+    let err = stderr(&init);
+    assert_eq!(init.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
+    assert!(!raw.join("target").exists());
+
+    let other = top.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let init = bin(&other, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::copy(other.join(".gitignore"), raw.join("target")).unwrap();
+    let before = fs::read(raw.join("target")).unwrap();
+    for args in [&["check"][..], &["add", "node"], &["info", "--json"]] {
+        let run = bin(&repo, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("pkg-\\xFF/target is not valid UTF-8"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(fs::read(raw.join("target")).unwrap(), before, "{args:?}");
+    }
+}
+
+/// Deeper than the canonical path can be spelled: a plain `.gitignore` is
+/// read as before, a linked one is refused with a reason.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_canonical_path_too_long_to_form_refuses_only_a_linked_gitignore() {
+    let top = tempfile::tempdir().unwrap();
+    let mut deep = top.path().to_path_buf();
+    while deep.as_os_str().len() < 4010 {
+        let room = 4010 - deep.as_os_str().len() - 1;
+        deep.push("d".repeat(room.clamp(1, 200)));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let init = bin(&deep, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(&deep, &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+
+    // Relative to `deep`: the absolute name of the target is too long for
+    // the test as well.
+    let name = "t".repeat(120);
+    let sh = |script: &str| {
+        let out = Command::new("sh")
+            .args(["-c", script, "sh", &name])
+            .current_dir(&deep)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        out.stdout
+    };
+    sh(r#"mv .gitignore "$1" && ln -s "$1" .gitignore"#);
+    let before = sh(r#"cat "$1""#);
+    for args in [&["check"][..], &["add", "node"]] {
+        let run = bin(&deep, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains("cannot resolve the link"), "{args:?}: {err}");
+        assert_eq!(sh(r#"cat "$1""#), before, "{args:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn info_refuses_a_dangling_link_to_a_name_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut target = std::ffi::OsString::from("../");
+    target.push(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    target.push("/target");
+    std::os::unix::fs::symlink(&target, repo.join(".gitignore")).unwrap();
+    let info = bin(&repo, &["info", "--json"]);
+    let err = stderr(&info);
+    assert_eq!(info.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
 }

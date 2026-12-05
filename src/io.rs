@@ -61,8 +61,7 @@ pub fn read_text(path: &str) -> std::io::Result<String> {
 /// A missing `.gitignore` reads as empty — that is `init`'s first-run case.
 pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
     let path = gitignore_path(dir)?;
-    // Where a link leads to a path with no exact spelling, nothing is read.
-    link_target(&path).map_err(|e| at("read", &path, e))?;
+    spelled_target(&path).map_err(|e| at("read", &path, e))?;
     match read_text(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         other => other,
@@ -105,15 +104,50 @@ fn link_target(path: &str) -> std::io::Result<std::path::PathBuf> {
                 let next = std::fs::read_link(&target)?;
                 let base = target.parent().unwrap_or(std::path::Path::new("/"));
                 target = base.join(next);
-                // A hop with no exact spelling is refused before it is
-                // followed, read, created or replaced.
-                if target.to_str().is_none() {
-                    return Err(refused(target.as_os_str()));
-                }
             }
             Ok(_) => return Ok(target),
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(target),
             Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Where the kernel lands for `path`: its canonical path, or, where nothing
+/// is there yet, the canonical directory the end of its link chain names
+/// plus that last name.
+fn canonical(path: &str) -> std::io::Result<std::path::PathBuf> {
+    match std::fs::canonicalize(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let target = link_target(path)?;
+            let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
+                return Err(e);
+            };
+            Ok(std::fs::canonicalize(parent)?.join(name))
+        }
+        other => other,
+    }
+}
+
+/// Refuse the `.gitignore` at `path` before it is read, created or replaced
+/// when the file it ends up as has no exact UTF-8 spelling. Every hop counts,
+/// directory links inside a link's target included, because the canonical
+/// path is checked; what is opened stays `path`. Where no canonical path can
+/// be formed (longer than `PATH_MAX`, say), only a symlinked `.gitignore` is
+/// refused: a plain one is the file the path names.
+pub fn spelled_target(path: &str) -> std::io::Result<()> {
+    match canonical(path) {
+        Ok(target) if target.to_str().is_some() => Ok(()),
+        Ok(target) => Err(refused(target.as_os_str())),
+        Err(e) => {
+            let linked = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+            if linked {
+                Err(std::io::Error::new(
+                    e.kind(),
+                    format!("cannot resolve the link to check that its target is valid UTF-8: {e}"),
+                ))
+            } else {
+                Ok(())
+            }
         }
     }
 }
@@ -128,6 +162,7 @@ fn link_target(path: &str) -> std::io::Result<std::path::PathBuf> {
 pub fn write_gitignore(dir: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let path = gitignore_path(dir)?;
+    spelled_target(&path).map_err(|e| at("write", &path, e))?;
     let target = link_target(&path).map_err(|e| at("write", &path, e))?;
     let existing = match std::fs::metadata(&target) {
         Ok(m) => {
