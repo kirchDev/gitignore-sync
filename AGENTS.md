@@ -39,19 +39,24 @@
 
 ## Stacks and templates
 
-A stack ships on evidence from the 28 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template in `src/templates.rs` names its source; the counts stay honest, `0` included. Fingerprints are in the README's stack table.
+A stack ships on evidence from the 52 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template in `src/templates.rs` names its source; the counts stay honest, `0` included. Fingerprints are in the README's stack table.
 
 | Repos | Stacks                                                               |
 | ----: | :------------------------------------------------------------------- |
-|    27 | `core`, `git`                                                        |
-|    26 | `agents`, `node`                                                     |
-|     7 | `dotenv`                                                             |
-|     3 | `php`, `go`, `turborepo`, `octane`                                   |
-|     1 | `tofu`, `laravel`, `nuxt`, `vite`, `tauri`, `storybook`, `gradle`    |
-|     0 | `python`, `helm`, `rust`, `playwright`                               |
+|    52 | `core`, `git`                                                        |
+|    50 | `node`                                                               |
+|    47 | `agents`                                                             |
+|    11 | `dotenv`                                                             |
+|     8 | `go`                                                                 |
+|     5 | `rust`                                                               |
+|     4 | `php`, `turborepo`, `tofu`                                           |
+|     3 | `vite`                                                               |
+|     2 | `nuxt`                                                               |
+|     1 | `laravel`, `tauri`, `storybook`, `gradle`, `playwright`              |
+|     0 | `octane`, `python`, `helm`                                           |
 |     — | `vscode`, `intellij`, `vim`, `macos`, `windows`, `linux` _(machine)_ |
 
-Why the zeros: `rust` matches a root `Cargo.toml` only; `playwright` and `python` are in the estate but trigger no fingerprint, so they are declared by hand (`python` was contributed for three `kirch-ostendorf` Ansible repos); `helm` and `vite` ship on their tool's word.
+Why the zeros: `octane` matches `config/octane.php`, which no clone carries today — its lines are `octane:install`'s, as found in `app`, `gildstone` and `mc-network`; `python` is in the estate but triggers no fingerprint, so it is declared by hand (it was contributed for three `kirch-ostendorf` Ansible repos); `helm` ships on its tool's word.
 
 - **Add a version, never edit one in place** — `reconcile` reads the version the marker names. `tests/templates.rs` fails on a changed locked version and on an unlocked one; run `pnpm templates:lock` after adding one, and treat a diff on an existing entry as a reviewer question. Dropping a very old version is allowed ([ADR-0005](docs/99.adr/0005-version-templates-append-only-behind-a-lock.md)).
 - **No line in two stacks**, and **`core` holds `.DS_Store` only** — enforced by `tests/templates.rs` ([ADR-0006](docs/99.adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store.md)).
