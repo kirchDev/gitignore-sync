@@ -8,13 +8,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  appendFileSync,
   cpSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
-  rmSync
+  rmSync,
+  writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -92,20 +92,27 @@ function files(dir: string): { path: string; link: boolean }[] {
 
 test('imports a literal rule named like an inherited object property', () => {
   const clone = fixture('literal');
+  // Both pins spell the CMake template out, so the test holds whatever the
+  // vendored one ends with: no final newline, or `constructor` already last.
+  const template = join(clone, 'CMake.gitignore');
+  writeFileSync(template, 'CMakeCache.txt\n');
+  git(clone, 'commit', '-q', '-am', 'a known pin');
   const out = target('literal');
   importClone(clone, out);
   const cmake = (d: Data) => d.stacks.find((s) => s.stack === 'cmake');
   const first = cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data);
-  assert.ok(first, 'the first pin imports cmake');
-  appendFileSync(join(clone, 'CMake.gitignore'), 'constructor\n');
+  assert.deepEqual(
+    first?.versions.map((v) => v.lines),
+    [['CMakeCache.txt']]
+  );
+  writeFileSync(template, 'CMakeCache.txt\nconstructor\n');
   git(clone, 'commit', '-q', '-am', 'a later pin');
   importClone(clone, out);
   const versions =
     cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data)?.versions ?? [];
-  assert.deepEqual(versions.slice(0, -1), first.versions);
-  const newest = versions.at(-1);
-  assert.equal(newest?.version, (first.versions.at(-1)?.version ?? 0) + 1);
-  assert.ok(newest?.lines.includes('constructor'), String(newest?.lines));
+  assert.deepEqual(versions.slice(0, -1), first?.versions);
+  assert.equal(versions.at(-1)?.version, 2);
+  assert.deepEqual(versions.at(-1)?.lines, ['CMakeCache.txt', 'constructor']);
 });
 
 test('copies the pinned bytes whatever the checkout converted', () => {
