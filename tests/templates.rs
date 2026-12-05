@@ -89,14 +89,14 @@ fn gives_the_skills_local_config_to_the_skills_stack() {
 
 #[test]
 fn names_the_stack_a_newer_version_hands_a_line_to() {
-    let handed = handovers(&["core", "agents"]);
+    let handed = handovers(&["core", "agents"], &[]);
     assert_eq!(handed.len(), 1, "{handed:?}");
     assert_eq!(handed[0].line, ".tituskirch-skills.local.json");
     assert_eq!(handed[0].from, "agents");
     assert_eq!(handed[0].to, "tituskirch-skills");
     // Declared already, or the giving stack not declared: nothing to name.
-    assert!(handovers(&["core", "agents", "tituskirch-skills"]).is_empty());
-    assert!(handovers(&["core"]).is_empty());
+    assert!(handovers(&["core", "agents", "tituskirch-skills"], &[]).is_empty());
+    assert!(handovers(&["core"], &[]).is_empty());
 }
 
 #[test]

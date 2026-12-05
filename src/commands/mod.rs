@@ -68,7 +68,12 @@ pub(crate) fn no_region(file: &str) -> i32 {
 pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
     let declared = crate::gitignore::read_stacks(doc);
     let mut named: Vec<&str> = Vec::new();
-    for handover in crate::templates::handovers(&declared) {
+    let marked: Vec<(&str, u64)> = doc
+        .sections
+        .iter()
+        .map(|s| (s.stack.as_str(), s.version))
+        .collect();
+    for handover in crate::templates::handovers(&declared, &marked) {
         if named.contains(&handover.to) {
             continue;
         }

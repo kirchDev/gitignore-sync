@@ -465,17 +465,24 @@ pub struct Handover {
     pub to: &'static str,
 }
 
-/// Every line a declared stack's newest version gave up — present in the
-/// version just before it, absent from the newest — that another, undeclared
-/// stack's newest version carries. Only the newest transition counts: once a
-/// later version ships that hands nothing over, the hint ends. Whether to name that stack is the caller's call:
-/// only where the repository shows it uses it (ADR-0016).
-pub fn handovers<S: AsRef<str>>(declared: &[S]) -> Vec<Handover> {
+/// Every line a declared stack gave up since the version its block's marker
+/// names — in that version or a later one, absent from the newest — that
+/// another, undeclared stack's newest version carries. A block already on
+/// the newest version counts the newest transition, so the hint stands until
+/// a later version ships. `marked` pairs a section's stack with its marker
+/// version; a declared stack without a section counts as current. Whether to
+/// name that stack is the caller's call: only where the repository shows it
+/// uses it (ADR-0016).
+pub fn handovers<S: AsRef<str>>(declared: &[S], marked: &[(&str, u64)]) -> Vec<Handover> {
     let declared: Vec<&str> = declared.iter().map(AsRef::as_ref).collect();
-    handovers_in(REGISTRY, &declared)
+    handovers_in(REGISTRY, &declared, marked)
 }
 
-fn handovers_in(registry: &[(&'static str, &[Template])], declared: &[&str]) -> Vec<Handover> {
+fn handovers_in(
+    registry: &[(&'static str, &[Template])],
+    declared: &[&str],
+    marked: &[(&str, u64)],
+) -> Vec<Handover> {
     let mut found = Vec::new();
     for (from, history) in registry {
         if !declared.contains(from) {
@@ -484,8 +491,22 @@ fn handovers_in(registry: &[(&'static str, &[Template])], declared: &[&str]) -> 
         let [.., before, newest] = history else {
             continue;
         };
-        let given_up = before.lines.iter().filter(|l| !newest.lines.contains(l));
-        for &line in given_up {
+        let since = marked
+            .iter()
+            .find(|(stack, _)| stack == from)
+            .map_or(before.version, |&(_, v)| v.min(before.version));
+        let mut given_up: Vec<&'static str> = Vec::new();
+        for t in history
+            .iter()
+            .filter(|t| (since..newest.version).contains(&t.version))
+        {
+            for &line in t.lines {
+                if !newest.lines.contains(&line) && !given_up.contains(&line) {
+                    given_up.push(line);
+                }
+            }
+        }
+        for line in given_up {
             for (to, versions) in registry {
                 if to == from || declared.contains(to) {
                     continue;
@@ -511,21 +532,25 @@ mod tests {
     ];
     static SKILLS: &[Template] = &[t("tituskirch-skills", 1, &[LOCAL])];
 
-    /// The hint follows the newest transition only: v3 → v4 gave the line
-    /// up, so it stands while v4 is newest, and an unrelated v5 ends it.
+    const HANDED: Handover = Handover {
+        line: LOCAL,
+        from: "agents",
+        to: "tituskirch-skills",
+    };
+
+    /// Counted from the version the file's marker names up to the newest:
+    /// a repo still on v3 hears of v4's handover after v5 ships, one on v4
+    /// does not, and an already-current block keeps the hint while its
+    /// version is the newest.
     #[test]
-    fn names_a_handover_only_while_the_newest_version_made_it() {
-        let v4 = [("agents", &AGENTS[..2]), ("tituskirch-skills", SKILLS)];
-        let handed = handovers_in(&v4, &["core", "agents"]);
-        assert_eq!(
-            handed,
-            [Handover {
-                line: LOCAL,
-                from: "agents",
-                to: "tituskirch-skills"
-            }]
-        );
+    fn names_every_handover_since_the_version_the_file_carries() {
         let v5 = [("agents", AGENTS), ("tituskirch-skills", SKILLS)];
-        assert!(handovers_in(&v5, &["core", "agents"]).is_empty());
+        let declared = ["core", "agents"];
+        assert_eq!(handovers_in(&v5, &declared, &[("agents", 3)]), [HANDED]);
+        assert!(handovers_in(&v5, &declared, &[("agents", 4)]).is_empty());
+        assert!(handovers_in(&v5, &declared, &[("agents", 5)]).is_empty());
+        let v4 = [("agents", &AGENTS[..2]), ("tituskirch-skills", SKILLS)];
+        assert_eq!(handovers_in(&v4, &declared, &[("agents", 4)]), [HANDED]);
+        assert_eq!(handovers_in(&v4, &declared, &[("agents", 3)]), [HANDED]);
     }
 }
