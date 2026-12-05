@@ -1,6 +1,6 @@
 ---
 title: Ship github/gitignore as stacks, pinned to a commit
-description: The github/gitignore templates ship as stacks from a vendored copy pinned to one commit; the curated stacks come first, and a line two declared stacks share is rendered once, by the first in registry order.
+description: The github/gitignore templates ship as stacks from a vendored copy pinned to one commit; the curated stacks come first, and a line two declared stacks share is rendered once, by the first in registry order, wherever git reads the file the same.
 status: accepted
 date: 2026-12-05
 ---
@@ -33,22 +33,31 @@ rewriting them.
   and template where github/gitignore has one for the same thing
   (`Global/VisualStudioCode` is `vscode`).
 - **Pinned and vendored.** `pnpm templates:import` copies a clone at one
-  commit into `templates/github/` — byte for byte, with its CC0 licence and
-  the repository and commit — and writes `templates/imported.json`, which the
+  commit into `templates/github/` — byte for byte, links as their relative
+  upstream target, with its CC0 licence and the repository and commit — and writes `templates/imported.json`, which the
   binary embeds. Neither is edited by hand. A template that changed on a later
   import is a new version
   ([ADR-0005](/adr/0005-version-templates-append-only-behind-a-lock)).
 - **Imported verbatim, minus ballast.** Every pattern line as written; comments
-  stay in the copy. Generic patterns (`*.log`, `*.bak`, `*.tmp`), files meant
-  to be committed and bare editor directories are on the import script's
-  exclusion list, each with its reason. `Java` is not imported, `Maven` is.
+  stay in the copy. Generic patterns (`*.log`, `**/*.log`, `*.bak`, `*.tmp`),
+  files meant to be committed (`composer.lock`, also anchored) and bare editor
+  directories are on the import script's exclusion list, each with its reason,
+  and so is a `!.vscode/` exception for any file but `extensions.json`,
+  `settings.json` and `mcp.json`. Of a line a template repeats, the last copy
+  is kept, since git takes the last match. `Java` is not imported, `Maven` is.
 - **Names:** lowercase kebab-case of the template's last path segment, symbols
-  spelled out (`C++` → `cpp`, `UnrealEngine` → `unreal-engine`). A name one
-  of ours or a second template holds is qualified with the parent directory.
+  spelled out (`C++` → `cpp`, `UnrealEngine` → `unreal-engine`). A shipped
+  name never changes, and stays reserved once its path is gone upstream. A new
+  template whose name one of ours, a shipped one or a second new template
+  holds is qualified with its parent directory, and the next one up while that
+  is taken; the import fails rather than emit a name twice.
 - **A shared line renders once, in registry order.** The curated stacks come
   first, the imported ones follow by name. A line goes to the first declared
   stack in that order that carries it, whatever order the header names them
-  in. Nothing marks the skipped line in the file; `list` shows per stack which
+  in. Another block leaves its copy out only where git reads the file the
+  same — the owner's copy comes later in the file, or no line of the other
+  sign (`!` or not) stands between the two; otherwise both render. Nothing
+  marks the skipped line in the file; `list` shows per stack which
   lines an earlier block covers. A block whose every line is covered stays,
   empty, so header and blocks still match one to one.
 - **Detection grows in waves.** Only stacks with a fingerprint are proposed;
@@ -66,12 +75,15 @@ rewriting them.
 - A repository that already ignores a line a newly declared stack also
   carries sees it absorbed from the free zone, as with any stack.
 - Imported blocks are long and keep upstream's spellings, so they differ from
-  the curated house style; equivalent spellings brought together by managed
-  blocks alone are not reported, since nothing in the free zone could fix
-  them.
+  the curated house style; equivalent spellings two blocks bring together
+  (`node_modules`, `node_modules/`) are reported like any others, never
+  merged, and never fail `check`
+  ([ADR-0004](/adr/0004-rescue-hand-written-lines-and-report-equivalent-spellings)).
 - `audit` and the discovery skip list stay on the curated stacks: an
   imported template would otherwise cover what a new curated stack is
-  measured for, and name directories like `lib/` as build output.
+  measured for, and name directories like `lib/` as build output. An
+  imported block found in a measured file counts as input, like hand-written
+  lines.
 
 ## Alternatives considered
 
