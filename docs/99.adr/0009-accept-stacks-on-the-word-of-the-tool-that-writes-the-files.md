@@ -38,7 +38,7 @@ although each names exactly what its tool writes — the tarballs
 - The provenance comment above a template names its source: the repositories
   measured, or the scaffold or documentation followed. Lines from a scaffold
   keep the scaffold's spelling.
-- The stack table in `CLAUDE.md` keeps an honest repository count, `0`
+- The stack table in `AGENTS.md` keeps an honest repository count, `0`
   included, and says where a stack's evidence comes from when it is not the
   estate.
 
