@@ -160,6 +160,7 @@ Where both cover the same thing, the curated stack wins (`Global/VisualStudioCod
 | :--------- | :----------------------------------- | :---------------------------- |
 | `core`     | `.DS_Store`                          | always                        |
 | `agents`   | agent working files, not their config| `.claude/`, `.codex/`, …      |
+| `tituskirch-skills` | the skills' local config, `.tituskirch-skills.local.json` | `.tituskirch-skills.json` |
 | `git`      | merge and backup droppings           | always (it is a git repo)     |
 | `node`     | modules, build output, logs, caches  | `package.json`                |
 | `dotenv`   | `.env*`, minus the committed example | `.env.example` or `.env`      |

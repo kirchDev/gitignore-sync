@@ -12,6 +12,12 @@
     ".codex/config.toml",
     ".tituskirch-skills.local.json"
   ],
+  "agents@v4": [
+    ".claude/settings.local.json",
+    ".claude/worktrees/",
+    ".codex/config.toml"
+  ],
+  "tituskirch-skills@v1": [".tituskirch-skills.local.json"],
   "git@v1": [
     "*.orig",
     "*.rej",

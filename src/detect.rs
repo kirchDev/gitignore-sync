@@ -65,6 +65,8 @@ struct Fingerprint {
     always: bool,
     /// Any of these existing in the directory is enough.
     files: &'static [&'static str],
+    /// `files` count only as files: a directory of that name proves nothing.
+    files_only: bool,
     /// Or any entry matching this, searched to `PATTERN_DEPTH`.
     pattern: Option<fn(&str) -> bool>,
     /// A pattern match only counts with one of these in the same directory.
@@ -227,6 +229,12 @@ fn fingerprint(stack: &str) -> Option<Fingerprint> {
             files: &[".env.example", ".env"],
             ..Default::default()
         },
+        "tituskirch-skills" => Fingerprint {
+            source: repo,
+            files: &[".tituskirch-skills.json"],
+            files_only: true,
+            ..Default::default()
+        },
         // The first wave of imported stacks: each on a file its own
         // toolchain needs committed, at the root or one level down.
         "c" => Fingerprint {
@@ -362,7 +370,7 @@ fn names_editor(editor: &str, names: &[&str]) -> bool {
 
 fn matches(dir: &Path, print: &Fingerprint, machine: &Machine) -> bool {
     print.always
-        || print.files.iter().any(|f| dir.join(f).exists())
+        || print.files.iter().any(|f| has(dir, print, f))
         || print.platform == Some(machine.platform)
         || (!print.editor.is_empty() && names_editor(&machine.editor, print.editor))
         || print
@@ -406,4 +414,28 @@ pub fn committed_only(found: &[Detected]) -> Vec<Detected> {
         .filter(|d| d.source == Source::Repo)
         .cloned()
         .collect()
+}
+
+/// The committed file that proves `stack` in `dir`, if there is one: a
+/// `repo` fingerprint's own files, checked one by one. A pattern fingerprint
+/// never answers here, because matching it walks the tree, which only `init`
+/// and `sync --detect` do.
+pub fn committed_marker(dir: &str, stack: &str) -> Option<&'static str> {
+    let print = fingerprint(stack)?;
+    if print.source != Some(Source::Repo) {
+        return None;
+    }
+    let dir = crate::js::normalize(dir);
+    let dir = Path::new(&dir);
+    print.files.iter().copied().find(|f| has(dir, &print, f))
+}
+
+/// One of a fingerprint's `files` in `dir`, a file where it must be one.
+fn has(dir: &Path, print: &Fingerprint, file: &str) -> bool {
+    let path = dir.join(file);
+    if print.files_only {
+        path.is_file()
+    } else {
+        path.exists()
+    }
 }

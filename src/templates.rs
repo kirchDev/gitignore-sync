@@ -119,7 +119,32 @@ static CURATED: &[(&str, &[Template])] = &[
                     ".tituskirch-skills.local.json",
                 ],
             ),
+            // v4: the skills' local config moves to `tituskirch-skills`, the
+            // stack of the tool that reads it. `check` and `sync` name that
+            // stack where `.tituskirch-skills.json` is committed (ADR-0016).
+            t(
+                "agents",
+                4,
+                &[
+                    ".claude/settings.local.json",
+                    ".claude/worktrees/",
+                    ".codex/config.toml",
+                ],
+            ),
         ],
+    ),
+    // The TitusKirch skills' repo-local, never-committed config beside the
+    // committed `.tituskirch-skills.json` (46 of 52 repos), on the word of
+    // the tool that reads it (TitusKirch/skills `tituskirch-skills-config`,
+    // `skills/README.md`). Its other machine-local files — the global config
+    // and the cache — live outside the repository.
+    (
+        "tituskirch-skills",
+        &[t(
+            "tituskirch-skills",
+            1,
+            &[".tituskirch-skills.local.json"],
+        )],
     ),
     // Conflict and backup droppings every git repo can produce. Fingerprinted
     // on `.git` itself, but a stack you can drop, so not folded into `core`.
@@ -684,6 +709,77 @@ pub fn rendered(marked: &[(&str, u64)]) -> Vec<Option<Vec<&'static str>>> {
     out
 }
 
+/// A line a declared stack's newest version no longer carries, and a stack
+/// the header does not declare now does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handover {
+    pub line: &'static str,
+    /// The declared stack that gave the line up.
+    pub from: &'static str,
+    /// The undeclared stack that carries it now.
+    pub to: &'static str,
+}
+
+/// Every line a declared stack gave up since the version its block's marker
+/// names — in that version or a later one, absent from the newest — that
+/// another, undeclared stack's newest version carries. A block already on
+/// the newest version counts the newest transition, so the hint stands until
+/// a later version ships. `marked` pairs a section's stack with its marker
+/// version; a declared stack without a section counts as current. Whether to
+/// name that stack is the caller's call: only where the repository shows it
+/// uses it (ADR-0016).
+pub fn handovers<S: AsRef<str>>(declared: &[S], marked: &[(&str, u64)]) -> Vec<Handover> {
+    let declared: Vec<&str> = declared.iter().map(AsRef::as_ref).collect();
+    let registry: Vec<(&'static str, &[Template])> = registry()
+        .entries
+        .iter()
+        .map(|e| (e.stack, e.versions))
+        .collect();
+    handovers_in(&registry, &declared, marked)
+}
+
+fn handovers_in(
+    registry: &[(&'static str, &[Template])],
+    declared: &[&str],
+    marked: &[(&str, u64)],
+) -> Vec<Handover> {
+    let mut found = Vec::new();
+    for (from, history) in registry {
+        if !declared.contains(from) {
+            continue;
+        }
+        let [.., before, newest] = history else {
+            continue;
+        };
+        let since = marked
+            .iter()
+            .find(|(stack, _)| stack == from)
+            .map_or(before.version, |&(_, v)| v.min(before.version));
+        let mut given_up: Vec<&'static str> = Vec::new();
+        for t in history
+            .iter()
+            .filter(|t| (since..newest.version).contains(&t.version))
+        {
+            for &line in t.lines {
+                if !newest.lines.contains(&line) && !given_up.contains(&line) {
+                    given_up.push(line);
+                }
+            }
+        }
+        for line in given_up {
+            for (to, versions) in registry {
+                if to == from || declared.contains(to) {
+                    continue;
+                }
+                if versions.last().is_some_and(|t| t.lines.contains(&line)) {
+                    found.push(Handover { line, from, to });
+                }
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,5 +806,35 @@ mod tests {
             }]
         );
         assert_eq!(owner["!.vscode/settings.json"], "al");
+    }
+
+    const LOCAL: &str = ".tituskirch-skills.local.json";
+    static AGENTS: &[Template] = &[
+        t("agents", 3, &["settings.local.json", LOCAL]),
+        t("agents", 4, &["settings.local.json"]),
+        t("agents", 5, &["settings.local.json", ".claude/worktrees/"]),
+    ];
+    static SKILLS: &[Template] = &[t("tituskirch-skills", 1, &[LOCAL])];
+
+    const HANDED: Handover = Handover {
+        line: LOCAL,
+        from: "agents",
+        to: "tituskirch-skills",
+    };
+
+    /// Counted from the version the file's marker names up to the newest:
+    /// a repo still on v3 hears of v4's handover after v5 ships, one on v4
+    /// does not, and an already-current block keeps the hint while its
+    /// version is the newest.
+    #[test]
+    fn names_every_handover_since_the_version_the_file_carries() {
+        let v5 = [("agents", AGENTS), ("tituskirch-skills", SKILLS)];
+        let declared = ["core", "agents"];
+        assert_eq!(handovers_in(&v5, &declared, &[("agents", 3)]), [HANDED]);
+        assert!(handovers_in(&v5, &declared, &[("agents", 4)]).is_empty());
+        assert!(handovers_in(&v5, &declared, &[("agents", 5)]).is_empty());
+        let v4 = [("agents", &AGENTS[..2]), ("tituskirch-skills", SKILLS)];
+        assert_eq!(handovers_in(&v4, &declared, &[("agents", 4)]), [HANDED]);
+        assert_eq!(handovers_in(&v4, &declared, &[("agents", 3)]), [HANDED]);
     }
 }
