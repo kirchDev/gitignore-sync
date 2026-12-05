@@ -1,6 +1,6 @@
 ---
 title: Ship github/gitignore as stacks, pinned to a commit
-description: The github/gitignore templates ship as stacks from a vendored copy pinned to one commit; the curated stacks come first, and a line two declared stacks share is rendered once, by the first in registry order, wherever git reads the file the same.
+description: The github/gitignore templates ship as stacks from a vendored copy pinned to one commit; the curated stacks come first, and a line two declared stacks share is rendered once, by the first in registry order.
 status: accepted
 date: 2026-12-05
 ---
@@ -54,9 +54,7 @@ rewriting them.
 - **A shared line renders once, in registry order.** The curated stacks come
   first, the imported ones follow by name. A line goes to the first declared
   stack in that order that carries it, whatever order the header names them
-  in. Another block leaves its copy out only where git reads the file the
-  same — the owner's copy comes later in the file, or no line of the other
-  sign (`!` or not) stands between the two; otherwise both render. Nothing
+  in. Of a line a template repeats, the last copy is the one placed. Nothing
   marks the skipped line in the file; `list` shows per stack which
   lines an earlier block covers. A block whose every line is covered stays,
   empty, so header and blocks still match one to one.
