@@ -9,11 +9,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,13 +57,21 @@ function git(dir: string, ...args: string[]): string {
 
 /**
  * A github/gitignore clone at the pinned content, as a fresh repository,
- * with `own` files written over it before the first commit.
+ * with `own` files written over it before the first commit. `pin` stands in
+ * for the vendored copy.
  */
-function fixture(name: string, own: Record<string, string> = {}): string {
+function fixture(
+  name: string,
+  own: Record<string, string> = {},
+  pin = VENDORED
+): string {
   const clone = join(scratch, name);
-  cpSync(VENDORED, clone, { recursive: true, verbatimSymlinks: true });
+  cpSync(pin, clone, { recursive: true, verbatimSymlinks: true });
   rmSync(join(clone, 'SOURCE.md'));
   for (const [path, text] of Object.entries(own)) {
+    // The copied entry goes first: a write through a link would change the
+    // pinned file it points to.
+    rmSync(join(clone, path), { force: true });
     writeFileSync(join(clone, path), text);
   }
   git(clone, 'init', '-q');
@@ -149,6 +159,21 @@ test('copies the pinned bytes whatever the checkout converted', () => {
       assert.deepEqual(readFileSync(got), readFileSync(want), path);
     }
   }
+});
+
+test('writes its own file in place of a pinned link, not through it', () => {
+  // A pin whose `CMake.gitignore` is a relative link to another template.
+  const pin = join(scratch, 'linked-pin');
+  cpSync(VENDORED, pin, { recursive: true, verbatimSymlinks: true });
+  rmSync(join(pin, 'CMake.gitignore'));
+  symlinkSync('C++.gitignore', join(pin, 'CMake.gitignore'));
+  const clone = fixture('linked', { 'CMake.gitignore': 'probe\n' }, pin);
+  assert.ok(!lstatSync(join(clone, 'CMake.gitignore')).isSymbolicLink());
+  assert.equal(readFileSync(join(clone, 'CMake.gitignore'), 'utf8'), 'probe\n');
+  assert.deepEqual(
+    readFileSync(join(clone, 'C++.gitignore')),
+    readFileSync(join(VENDORED, 'C++.gitignore'))
+  );
 });
 
 test('keeps a retired name reserved against a new curated stack', () => {
