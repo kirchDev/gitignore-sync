@@ -27,13 +27,17 @@ declares the new stack — and nothing would tell them.
 
 ## Decision
 
-- Where a declared stack's newest version gives up a line — present in one of
-  its earlier versions, absent from the newest — that another stack's newest
+- Where a declared stack's newest version gives up a line — present in the
+  version just before it, absent from the newest — that another stack's newest
   version carries, `check` and `sync` name that stack and the command that adds
-  it (`gitignore-sync add tituskirch-skills`).
+  it (`gitignore-sync add tituskirch-skills`, with `--dir` and the directory
+  when it is not the one the command ran in). Only the newest transition
+  counts: the hint stands while `agents@v4` is newest, and a later version
+  that hands nothing over ends it.
 - Only when that stack's committed marker is in the repository and the header
   does not declare it. The marker is a `repo` fingerprint's own file, checked
-  by name; a pattern fingerprint never counts, because matching it walks the
+  by name — for `tituskirch-skills` a file, never a directory of that name; a
+  pattern fingerprint never counts, because matching it walks the
   tree.
 - The hint never writes and never fails: `sync` still renders from the header
   alone, and `check` exits 0 on the hint alone.
