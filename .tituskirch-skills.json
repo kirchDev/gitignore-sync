@@ -29,7 +29,8 @@
     "timeout": 600
   },
   "mergeDeps": {
-    "merge": "grouped"
+    "merge": "grouped",
+    "zeroMinorIsMajor": true
   },
   "pruneBranches": {
     "age": 90,
@@ -43,9 +44,7 @@
     "labels": {
       "exclude": ["stack:*", "autorelease:*", "dependencies"]
     },
-    "github": {
-      "template": null
-    }
+    "template": null
   },
   "docs": {
     "preset": "package",
@@ -63,10 +62,12 @@
       "reviewing": "ai: reviewing",
       "changesRequested": "ai: changes requested",
       "needsHuman": "ai: needs human",
+      "refining": "ai: refining",
+      "awaitingApproval": "ai: awaiting approval",
       "done": "ai: done",
       "blocked": "ai: blocked",
-      "repo": false,
-      "needsTriage": "needs triage"
+      "needsTriage": "needs triage",
+      "repo": false
     },
     "review": {
       "maxRounds": 3
@@ -76,13 +77,25 @@
       "priority: high",
       "priority: medium",
       "priority: low"
-    ]
+    ],
+    "refine": {
+      "append": false
+    }
+  },
+  "triageInbox": {
+    "comment": false
+  },
+  "maintainRepo": {
+    "schedule": false
   },
   "profiles": {
+    "unattended": {
+      "attended": false
+    },
     "parallel": {
       "work": {
-        "parallel": true,
-        "concurrency": 4
+        "concurrency": 4,
+        "parallel": true
       }
     },
     "parallel-worktree": {

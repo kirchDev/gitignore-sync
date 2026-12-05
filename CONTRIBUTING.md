@@ -19,7 +19,7 @@ cd gitignore-sync
 pnpm install   # wires the husky hooks
 ```
 
-`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is listed in [AGENTS.md](AGENTS.md#commands).
+`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones you type are explained in [AGENTS.md](AGENTS.md#commands).
 
 ### Trying the CLI locally
 
@@ -40,6 +40,10 @@ The link points at the binary cargo actually built, in `target/release/` or unde
 Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its message. If a hook fails, fix it and commit again — never `--no-verify`.
 
 Agent rules live in [AGENTS.md](AGENTS.md). Claude Code loads it on its own from v2.1.277, as long as no `CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or above.
+
+## Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog.
 
 ## License
 

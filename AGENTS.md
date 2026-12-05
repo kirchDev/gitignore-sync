@@ -39,19 +39,24 @@
 
 ## Stacks and templates
 
-A stack ships on evidence from the 28 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template in `src/templates.rs` names its source; the counts stay honest, `0` included. Fingerprints are in the README's stack table.
+A stack ships on evidence from the 52 locally cloned `kirchDev` / `TitusKirch` repos, **or** on the word of the tool that writes the files — never on a public template site's guess ([ADR-0009](docs/99.adr/0009-accept-stacks-on-the-word-of-the-tool-that-writes-the-files.md)). The provenance comment above each template in `src/templates.rs` names its source; the counts stay honest, `0` included. Fingerprints are in the README's stack table.
 
 | Repos | Stacks                                                               |
 | ----: | :------------------------------------------------------------------- |
-|    27 | `core`, `git`                                                        |
-|    26 | `agents`, `node`                                                     |
-|     7 | `dotenv`                                                             |
-|     3 | `php`, `go`, `turborepo`, `octane`                                   |
-|     1 | `tofu`, `laravel`, `nuxt`, `vite`, `tauri`, `storybook`, `gradle`    |
-|     0 | `python`, `helm`, `rust`, `playwright`                               |
+|    52 | `core`, `git`                                                        |
+|    50 | `node`                                                               |
+|    47 | `agents`                                                             |
+|    11 | `dotenv`                                                             |
+|     8 | `go`                                                                 |
+|     5 | `rust`                                                               |
+|     4 | `php`, `turborepo`, `tofu`                                           |
+|     3 | `vite`                                                               |
+|     2 | `nuxt`                                                               |
+|     1 | `laravel`, `tauri`, `storybook`, `gradle`, `playwright`              |
+|     0 | `octane`, `python`, `helm`                                           |
 |     — | `vscode`, `intellij`, `vim`, `macos`, `windows`, `linux` _(machine)_ |
 
-Why the zeros: `rust` matches a root `Cargo.toml` only; `playwright` and `python` are in the estate but trigger no fingerprint, so they are declared by hand (`python` was contributed for three `kirch-ostendorf` Ansible repos); `helm` and `vite` ship on their tool's word.
+Why the zeros: `octane` matches `config/octane.php`, which no clone carries today — its lines are `octane:install`'s, as found in `app`, `gildstone` and `mc-network`; `python` is in the estate but triggers no fingerprint, so it is declared by hand (it was contributed for three `kirch-ostendorf` Ansible repos); `helm` ships on its tool's word.
 
 - **Add a version, never edit one in place** — `reconcile` reads the version the marker names. `tests/templates.rs` fails on a changed locked version and on an unlocked one; run `pnpm templates:lock` after adding one, and treat a diff on an existing entry as a reviewer question. Dropping a very old version is allowed ([ADR-0005](docs/99.adr/0005-version-templates-append-only-behind-a-lock.md)).
 - **No line in two stacks**, and **`core` holds `.DS_Store` only** — enforced by `tests/templates.rs` ([ADR-0006](docs/99.adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store.md)).
@@ -78,12 +83,12 @@ Why the zeros: `rust` matches a root `Cargo.toml` only; `playwright` and `python
 - **Node 24 and pnpm 12 serve the maintenance tooling only** (`.nvmrc`, `engines`, `packageManager`); nothing that ships runs on Node except the npm launcher. Not Bun. Leave `pmOnFail` unset in `pnpm-workspace.yaml` (the file says why).
 - **oxc, not eslint/prettier.** The TypeScript in `scripts/` and `*.config.ts` stays under `erasableSyntaxOnly` — no enums, no parameter properties — with `.ts` import extensions, so it runs directly on Node 24.
 - **Published as the crate `gitignore-sync` and the npm package `@kirchdev/gitignore-sync`;** the commands (`gitignore-sync`, `gis`) and release-please's `package-name` stay unscoped.
-- **Never hand-edit a version.** release-please owns `Cargo.toml`, `package.json` and the README's install blocks (between `x-release-please` markers); `--version` comes from `Cargo.toml`, and `tests/version.rs` fails when they disagree.
+- **Never hand-edit a version.** release-please owns `Cargo.toml`, `package.json` and the README's install blocks (between `x-release-please` markers); `--version` comes from `Cargo.toml`, and `tests/version.rs` fails when they disagree. release-please also writes `CHANGELOG.md` and `.release-please-manifest.json`; `release-owned-files.yml` refuses a PR into `dev` that edits any of them.
 - **Keep the dependency tree small:** no config-file crate (there is no config file), no second HTTP or TLS stack beside `ureq` with rustls.
 - **Keep JavaScript semantics spelled out in `src/js.rs`** (`trim`, `\s`, `localeCompare`, path joining) — files the former TypeScript implementation wrote must render byte for byte the same. Do not swap them for Rust's defaults.
 - **Never `--no-verify`** unless explicitly asked: `pre-commit` runs `lint-staged` (skips `README.md`, `AGENTS.md`, `pnpm-lock.yaml`), `commit-msg` runs commitlint.
 - **Action pins:** GitHub's own actions by major version (`actions/checkout@v7`), everything else — `kirchDev/workflows` included — by commit SHA with the version as a comment.
-- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The queue app's id must be the `kirchDev` one (`df8b447a-ffd5-4009-9cc3-b49b014f6978`, its private key), never `TitusKirch`'s — a mismatch fails silently. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`); never put the queue app's id there.
+- **Secrets:** workflows pass only `BWS_ACCESS_TOKEN`; Bitwarden secret ids are written into the workflow. The minisign secret key has its own id in `MINISIGN_SECRET_KEY_BWS_ID` (`release.yml`).
 
 ## Branching
 
