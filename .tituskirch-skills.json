@@ -29,7 +29,8 @@
     "timeout": 600
   },
   "mergeDeps": {
-    "merge": "grouped"
+    "merge": "grouped",
+    "zeroMinorIsMajor": true
   },
   "pruneBranches": {
     "age": 90,
@@ -61,6 +62,8 @@
       "reviewing": "ai: reviewing",
       "changesRequested": "ai: changes requested",
       "needsHuman": "ai: needs human",
+      "refining": "ai: refining",
+      "awaitingApproval": "ai: awaiting approval",
       "done": "ai: done",
       "blocked": "ai: blocked",
       "needsTriage": "needs triage",
@@ -74,9 +77,21 @@
       "priority: high",
       "priority: medium",
       "priority: low"
-    ]
+    ],
+    "refine": {
+      "append": false
+    }
+  },
+  "triageInbox": {
+    "comment": false
+  },
+  "maintainRepo": {
+    "schedule": false
   },
   "profiles": {
+    "unattended": {
+      "attended": false
+    },
     "parallel": {
       "work": {
         "concurrency": 4,
