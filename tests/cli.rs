@@ -646,6 +646,26 @@ fn follow_hint(cwd: &Path, out: &Output) -> Output {
         .expect("runs the hint")
 }
 
+/// The words of the `Add it:` command a run printed, as a shell splits and
+/// unquotes them.
+fn hint_words(out: &Output) -> Vec<String> {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let words = Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\n' {command}"))
+        .output()
+        .expect("splits the hint");
+    String::from_utf8(words.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 fn header(dir: &Path) -> String {
     let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
     text.lines()
@@ -705,7 +725,7 @@ fn the_hint_names_the_directory_the_command_resolved() {
             assert_eq!(run.status.code(), Some(0), "{case}: {}", stderr(&run));
             let canonical = fs::canonicalize(&dir).unwrap();
             let flag = format!("--dir={}", canonical.display());
-            assert!(stderr(&run).contains(&flag), "{case}: {}", stderr(&run));
+            assert!(hint_words(&run).contains(&flag), "{case}: {}", stderr(&run));
             let added = follow_hint(root.path(), &run);
             assert_eq!(added.status.code(), Some(0), "{case}: {}", stderr(&added));
             assert!(header(&dir).contains("tituskirch-skills"), "{case}");
