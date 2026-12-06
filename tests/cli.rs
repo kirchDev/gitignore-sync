@@ -298,7 +298,7 @@ fn dash_v_prints_the_bare_version() {
 
 #[cfg(unix)]
 #[test]
-fn an_argument_that_is_not_utf8_does_not_panic() {
+fn a_directory_argument_that_is_not_utf8_is_refused_without_a_panic() {
     use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
@@ -307,7 +307,30 @@ fn an_argument_that_is_not_utf8_does_not_panic() {
         .current_dir(dir.path())
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("\\xFF is not valid UTF-8"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stack_name_that_is_not_utf8_is_still_read_as_node_did() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .arg("add")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains('\u{FFFD}'), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
 }
 
 #[test]
@@ -582,4 +605,751 @@ fn a_dangling_link_gets_its_file() {
             .file_type()
             .is_symlink()
     );
+}
+
+#[test]
+fn list_names_the_lines_an_earlier_block_covers_and_where_a_stack_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let out = bin(dir.path(), &["list"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert!(text.contains("lines covered by cpp: *.d, *.slo"), "{text}");
+    assert!(
+        text.contains("github/gitignore Fortran.gitignore@"),
+        "{text}"
+    );
+    assert!(text.contains("language"), "{text}");
+}
+
+#[test]
+fn a_second_sync_leaves_an_empty_covered_block_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,cpp,fortran"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(
+        text.contains("# region fortran@v1\n# endregion\n"),
+        "{text}"
+    );
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+}
+
+/// What `audit` leaves over in a repo whose `.gitignore` is `text`.
+fn audit_leftovers(text: &str) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), text).unwrap();
+    let out = bin(dir.path(), &["audit", "--json", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    report["files"][0]["leftovers"].clone()
+}
+
+#[test]
+fn audit_measures_an_imported_block_s_lines_like_hand_written_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=tex"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let managed = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let plain: String = current_template("tex")
+        .unwrap()
+        .lines
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let leftovers = audit_leftovers(&managed);
+    assert!(leftovers.as_array().unwrap().len() > 100, "{leftovers}");
+    assert_eq!(leftovers, audit_leftovers(&plain));
+}
+
+#[test]
+fn check_reports_equivalent_spellings_two_blocks_render_and_still_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=node,bun"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let text = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(text.contains("\nnode_modules\n") && text.contains("\nnode_modules/\n"));
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    let err = stderr(&check);
+    assert!(
+        err.contains("node_modules / node_modules/ mean different things to git"),
+        "{err}"
+    );
+}
+
+/// A repo that commits the skills config and declares `agents` only.
+fn skills_repo(declared: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(dir.path(), &["init", &format!("--stacks={declared}")]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    dir
+}
+
+const HINT: &str = "gitignore-sync add tituskirch-skills";
+
+#[test]
+fn check_and_sync_name_the_stack_a_newer_version_hands_a_line_to() {
+    let dir = skills_repo("core,agents");
+    let check = bin(dir.path(), &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+    // In the directory it is about, the command needs no `--dir`.
+    assert!(!stderr(&check).contains("--dir"), "{}", stderr(&check));
+    let before = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    let sync = bin(dir.path(), &["sync"]);
+    assert_eq!(sync.status.code(), Some(0), "{}", stderr(&sync));
+    assert!(stderr(&sync).contains(HINT), "{}", stderr(&sync));
+    // Named, never written.
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(before, after);
+    assert!(!after.contains("tituskirch-skills"));
+}
+
+#[test]
+fn the_hint_needs_the_committed_config_and_an_undeclared_stack() {
+    let dir = skills_repo("core,agents,tituskirch-skills");
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+
+    let dir = tempfile::tempdir().unwrap();
+    let init = bin(dir.path(), &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(dir.path(), &["check"]);
+    assert!(!stderr(&check).contains(HINT), "{}", stderr(&check));
+}
+
+/// Runs the `Add it:` command a run printed, from `cwd`, the way a shell
+/// would, with this build standing in for `gitignore-sync`.
+fn follow_hint(cwd: &Path, out: &Output) -> Output {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let args = command.strip_prefix("gitignore-sync ").unwrap();
+    Command::new("sh")
+        .arg("-c")
+        .arg(format!("\"$0\" {args}"))
+        .arg(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .current_dir(cwd)
+        .env("NO_COLOR", "1")
+        .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+        .output()
+        .expect("runs the hint")
+}
+
+/// The words of the `Add it:` command a run printed, as a shell splits and
+/// unquotes them.
+fn hint_words(out: &Output) -> Vec<String> {
+    let text = stderr(out);
+    let command = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Add it: "))
+        .unwrap_or_else(|| panic!("no hint in: {text}"));
+    let words = Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\n' {command}"))
+        .output()
+        .expect("splits the hint");
+    String::from_utf8(words.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn header(dir: &Path) -> String {
+    let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
+    text.lines()
+        .find(|l| l.starts_with("# stacks:"))
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_hint_s_command_adds_the_stack_where_the_hint_was_found() {
+    for args in [
+        &["check", "--recursive"][..],
+        &["check", "pkg with space"],
+        &["sync", "pkg with space"],
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let init = bin(root.path(), &["init", "--stacks=core"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        let child = root.path().join("pkg with space");
+        fs::create_dir_all(&child).unwrap();
+        fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+        let init = bin(&child, &["init", "--stacks=core,agents"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+        let run = bin(root.path(), args);
+        assert_eq!(run.status.code(), Some(0), "{args:?}: {}", stderr(&run));
+        let added = follow_hint(root.path(), &run);
+        assert_eq!(added.status.code(), Some(0), "{args:?}: {}", stderr(&added));
+        assert!(header(&child).contains("tituskirch-skills"), "{args:?}");
+        assert!(
+            !header(root.path()).contains("tituskirch-skills"),
+            "{args:?}"
+        );
+    }
+}
+
+/// The directory a command resolved — `..` lexically, as it reads and
+/// writes, then symlinks — printed absolute in the `=` form, so neither a
+/// link nor a leading `-` sends the suggestion elsewhere.
+#[test]
+fn the_hint_names_the_directory_the_command_resolved() {
+    for (target, child) in [("pkg/link/..", "pkg"), ("-pkg", "-pkg")] {
+        for command in ["check", "sync"] {
+            let root = tempfile::tempdir().unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+            let dir = root.path().join(child);
+            fs::create_dir_all(&dir).unwrap();
+            fs::create_dir_all(root.path().join("sibling")).unwrap();
+            std::os::unix::fs::symlink("../sibling", dir.join("link")).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(&dir, &["init", "--stacks=core,agents"]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+
+            let run = bin(root.path(), &[command, "--", target]);
+            let case = format!("{command} -- {target}");
+            assert_eq!(run.status.code(), Some(0), "{case}: {}", stderr(&run));
+            let canonical = fs::canonicalize(&dir).unwrap();
+            let flag = format!("--dir={}", canonical.display());
+            assert!(hint_words(&run).contains(&flag), "{case}: {}", stderr(&run));
+            let added = follow_hint(root.path(), &run);
+            assert_eq!(added.status.code(), Some(0), "{case}: {}", stderr(&added));
+            assert!(header(&dir).contains("tituskirch-skills"), "{case}");
+            assert!(!header(root.path()).contains("tituskirch-skills"), "{case}");
+        }
+    }
+}
+
+/// A path that is not valid UTF-8 cannot be printed without changing it, and
+/// a changed path can name another directory: the hint names the stack and
+/// prints no command. macOS file systems refuse such a name outright.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_hint_prints_no_command_for_a_path_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    for command in ["check", "sync"] {
+        let root = tempfile::tempdir().unwrap();
+        let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+        std::os::unix::fs::symlink(&raw, root.path().join("raw-alias")).unwrap();
+        // The directory has no UTF-8 spelling; its `.gitignore` ends up in
+        // one that has, or nothing would read it.
+        fs::create_dir_all(&raw).unwrap();
+        fs::create_dir_all(root.path().join("store")).unwrap();
+        std::os::unix::fs::symlink("../store/gitignore", raw.join(".gitignore")).unwrap();
+        // The lossy spelling of the raw name, as a directory of its own.
+        let lossy = root.path().join("pkg-\u{FFFD}");
+        for (dir, arg) in [(&raw, "raw-alias"), (&lossy, "pkg-\u{FFFD}")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(".tituskirch-skills.json"), "{}\n").unwrap();
+            let init = bin(root.path(), &["init", "--stacks=core,agents", arg]);
+            assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+        }
+
+        let run = bin(root.path(), &[command, "raw-alias"]);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(0), "{command}: {err}");
+        assert!(err.contains("tituskirch-skills does"), "{command}: {err}");
+        assert!(err.contains("not valid UTF-8"), "{command}: {err}");
+        assert!(!err.contains("Add it:"), "{command}: {err}");
+        assert!(!err.contains("--dir"), "{command}: {err}");
+        assert!(!err.contains('\u{FFFD}'), "{command}: {err}");
+        assert!(!header(&raw).contains("tituskirch-skills"), "{command}");
+        assert!(!header(&lossy).contains("tituskirch-skills"), "{command}");
+    }
+}
+
+#[test]
+fn check_recursive_names_the_stack_for_a_child_repo_too() {
+    let root = skills_repo("core");
+    let child = root.path().join("pkg");
+    fs::create_dir_all(&child).unwrap();
+    fs::write(child.join(".tituskirch-skills.json"), "{}\n").unwrap();
+    let init = bin(&child, &["init", "--stacks=core,agents"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert!(stderr(&check).contains(HINT), "{}", stderr(&check));
+}
+
+/// A raw directory `pkg-\xff` and its lossy spelling `pkg-\u{FFFD}` side by
+/// side under `root`, each holding the same managed `.gitignore` (`core`).
+/// The raw one is written directly: the binary refuses to go there.
+#[cfg(target_os = "linux")]
+fn raw_and_lossy(root: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = root.join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let lossy = root.join("pkg-\u{FFFD}");
+    fs::create_dir_all(&lossy).unwrap();
+    let init = bin(&lossy, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::create_dir_all(&raw).unwrap();
+    fs::copy(lossy.join(".gitignore"), raw.join(".gitignore")).unwrap();
+    (raw, lossy)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_working_directory_that_is_not_utf8_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let (raw, lossy) = raw_and_lossy(root.path());
+    let core = fs::read(lossy.join(".gitignore")).unwrap();
+    for args in [
+        &["add", "tituskirch-skills"][..],
+        &["remove", "core"],
+        &["sync"],
+        &["check"],
+        &["check", "--recursive"],
+        &["list"],
+        &["info"],
+        &["init", "--stacks=core,agents", "--force"],
+        &["audit"],
+    ] {
+        let run = bin(&raw, args);
+        let err = stderr(&run);
+        assert_ne!(run.status.code(), Some(0), "{args:?}: {err}");
+        assert!(err.contains("pkg-\\xFF"), "{args:?}: {err}");
+        assert!(err.contains("not valid UTF-8"), "{args:?}: {err}");
+        assert!(!stdout(&run).contains('\u{FFFD}'), "{args:?}");
+        assert_eq!(fs::read(raw.join(".gitignore")).unwrap(), core, "{args:?}");
+        assert_eq!(
+            fs::read(lossy.join(".gitignore")).unwrap(),
+            core,
+            "{args:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_argument_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let lossy = root.path().join("pkg-\u{FFFD}");
+    fs::create_dir_all(&lossy).unwrap();
+    let init = bin(&lossy, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let before = fs::read(lossy.join(".gitignore")).unwrap();
+    let raw = std::ffi::OsStr::from_bytes(b"pkg-\xff");
+    let raw_dir = root.path().join(raw);
+    fs::create_dir_all(&raw_dir).unwrap();
+    let flag = {
+        let mut f = std::ffi::OsString::from("--dir=");
+        f.push(raw);
+        f
+    };
+    for args in [
+        vec!["add".into(), "tituskirch-skills".into(), flag.clone()],
+        vec![
+            "add".into(),
+            "tituskirch-skills".into(),
+            "--dir".into(),
+            raw.into(),
+        ],
+        vec!["sync".into(), raw.into()],
+        vec!["check".into(), raw.into()],
+        vec!["init".into(), "--stacks=core".into(), raw.into()],
+        vec!["audit".into(), ".".into(), raw.into()],
+    ] {
+        let run: Output = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+            .args(&args)
+            .current_dir(root.path())
+            .env("NO_COLOR", "1")
+            .env("GITIGNORE_SYNC_NO_UPDATE_CHECK", "1")
+            .output()
+            .unwrap();
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("pkg-\\xFF is not valid UTF-8"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(
+            fs::read(lossy.join(".gitignore")).unwrap(),
+            before,
+            "{args:?}"
+        );
+        assert!(!raw_dir.join(".gitignore").exists(), "{args:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn check_recursive_fails_on_a_managed_file_below_a_name_that_is_not_utf8() {
+    let root = tempfile::tempdir().unwrap();
+    let init = bin(root.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    raw_and_lossy(root.path());
+    let check = bin(root.path(), &["check", "--recursive"]);
+    let err = stderr(&check);
+    let out = format!("{}{err}", stdout(&check));
+    assert_eq!(check.status.code(), Some(1), "{out}");
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{out}"
+    );
+    assert_eq!(
+        out.matches("pkg-\u{FFFD}/.gitignore is in sync").count(),
+        1,
+        "{out}"
+    );
+    assert!(out.contains(".gitignore is in sync"), "{out}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unmanaged_name_that_is_not_utf8_leaves_check_recursive_alone() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let init = bin(root.path(), &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::write(raw.join(".gitignore"), "*.log\n").unwrap();
+    let check = bin(root.path(), &["check", "--recursive"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn audit_recursive_leaves_out_a_name_that_is_not_utf8_and_says_so() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".gitignore"), "*.tmp\n").unwrap();
+    let raw = root.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let lossy = root.path().join("pkg-\u{FFFD}");
+    fs::create_dir_all(&raw).unwrap();
+    fs::create_dir_all(&lossy).unwrap();
+    fs::write(raw.join(".gitignore"), "raw-only\n").unwrap();
+    fs::write(lossy.join(".gitignore"), "lossy-only\n").unwrap();
+    let audit = bin(root.path(), &["audit", "--recursive", "--json"]);
+    let err = stderr(&audit);
+    assert_eq!(audit.status.code(), Some(0), "{err}");
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{err}"
+    );
+    let report: serde_json::Value = serde_json::from_slice(&audit.stdout).unwrap();
+    let leftovers: Vec<&str> = report["leftovers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["pattern"].as_str().unwrap())
+        .collect();
+    assert!(!leftovers.contains(&"raw-only"), "{leftovers:?}");
+    assert_eq!(
+        report["leftovers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["pattern"] == "lossy-only")
+            .map(|l| l["files"].as_array().unwrap().len()),
+        Some(1),
+        "{report}"
+    );
+    assert_eq!(report["files"].as_array().unwrap().len(), 2, "{report}");
+}
+
+/// `repo/link/..` names `repo` lexically, wherever `link` points.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recursive_run_walks_the_root_it_resolved_not_the_link_s_parent() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    let other = top.path().join("other");
+    fs::create_dir_all(other.join("child")).unwrap();
+    for dir in [&repo, &other] {
+        fs::create_dir_all(dir).unwrap();
+        let init = bin(dir, &["init", "--stacks=core"]);
+        assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    }
+    std::os::unix::fs::symlink("../other/child", repo.join("link")).unwrap();
+    let raw = repo.join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    fs::copy(repo.join(".gitignore"), raw.join(".gitignore")).unwrap();
+
+    let check = bin(top.path(), &["check", "-r", "repo/link/.."]);
+    let err = stderr(&check);
+    assert_eq!(check.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{err}"
+    );
+    let audit = bin(top.path(), &["audit", "-r", "--json", "repo/link/.."]);
+    let err = stderr(&audit);
+    assert!(
+        err.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{err}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_gitignore_link_to_a_name_that_is_not_utf8_is_neither_created_nor_replaced() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut target = std::ffi::OsString::from("../");
+    target.push(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    target.push("/target");
+    std::os::unix::fs::symlink(&target, repo.join(".gitignore")).unwrap();
+
+    let init = bin(&repo, &["init", "--stacks=core"]);
+    let err = stderr(&init);
+    assert_eq!(init.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
+    assert!(!raw.join("target").exists());
+
+    // Through a second link, onto a file that is there.
+    std::os::unix::fs::symlink(&target, repo.join("hop")).unwrap();
+    fs::remove_file(repo.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink("hop", repo.join(".gitignore")).unwrap();
+    let other = top.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let init = bin(&other, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::copy(other.join(".gitignore"), raw.join("target")).unwrap();
+    let before = fs::read(raw.join("target")).unwrap();
+    for args in [&["add", "tituskirch-skills"][..], &["sync"]] {
+        let run = bin(&repo, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("pkg-\\xFF/target is not valid UTF-8"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(fs::read(raw.join("target")).unwrap(), before, "{args:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn check_recursive_reports_every_file_past_one_that_does_not_parse() {
+    let root = tempfile::tempdir().unwrap();
+    raw_and_lossy(root.path());
+    let valid = root.path().join("z-valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::write(
+        root.path().join(".gitignore"),
+        "# region gitignore-sync\n# stacks: core\n",
+    )
+    .unwrap();
+    let check = bin(root.path(), &["check", "--recursive"]);
+    let out = format!("{}{}", stdout(&check), stderr(&check));
+    assert_eq!(check.status.code(), Some(1), "{out}");
+    assert!(out.contains("unterminated"), "{out}");
+    assert!(
+        out.contains("pkg-\\xFF/.gitignore is not valid UTF-8"),
+        "{out}"
+    );
+    assert!(out.contains("z-valid/.gitignore is in sync"), "{out}");
+}
+
+/// `.gitignore -> bridge/target`, `bridge -> pkg-\xff`: the hop the kernel
+/// takes inside the link's own target is checked too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_link_inside_the_gitignore_link_s_target_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    std::os::unix::fs::symlink(&raw, repo.join("bridge")).unwrap();
+    std::os::unix::fs::symlink("bridge/target", repo.join(".gitignore")).unwrap();
+
+    let init = bin(&repo, &["init", "--stacks=core"]);
+    let err = stderr(&init);
+    assert_eq!(init.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
+    assert!(!raw.join("target").exists());
+
+    let other = top.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let init = bin(&other, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    fs::copy(other.join(".gitignore"), raw.join("target")).unwrap();
+    let before = fs::read(raw.join("target")).unwrap();
+    for args in [&["check"][..], &["add", "node"], &["info", "--json"]] {
+        let run = bin(&repo, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(
+            err.contains("pkg-\\xFF/target is not valid UTF-8"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(fs::read(raw.join("target")).unwrap(), before, "{args:?}");
+    }
+}
+
+/// Deeper than the canonical path can be spelled: a plain `.gitignore` is
+/// read as before, a linked one is refused with a reason.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_canonical_path_too_long_to_form_refuses_only_a_linked_gitignore() {
+    let top = tempfile::tempdir().unwrap();
+    let mut deep = top.path().to_path_buf();
+    while deep.as_os_str().len() < 4010 {
+        let room = 4010 - deep.as_os_str().len() - 1;
+        deep.push("d".repeat(room.clamp(1, 200)));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let init = bin(&deep, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let check = bin(&deep, &["check"]);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+
+    // Relative to `deep`: the absolute name of the target is too long for
+    // the test as well.
+    let name = "t".repeat(120);
+    let sh = |script: &str| {
+        let out = Command::new("sh")
+            .args(["-c", script, "sh", &name])
+            .current_dir(&deep)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        out.stdout
+    };
+    sh(r#"mv .gitignore "$1" && ln -s "$1" .gitignore"#);
+    let before = sh(r#"cat "$1""#);
+    for args in [&["check"][..], &["add", "node"]] {
+        let run = bin(&deep, args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains("cannot resolve the link"), "{args:?}: {err}");
+        assert_eq!(sh(r#"cat "$1""#), before, "{args:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn info_refuses_a_dangling_link_to_a_name_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let repo = top.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut target = std::ffi::OsString::from("../");
+    target.push(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    target.push("/target");
+    std::os::unix::fs::symlink(&target, repo.join(".gitignore")).unwrap();
+    let info = bin(&repo, &["info", "--json"]);
+    let err = stderr(&info);
+    assert_eq!(info.status.code(), Some(1), "{err}");
+    assert!(err.contains("pkg-\\xFF/target is not valid UTF-8"), "{err}");
+}
+
+/// `alias -> pkg-\xff`: every file found through the alias has a canonical
+/// target with no spelling, whichever command finds it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_found_through_an_alias_to_a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    fs::create_dir_all(&raw).unwrap();
+    let mut text = fs::read_to_string(valid.join(".gitignore")).unwrap();
+    text.push_str("raw-only\n");
+    fs::write(raw.join(".gitignore"), &text).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/.gitignore is not valid UTF-8";
+
+    for args in [&["check", "alias"][..], &["check", "-r", "alias"]] {
+        let run = bin(top.path(), args);
+        let err = stderr(&run);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains(refused), "{args:?}: {err}");
+        assert!(!stdout(&run).contains("in sync"), "{args:?}");
+    }
+
+    let audit = bin(top.path(), &["audit", "--json", "alias"]);
+    let err = stderr(&audit);
+    assert!(err.contains(refused), "{err}");
+    assert!(!stdout(&audit).contains("raw-only"), "{}", stdout(&audit));
+
+    let audit = bin(top.path(), &["audit", "-r", "--json", "valid", "alias"]);
+    let err = stderr(&audit);
+    assert_eq!(audit.status.code(), Some(0), "{err}");
+    assert!(err.contains(refused), "{err}");
+    let report: serde_json::Value = serde_json::from_slice(&audit.stdout).unwrap();
+    assert_eq!(report["files"].as_array().unwrap().len(), 1, "{report}");
+    assert!(!report.to_string().contains("raw-only"), "{report}");
+}
+
+/// A file found further down a raw name keeps its whole canonical path in
+/// the refusal, every raw component escaped.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_nested_find_below_an_alias_is_refused_by_its_full_canonical_path() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let child = raw.join(std::ffi::OsStr::from_bytes(b"child-\xfe"));
+    fs::create_dir_all(&child).unwrap();
+    fs::copy(valid.join(".gitignore"), child.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/child-\\xFE/.gitignore is not valid UTF-8";
+
+    let check = bin(top.path(), &["check", "-r", "alias"]);
+    let err = stderr(&check);
+    assert_eq!(check.status.code(), Some(1), "{err}");
+    assert!(err.contains(refused), "{err}");
+
+    let audit = bin(top.path(), &["audit", "-r", "--json", "valid", "alias"]);
+    let err = stderr(&audit);
+    assert_eq!(audit.status.code(), Some(0), "{err}");
+    assert!(err.contains(refused), "{err}");
+}
+
+/// A refused file is read only to see whether it is managed: what it
+/// ignores never decides which directories below it a walk visits.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_file_does_not_hide_a_managed_one_below_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let top = tempfile::tempdir().unwrap();
+    let valid = top.path().join("valid");
+    fs::create_dir_all(&valid).unwrap();
+    let init = bin(&valid, &["init", "--stacks=core"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    let raw = top.path().join(std::ffi::OsStr::from_bytes(b"pkg-\xff"));
+    let team = raw.join("team");
+    fs::create_dir_all(&team).unwrap();
+    fs::write(raw.join(".gitignore"), "team/\n").unwrap();
+    fs::copy(valid.join(".gitignore"), team.join(".gitignore")).unwrap();
+    std::os::unix::fs::symlink(&raw, top.path().join("alias")).unwrap();
+    let refused = "pkg-\\xFF/team/.gitignore is not valid UTF-8";
+
+    for dir in ["alias", "."] {
+        let check = bin(top.path(), &["check", "-r", dir]);
+        let err = stderr(&check);
+        assert_ne!(check.status.code(), Some(0), "{dir}: {err}");
+        assert!(err.contains(refused), "{dir}: {err}");
+    }
 }

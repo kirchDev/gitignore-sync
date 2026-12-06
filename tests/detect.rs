@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use gitignore_sync::detect::{Detected, Machine, Source, committed_only, detect_with, stacks_of};
+use gitignore_sync::detect::{
+    Detected, Machine, Source, committed_marker, committed_only, detect_with, stacks_of,
+};
 
 fn fresh() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -45,6 +47,19 @@ fn fingerprints_committed_markers() {
         ("playwright.config.mts", "playwright"),
         ("nuxt.config.ts", "nuxt"),
         ("Cargo.toml", "rust"),
+        (".tituskirch-skills.json", "tituskirch-skills"),
+        ("src/main.c", "c"),
+        ("src/main.cpp", "cpp"),
+        ("lib.hpp", "cpp"),
+        ("App/App.csproj", "dotnet"),
+        ("Directory.Build.props", "dotnet"),
+        ("CMakeLists.txt", "cmake"),
+        ("App.sln", "visual-studio"),
+        ("native/core.vcxproj", "visual-studio"),
+        ("ProjectSettings/ProjectVersion.txt", "unity"),
+        ("Game.uproject", "unreal-engine"),
+        ("Plugins/Tool.uplugin", "unreal-engine"),
+        ("project.godot", "godot"),
     ] {
         let dir = fresh();
         touch(dir.path(), file);
@@ -178,4 +193,101 @@ fn reads_a_dot_dot_through_a_symlink_lexically_like_the_write_target() {
     let found = stacks_of(&detect_with(&dir, &quiet()));
     assert!(found.contains(&"node".into()), "{found:?}");
     assert!(!found.contains(&"go".into()), "{found:?}");
+}
+
+#[test]
+fn takes_the_skills_config_as_committed_evidence() {
+    let dir = fresh();
+    touch(dir.path(), ".tituskirch-skills.json");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    assert!(stacks_of(&committed_only(&found)).contains(&"tituskirch-skills".into()));
+}
+
+#[test]
+fn takes_only_a_file_as_the_skills_config() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    touch(dir.path(), ".tituskirch-skills.json/readme");
+    // Other stacks' directory markers still count.
+    touch(dir.path(), ".claude/settings.json");
+    let found = stacks_of(&detect_with(path, &quiet()));
+    assert!(!found.contains(&"tituskirch-skills".into()), "{found:?}");
+    assert!(found.contains(&"agents".into()), "{found:?}");
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    assert_eq!(committed_marker(path, "agents"), Some(".claude"));
+}
+
+#[test]
+fn names_the_committed_marker_without_walking_the_tree() {
+    let dir = fresh();
+    let path = dir.path().to_str().unwrap();
+    assert_eq!(committed_marker(path, "tituskirch-skills"), None);
+    touch(dir.path(), ".tituskirch-skills.json");
+    assert_eq!(
+        committed_marker(path, "tituskirch-skills"),
+        Some(".tituskirch-skills.json")
+    );
+    // A machine signal is no evidence about the repository.
+    fs::create_dir_all(dir.path().join(".vscode")).unwrap();
+    assert_eq!(committed_marker(path, "vscode"), None);
+    // A pattern fingerprint would need a walk, so it never counts here.
+    touch(dir.path(), "main.tf");
+    assert_eq!(committed_marker(path, "tofu"), None);
+}
+
+#[test]
+fn takes_the_first_wave_of_imported_stacks_as_committed_evidence() {
+    let dir = fresh();
+    touch(dir.path(), "src/main.cpp");
+    touch(dir.path(), "CMakeLists.txt");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    let committed = stacks_of(&committed_only(&found));
+    assert!(committed.contains(&"cpp".into()));
+    assert!(committed.contains(&"cmake".into()));
+    assert!(!committed.contains(&"c".into()));
+}
+
+#[test]
+fn needs_unity_s_project_version_not_just_an_assets_directory() {
+    let dir = fresh();
+    touch(dir.path(), "Assets/readme.txt");
+    touch(dir.path(), "ProjectSettings/other.asset");
+    assert!(!names(dir.path()).contains(&"unity".into()));
+}
+
+#[test]
+fn proposes_no_imported_stack_outside_the_first_wave() {
+    let dir = fresh();
+    for file in [
+        "Gemfile",
+        "pom.xml",
+        "mix.exs",
+        "pubspec.yaml",
+        "Package.swift",
+    ] {
+        touch(dir.path(), file);
+    }
+    let found = names(dir.path());
+    for stack in ["ruby", "maven", "elixir", "dart", "swift"] {
+        assert!(!found.contains(&stack.into()), "{stack}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn passes_over_a_name_that_is_not_utf8_and_reads_its_lossy_twin_once() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = std::ffi::OsStr::from_bytes(b"pkg-\xff");
+    // The raw directory holds the marker: never read, so never found.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(raw)).unwrap();
+    fs::write(dir.path().join(raw).join("Chart.yaml"), "").unwrap();
+    fs::create_dir_all(dir.path().join("pkg-\u{FFFD}")).unwrap();
+    assert!(!names(dir.path()).contains(&"helm".into()));
+    // The lossy spelling is a directory of its own, read as such.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(raw)).unwrap();
+    fs::create_dir_all(dir.path().join("pkg-\u{FFFD}")).unwrap();
+    fs::write(dir.path().join("pkg-\u{FFFD}/Chart.yaml"), "").unwrap();
+    assert!(names(dir.path()).contains(&"helm".into()));
 }

@@ -6,7 +6,7 @@ use super::markers::{is_any_start, is_end, is_outer_start, match_section_marker,
 use super::parse::{parse, read_stacks};
 use super::types::{Document, ParseError, Section};
 use crate::js::{is_blank, is_comment, trim};
-use crate::templates::{current_template, is_known_stack, template_at};
+use crate::templates::{current_template, is_known_stack, rendered, resolve};
 
 /// Distinct spellings git treats as distinct, that a human reads as the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -196,20 +196,28 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
             .any(|n| n.stack == section.stack && n.version == section.version)
     };
 
+    // What each block rendered, worked out from the blocks as found: a line
+    // another block took was never this block's, even where its template
+    // carries the same text.
+    let marked: Vec<(&str, u64)> = doc
+        .sections
+        .iter()
+        .filter(|s| !is_newer(s))
+        .map(|s| (s.stack.as_str(), s.version))
+        .collect();
+    let mut rendered = rendered(&marked).into_iter();
     for section in &doc.sections {
         // A newer binary's block: this one cannot tell that template's lines
         // from hand-written ones, so it rescues nothing and keeps the block.
         if is_newer(section) {
             continue;
         }
-        let shipped = template_at(&section.stack, section.version)
-            .or_else(|| current_template(&section.stack));
         // No template at all for this stack: this binary cannot tell a
         // template line from a hand-written one, so it rescues nothing and
         // leaves the block exactly as it found it.
-        if let Some(shipped) = shipped {
+        if let Some(shipped) = rendered.next().flatten() {
             for line in &section.lines {
-                if !is_blank(line) && !shipped.lines.contains(&line.as_str()) {
+                if !is_blank(line) && !shipped.contains(&line.as_str()) {
                     rescued.push(line.clone());
                 }
             }
@@ -228,6 +236,7 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
     // A stack named twice in the header renders its block twice, and the
     // duplicate lines then read as drift on every later run. First mention
     // wins — `read_stacks` already deduplicates.
+    let resolved = resolve(&declared);
     let mut sections: Vec<Section> = Vec::new();
     for stack in &declared {
         // Every block a newer binary wrote for this stack stands in for the
@@ -241,12 +250,15 @@ pub fn reconcile(doc: &Document) -> Reconciliation {
             sections.extend(kept.into_iter().cloned());
             continue;
         }
-        if let Some(template) = current_template(stack) {
+        // A line an earlier stack already renders is left out here, with no
+        // marker in its place: a section holds only what its template
+        // renders, so reading it back needs nothing new.
+        if let Some(block) = resolved.iter().find(|r| r.template.stack == stack) {
             sections.push(Section {
-                stack: template.stack.to_owned(),
-                version: template.version,
+                stack: block.template.stack.to_owned(),
+                version: block.template.version,
                 digits: None,
-                lines: template.lines.iter().map(|l| (*l).to_owned()).collect(),
+                lines: block.lines.iter().map(|l| (*l).to_owned()).collect(),
             });
             continue;
         }

@@ -61,6 +61,86 @@ pub(crate) fn no_region(file: &str) -> i32 {
     1
 }
 
+/// Name each stack a declared stack's newer version handed a line to, where
+/// the repository commits that stack's marker and the header does not
+/// declare it. Advisory only: it writes nothing and fails nothing
+/// (ADR-0016).
+pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
+    let declared = crate::gitignore::read_stacks(doc);
+    let mut named: Vec<&str> = Vec::new();
+    let marked: Vec<(&str, u64)> = doc
+        .sections
+        .iter()
+        .map(|s| (s.stack.as_str(), s.version))
+        .collect();
+    for handover in crate::templates::handovers(&declared, &marked) {
+        if named.contains(&handover.to) {
+            continue;
+        }
+        let Some(marker) = crate::detect::committed_marker(dir, handover.to) else {
+            continue;
+        };
+        named.push(handover.to);
+        crate::ui::warn(&format!(
+            "{} no longer ignores {}; {} does, and this repo has {} but does not declare it.",
+            crate::ui::cyan(handover.from),
+            crate::ui::yellow(handover.line),
+            crate::ui::cyan(handover.to),
+            marker
+        ));
+        let mut add = format!("gitignore-sync add {}", handover.to);
+        match target(dir) {
+            Target::Here => {}
+            Target::There(path) => {
+                add.push_str(&format!(" --dir={}", crate::install::sh_quote(&path)));
+            }
+            Target::Unprintable => {
+                crate::ui::detail(&format!(
+                    "Declare {} in that directory; its path is not valid UTF-8, so no command printed here could name it.",
+                    crate::ui::cyan(handover.to)
+                ));
+                continue;
+            }
+        }
+        crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
+    }
+}
+
+/// Where a command given `dir` acts, as a printed command must name it.
+enum Target {
+    /// The working directory: no `--dir` needed.
+    Here,
+    /// Elsewhere, absolute.
+    There(String),
+    /// Elsewhere, but not valid UTF-8: any spelling of it would name
+    /// another path.
+    Unprintable,
+}
+
+/// `..` first resolved lexically, as the command's reads and writes do, then
+/// symlinks, so a printed `--dir` lands where the command acted.
+fn target(dir: &str) -> Target {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut lexical = std::path::PathBuf::new();
+    for part in cwd.join(dir).components() {
+        match part {
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => lexical.push(part),
+        }
+    }
+    let target = std::fs::canonicalize(&lexical).unwrap_or(lexical);
+    if std::fs::canonicalize(&cwd).is_ok_and(|here| here == target) {
+        return Target::Here;
+    }
+    target
+        .into_os_string()
+        .into_string()
+        .map_or(Target::Unprintable, Target::There)
+}
+
 /// The command that updates this binary, for messages that ask for it.
 pub const UPDATE_COMMAND: &str = "gitignore-sync self-update";
 

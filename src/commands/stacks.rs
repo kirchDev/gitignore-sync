@@ -21,11 +21,15 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
     let names: Vec<String> = dedup(names).into_iter().filter(|n| !n.is_empty()).collect();
     if names.is_empty() {
         ui::error("Name at least one stack.");
-        ui::info(&format!("Available: {}", known_stacks().join(", ")));
+        ui::info(&format!(
+            "{} stacks ship — {} lists them by family.",
+            known_stacks().len(),
+            cyan("gitignore-sync list")
+        ));
         return Ok(1);
     }
 
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let doc = parse(&text)?;
     if !doc.has_region {
@@ -42,7 +46,11 @@ pub fn run(mode: Mode, names: &[String], dir: &str, dry_run: bool) -> Outcome {
                 "Unknown stack: {}",
                 join_with(&unknown, yellow, ", ")
             ));
-            ui::info(&format!("Available: {}", known_stacks().join(", ")));
+            ui::info(&format!(
+                "{} stacks ship — {} lists them by family.",
+                known_stacks().len(),
+                cyan("gitignore-sync list")
+            ));
             return Ok(1);
         }
     }

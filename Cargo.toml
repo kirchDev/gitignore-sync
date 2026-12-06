@@ -15,9 +15,11 @@ readme = "README.md"
 keywords = ["gitignore", "git", "cli", "developer-tools"]
 categories = ["command-line-utilities", "development-tools"]
 # The repo also holds the npm wrapper and the maintenance tooling; the crate
-# needs only its sources, the release key and the license.
+# needs only its sources, the imported templates with their copy and licence
+# (ADR-0015), the release key and the license.
 include = [
   "/src/**/*.rs",
+  "/templates/**",
   "/minisign.pub",
   "/Cargo.toml",
   "/Cargo.lock",

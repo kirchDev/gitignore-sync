@@ -12,7 +12,7 @@ use crate::ui::{self, cyan, dim};
 
 /// Tick stacks on and off in a prompt, then re-render.
 pub fn run(dir: &str, dry_run: bool) -> Outcome {
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let doc = parse(&text)?;
 
