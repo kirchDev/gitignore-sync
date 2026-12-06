@@ -8,13 +8,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  appendFileSync,
   cpSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
-  rmSync
+  rmSync,
+  symlinkSync,
+  writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -53,11 +55,25 @@ function git(dir: string, ...args: string[]): string {
   );
 }
 
-/** A github/gitignore clone at the pinned content, as a fresh repository. */
-function fixture(name: string): string {
+/**
+ * A github/gitignore clone at the pinned content, as a fresh repository,
+ * with `own` files written over it before the first commit. `pin` stands in
+ * for the vendored copy.
+ */
+function fixture(
+  name: string,
+  own: Record<string, string> = {},
+  pin = VENDORED
+): string {
   const clone = join(scratch, name);
-  cpSync(VENDORED, clone, { recursive: true, verbatimSymlinks: true });
+  cpSync(pin, clone, { recursive: true, verbatimSymlinks: true });
   rmSync(join(clone, 'SOURCE.md'));
+  for (const [path, text] of Object.entries(own)) {
+    // The copied entry goes first: a write through a link would change the
+    // pinned file it points to.
+    rmSync(join(clone, path), { force: true });
+    writeFileSync(join(clone, path), text);
+  }
   git(clone, 'init', '-q');
   git(clone, 'add', '-A');
   git(clone, 'commit', '-q', '-m', 'pin');
@@ -91,36 +107,49 @@ function files(dir: string): { path: string; link: boolean }[] {
 }
 
 test('imports a literal rule named like an inherited object property', () => {
-  const clone = fixture('literal');
+  // Both pins spell the CMake template out, so the test holds whatever the
+  // vendored one holds: no final newline, `constructor` already last, or
+  // exactly the first pin's bytes.
+  const clone = fixture('literal', { 'CMake.gitignore': 'CMakeCache.txt\n' });
+  const template = join(clone, 'CMake.gitignore');
   const out = target('literal');
   importClone(clone, out);
   const cmake = (d: Data) => d.stacks.find((s) => s.stack === 'cmake');
   const first = cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data);
-  assert.ok(first, 'the first pin imports cmake');
-  appendFileSync(join(clone, 'CMake.gitignore'), 'constructor\n');
+  assert.deepEqual(
+    first?.versions.map((v) => v.lines),
+    [['CMakeCache.txt']]
+  );
+  writeFileSync(template, 'CMakeCache.txt\nconstructor\n');
   git(clone, 'commit', '-q', '-am', 'a later pin');
   importClone(clone, out);
   const versions =
     cmake(JSON.parse(readFileSync(out.data, 'utf8')) as Data)?.versions ?? [];
-  assert.deepEqual(versions.slice(0, -1), first.versions);
-  const newest = versions.at(-1);
-  assert.equal(newest?.version, (first.versions.at(-1)?.version ?? 0) + 1);
-  assert.ok(newest?.lines.includes('constructor'), String(newest?.lines));
+  assert.deepEqual(versions.slice(0, -1), first?.versions);
+  assert.equal(versions.at(-1)?.version, 2);
+  assert.deepEqual(versions.at(-1)?.lines, ['CMakeCache.txt', 'constructor']);
 });
 
 test('copies the pinned bytes whatever the checkout converted', () => {
-  const pin = fixture('pin');
+  // A template of the fixture's own, LF only and in a known family, so the
+  // conversion is shown whatever line endings the vendored pin's files have.
+  const probe = { path: 'CMake.gitignore', text: 'probe-a\nprobe-b\n' };
+  const pin = fixture('pin', { [probe.path]: probe.text });
   const clone = join(scratch, 'crlf');
   execFileSync('git', ['clone', '-q', '-c', 'core.autocrlf=true', pin, clone]);
-  const checkout = readFileSync(join(clone, 'CMake.gitignore'), 'utf8');
-  assert.ok(checkout.includes('\r\n'), 'the checkout converts line endings');
+  assert.equal(
+    readFileSync(join(clone, probe.path), 'utf8'),
+    'probe-a\r\nprobe-b\r\n',
+    'the checkout converts line endings'
+  );
   const out = target('crlf');
   importClone(clone, out);
-  const expected = files(VENDORED).filter((f) => f.path !== 'SOURCE.md');
-  assert.deepEqual(
-    files(out.copy).filter((f) => f.path !== 'SOURCE.md'),
-    expected
-  );
+  assert.equal(readFileSync(join(out.copy, probe.path), 'utf8'), probe.text);
+  // The rest of the pinned tree, byte for byte and link for link.
+  const rest = (dir: string) =>
+    files(dir).filter((f) => f.path !== 'SOURCE.md' && f.path !== probe.path);
+  const expected = rest(VENDORED);
+  assert.deepEqual(rest(out.copy), expected);
   for (const { path, link } of expected) {
     const want = join(VENDORED, path);
     const got = join(out.copy, path);
@@ -130,6 +159,21 @@ test('copies the pinned bytes whatever the checkout converted', () => {
       assert.deepEqual(readFileSync(got), readFileSync(want), path);
     }
   }
+});
+
+test('writes its own file in place of a pinned link, not through it', () => {
+  // A pin whose `CMake.gitignore` is a relative link to another template.
+  const pin = join(scratch, 'linked-pin');
+  cpSync(VENDORED, pin, { recursive: true, verbatimSymlinks: true });
+  rmSync(join(pin, 'CMake.gitignore'));
+  symlinkSync('C++.gitignore', join(pin, 'CMake.gitignore'));
+  const clone = fixture('linked', { 'CMake.gitignore': 'probe\n' }, pin);
+  assert.ok(!lstatSync(join(clone, 'CMake.gitignore')).isSymbolicLink());
+  assert.equal(readFileSync(join(clone, 'CMake.gitignore'), 'utf8'), 'probe\n');
+  assert.deepEqual(
+    readFileSync(join(clone, 'C++.gitignore')),
+    readFileSync(join(VENDORED, 'C++.gitignore'))
+  );
 });
 
 test('keeps a retired name reserved against a new curated stack', () => {
