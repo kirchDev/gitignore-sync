@@ -1,14 +1,49 @@
 use std::io::ErrorKind;
 
+use std::ffi::OsStr;
+
 use crate::js;
 
-pub fn gitignore_path(dir: &str) -> String {
+/// A path for a message, each byte that is not UTF-8 spelled `\xFF`.
+pub fn escape(path: &OsStr) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for chunk in path.as_encoded_bytes().utf8_chunks() {
+        out.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            let _ = write!(out, "\\x{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Why a repository path is neither read nor written: it has no exact UTF-8
+/// spelling, and a lossy one would name another file. `shown` is [`escape`]d.
+pub fn not_utf8(shown: &str) -> String {
+    format!(
+        "{shown} is not valid UTF-8 — gitignore-sync reads and writes only paths it can spell exactly."
+    )
+}
+
+fn refused(path: &OsStr) -> std::io::Error {
+    std::io::Error::new(ErrorKind::InvalidInput, not_utf8(&escape(path)))
+}
+
+/// A repository directory as given on the command line, refused where it or
+/// the directory it resolves to has no exact UTF-8 spelling.
+pub fn repo_dir(arg: &OsStr) -> std::io::Result<String> {
+    let dir = arg.to_str().ok_or_else(|| refused(arg))?;
+    js::resolve(dir).map_err(|raw| refused(&raw))?;
+    Ok(dir.to_owned())
+}
+
+pub fn gitignore_path(dir: &str) -> std::io::Result<String> {
     let base = if dir.starts_with('/') {
         dir.to_owned()
     } else {
-        js::resolve(dir)
+        js::resolve(dir).map_err(|raw| refused(&raw))?
     };
-    js::join(&base, ".gitignore")
+    Ok(js::join(&base, ".gitignore"))
 }
 
 /// The error with the operation and the path it failed on, as Node's carry.
@@ -25,7 +60,9 @@ pub fn read_text(path: &str) -> std::io::Result<String> {
 
 /// A missing `.gitignore` reads as empty — that is `init`'s first-run case.
 pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
-    match read_text(&gitignore_path(dir)) {
+    let path = gitignore_path(dir)?;
+    spelled_target(&path).map_err(|e| at("read", &path, e))?;
+    match read_text(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
         other => other,
     }
@@ -37,7 +74,7 @@ pub fn read_gitignore(dir: &str) -> std::io::Result<String> {
 /// lock on the directory, so it covers a `.gitignore` that does not exist
 /// yet. A file system without locks writes unlocked, as before.
 pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
-    let path = gitignore_path(dir);
+    let path = gitignore_path(dir)?;
     let parent = js::dirname(&path);
     // Named after the file it is for: that is what the user asked to write.
     let handle = std::fs::File::open(&parent).map_err(|e| at("write", &path, e))?;
@@ -54,7 +91,7 @@ pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
 /// As many links as Linux follows on one path (`MAXSYMLINKS`).
 const MAX_LINKS: usize = 40;
 
-fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
+fn link_target(path: &str) -> std::io::Result<std::path::PathBuf> {
     let mut target = std::path::PathBuf::from(path);
     let mut followed = 0;
     loop {
@@ -75,6 +112,55 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
     }
 }
 
+/// Where the kernel lands for `path`: its canonical path, or, where nothing
+/// is there yet, the canonical directory the end of its link chain names
+/// plus that last name.
+fn canonical(path: &str) -> std::io::Result<std::path::PathBuf> {
+    match std::fs::canonicalize(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let target = link_target(path)?;
+            let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
+                return Err(e);
+            };
+            Ok(std::fs::canonicalize(parent)?.join(name))
+        }
+        other => other,
+    }
+}
+
+/// The [`escape`]d canonical target of `path`, where it has no exact UTF-8
+/// spelling: the same rule as [`spelled_target`], for a file found by a walk.
+pub fn unspellable_target(path: &str) -> Option<String> {
+    canonical(path)
+        .ok()
+        .filter(|target| target.to_str().is_none())
+        .map(|target| escape(target.as_os_str()))
+}
+
+/// Refuse the `.gitignore` at `path` before it is read, created or replaced
+/// when the file it ends up as has no exact UTF-8 spelling. Every hop counts,
+/// directory links inside a link's target included, because the canonical
+/// path is checked; what is opened stays `path`. Where no canonical path can
+/// be formed (longer than `PATH_MAX`, say), only a symlinked `.gitignore` is
+/// refused: a plain one is the file the path names.
+pub fn spelled_target(path: &str) -> std::io::Result<()> {
+    match canonical(path) {
+        Ok(target) if target.to_str().is_some() => Ok(()),
+        Ok(target) => Err(refused(target.as_os_str())),
+        Err(e) => {
+            let linked = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+            if linked {
+                Err(std::io::Error::new(
+                    e.kind(),
+                    format!("cannot resolve the link to check that its target is valid UTF-8: {e}"),
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Replace the `.gitignore` in one step: written in full beside it, then
 /// renamed over it, so an interrupted run leaves the old file, never half of
 /// the new one. A symlinked `.gitignore` keeps its link: the file it points
@@ -84,8 +170,9 @@ fn write_target(path: &str) -> std::io::Result<std::path::PathBuf> {
 /// get past a read-only file in a writable directory.
 pub fn write_gitignore(dir: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let path = gitignore_path(dir);
-    let target = write_target(&path).map_err(|e| at("write", &path, e))?;
+    let path = gitignore_path(dir)?;
+    spelled_target(&path).map_err(|e| at("write", &path, e))?;
+    let target = link_target(&path).map_err(|e| at("write", &path, e))?;
     let existing = match std::fs::metadata(&target) {
         Ok(m) => {
             // The same access a direct write needed, without changing a byte.

@@ -272,3 +272,22 @@ fn proposes_no_imported_stack_outside_the_first_wave() {
         assert!(!found.contains(&stack.into()), "{stack}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn passes_over_a_name_that_is_not_utf8_and_reads_its_lossy_twin_once() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = std::ffi::OsStr::from_bytes(b"pkg-\xff");
+    // The raw directory holds the marker: never read, so never found.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(raw)).unwrap();
+    fs::write(dir.path().join(raw).join("Chart.yaml"), "").unwrap();
+    fs::create_dir_all(dir.path().join("pkg-\u{FFFD}")).unwrap();
+    assert!(!names(dir.path()).contains(&"helm".into()));
+    // The lossy spelling is a directory of its own, read as such.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(raw)).unwrap();
+    fs::create_dir_all(dir.path().join("pkg-\u{FFFD}")).unwrap();
+    fs::write(dir.path().join("pkg-\u{FFFD}/Chart.yaml"), "").unwrap();
+    assert!(names(dir.path()).contains(&"helm".into()));
+}

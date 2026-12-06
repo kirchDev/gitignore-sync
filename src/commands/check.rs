@@ -2,7 +2,7 @@ use super::report::report;
 use super::{Outcome, name_handed_over, newer_than_binary, no_region};
 use crate::discover::{FoundKind, Options, find_gitignores};
 use crate::gitignore::{parse, reconcile, render};
-use crate::io::{gitignore_path, read_gitignore, read_text};
+use crate::io::{gitignore_path, not_utf8, read_gitignore, read_text};
 use crate::ui::{self, cyan};
 
 /// Dry run for CI: report drift and duplicates, exit non-zero on deviation.
@@ -15,6 +15,7 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
             dir,
             &Options {
                 recursive: true,
+                read_unspellable: true,
                 ..Options::default()
             },
         )
@@ -30,12 +31,33 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         }
         let mut drifted = 0;
         for found in &managed {
-            let text = read_text(&found.file)?;
+            if found.unspellable {
+                ui::error(&not_utf8(&found.file));
+                drifted += 1;
+                continue;
+            }
+            // One file that cannot be read or parsed fails the check, and
+            // every other file is still checked.
+            let text = match read_text(&found.file) {
+                Ok(text) => text,
+                Err(e) => {
+                    ui::error(&e.to_string());
+                    drifted += 1;
+                    continue;
+                }
+            };
             if newer_than_binary(&found.relative, &text) {
                 drifted += 1;
                 continue;
             }
-            let doc = parse(&text)?;
+            let doc = match parse(&text) {
+                Ok(doc) => doc,
+                Err(e) => {
+                    ui::error(&format!("{}: {e}", found.relative));
+                    drifted += 1;
+                    continue;
+                }
+            };
             let result = reconcile(&doc);
             report(&result);
             let child = found.file.strip_suffix("/.gitignore").unwrap_or(dir);
@@ -55,7 +77,7 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
         return Ok(i32::from(drifted > 0));
     }
 
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let doc = parse(&text)?;
     if !doc.has_region {

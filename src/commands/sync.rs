@@ -9,7 +9,7 @@ use crate::ui::{self, cyan, join_with};
 
 /// Read the header, re-render the managed blocks from it. Detects nothing.
 pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let doc = parse(&text)?;
     if !doc.has_region {
