@@ -11,11 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-/// The package an npm-family manager installs.
 pub const NPM_PACKAGE: &str = "@kirchdev/gitignore-sync";
-/// The crate cargo installs.
 pub const CRATE: &str = "gitignore-sync";
-/// Where a release's files are.
 const RELEASES: &str = "https://github.com/kirchDev/gitignore-sync/releases/download";
 
 /// `s` as one POSIX `sh` word: as is when it is plainly safe, otherwise in
@@ -474,7 +471,6 @@ pub fn shared(dir: &Path) -> bool {
     exposed(dir).is_some()
 }
 
-/// An install, described.
 #[derive(Debug, Clone, Serialize)]
 pub struct Install {
     pub kind: InstallKind,

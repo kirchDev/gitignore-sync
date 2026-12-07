@@ -87,7 +87,6 @@ fn hex(bytes: &[u8]) -> String {
 /// What a release looks like on the server.
 struct Release {
     latest: String,
-    /// The executable inside the archive: a script printing `latest`.
     signer: Option<minisign::KeyPair>,
     break_checksum: bool,
     without_archive: bool,

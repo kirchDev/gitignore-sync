@@ -298,7 +298,6 @@ fn blocked(install: &Install, latest: &str) -> Option<i32> {
     Some(1)
 }
 
-/// `sentence` with its first letter in upper case.
 fn capitalized(sentence: &str) -> String {
     let mut chars = sentence.chars();
     chars
@@ -418,7 +417,6 @@ enum Installed {
 /// What sits at an install target, told apart without running it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Found {
-    /// Nothing at the name.
     Nothing,
     /// A plain file — not a link — by its SHA-256.
     File([u8; 32]),

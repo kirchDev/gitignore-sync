@@ -85,12 +85,12 @@ pub fn lock_dir(dir: &str) -> std::io::Result<Option<std::fs::File>> {
     }
 }
 
-/// The file a write to `path` lands in: `path` itself, or the file at the
-/// end of its symlink chain — which may not exist yet, as a plain write
-/// through a dangling link would create it.
 /// As many links as Linux follows on one path (`MAXSYMLINKS`).
 const MAX_LINKS: usize = 40;
 
+/// The file a write to `path` lands in: `path` itself, or the file at the
+/// end of its symlink chain — which may not exist yet, as a plain write
+/// through a dangling link would create it.
 fn link_target(path: &str) -> std::io::Result<std::path::PathBuf> {
     let mut target = std::path::PathBuf::from(path);
     let mut followed = 0;

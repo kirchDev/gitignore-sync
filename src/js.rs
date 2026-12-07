@@ -21,12 +21,12 @@ pub fn is_space(c: char) -> bool {
     )
 }
 
-/// Regex `\w` without the `u` flag: ASCII only.
 /// ECMAScript's LineTerminator: where `.` stops and a multiline `^`/`$` match.
 pub fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
+/// Regex `\w` without the `u` flag: ASCII only.
 pub fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
