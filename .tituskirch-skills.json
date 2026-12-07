@@ -3,6 +3,7 @@
   "forge": "github",
   "language": "en",
   "verify": "pnpm check",
+  "verifyRefs": ["origin/dev"],
   "trustedBots": [
     {
       "id": 287319172,
