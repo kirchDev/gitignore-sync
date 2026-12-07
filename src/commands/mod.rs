@@ -88,22 +88,31 @@ pub(crate) fn name_handed_over(dir: &str, doc: &crate::gitignore::Document) {
             crate::ui::cyan(handover.to),
             marker
         ));
-        let mut add = format!("gitignore-sync add {}", handover.to);
-        match target(dir) {
-            Target::Here => {}
-            Target::There(path) => {
-                add.push_str(&format!(" --dir={}", crate::install::sh_quote(&path)));
-            }
-            Target::Unprintable => {
-                crate::ui::detail(&format!(
-                    "Declare {} in that directory; its path is not valid UTF-8, so no command printed here could name it.",
-                    crate::ui::cyan(handover.to)
-                ));
-                continue;
-            }
+        match add_command(dir, &[handover.to]) {
+            Some(add) => crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add))),
+            None => crate::ui::detail(&format!(
+                "Declare {} in that directory; its path is not valid UTF-8, so no command printed here could name it.",
+                crate::ui::cyan(handover.to)
+            )),
         }
-        crate::ui::detail(&format!("Add it: {}", crate::ui::cyan(&add)));
     }
+}
+
+/// The command that declares `stacks` in `dir`, as it can be pasted. `None`
+/// where no spelling of the directory would name it.
+pub(crate) fn add_command(dir: &str, stacks: &[&str]) -> Option<String> {
+    let add = format!("gitignore-sync add {}", stacks.join(" "));
+    match target(dir) {
+        Target::Here => Some(add),
+        Target::There(path) => Some(format!("{add} --dir={}", crate::install::sh_quote(&path))),
+        Target::Unprintable => None,
+    }
+}
+
+/// `Add with …` for a line that names `stacks`; empty where no command can.
+pub(crate) fn add_with(dir: &str, stacks: &[String]) -> String {
+    let stacks: Vec<&str> = stacks.iter().map(String::as_str).collect();
+    add_command(dir, &stacks).map_or_else(String::new, |add| format!("Add with `{add}`."))
 }
 
 /// Where a command given `dir` acts, as a printed command must name it.

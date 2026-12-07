@@ -189,20 +189,17 @@ Where both cover the same thing, the curated stack wins (`Global/VisualStudioCod
 </details>
 
 <details>
-<summary>Imported stacks <code>init</code> already recognises</summary>
+<summary>How <code>init</code> recognises the imported stacks</summary>
 
-| Stack           | From github/gitignore    | Proposed by `init` when                         |
-| :-------------- | :----------------------- | :---------------------------------------------- |
-| `c`             | `C.gitignore`            | a `*.c` file                                    |
-| `cpp`           | `C++.gitignore`          | a `*.cpp`, `*.cc`, `*.cxx`, `*.hpp`, … file     |
-| `dotnet`        | `Dotnet.gitignore`       | a `*.csproj` / `*.fsproj` / `*.vbproj`, `Directory.Build.props` |
-| `cmake`         | `CMake.gitignore`        | `CMakeLists.txt`                                |
-| `visual-studio` | `VisualStudio.gitignore` | a `*.sln` / `*.slnx` / `*.vcxproj`              |
-| `unity`         | `Unity.gitignore`        | `ProjectSettings/ProjectVersion.txt`            |
-| `unreal-engine` | `UnrealEngine.gitignore` | a `*.uproject` / `*.uplugin`                    |
-| `godot`         | `Godot.gitignore`        | `project.godot`                                 |
+Most imported stacks have a fingerprint: a file their toolchain needs committed, such as `pom.xml` for `maven`, `mix.exs` for `elixir` or `*.csproj` for `dotnet`. [`src/fingerprints.rs`](src/fingerprints.rs) lists them, one entry per stack. What a match does depends on its kind:
 
-Every other imported stack is declared by hand — `gitignore-sync add <name>`, or `edit`, which groups the stacks by family. Names are the template's file name in kebab-case — `C++` → `cpp`, `UnrealEngine` → `unreal-engine` — with brands in their own spelling: `WordPress` → `wordpress`, `TeX` → `tex`.
+| Kind      | Example                                   | `init` in a terminal            | `init --yes`, CI |
+| :-------- | :---------------------------------------- | :------------------------------ | :--------------- |
+| `Repo`    | `pom.xml` → `maven`                       | proposed                        | written          |
+| `Machine` | your `$EDITOR` is Emacs → `emacs`         | proposed                        | named, skipped   |
+| `Hint`    | `pubspec.yaml` → `dart`, which ignores `*.js` | named, yours to pick        | named, skipped   |
+
+A stack without a fingerprint is declared by hand — `gitignore-sync add <name>`, or `edit`, which groups the stacks by family. Names are the template's file name in kebab-case — `C++` → `cpp`, `UnrealEngine` → `unreal-engine` — with brands in their own spelling: `WordPress` → `wordpress`, `TeX` → `tex`.
 
 </details>
 

@@ -5,7 +5,7 @@ use dialoguer::console::Term;
 use dialoguer::{Confirm, MultiSelect, Select};
 
 use super::Failure;
-use crate::detect::Detected;
+use crate::detect::{Detected, Source};
 use crate::templates::{FAMILIES, current_template, family, stack_order};
 
 /// A prompt with no terminal to read from would hang or take its defaults,
@@ -102,8 +102,11 @@ pub struct StackPrompt<'a> {
 fn stack_label(stack: &str, options: &StackPrompt<'_>) -> String {
     let lines = current_template(stack).map_or(0, |t| t.lines.len());
     let mut marks = Vec::new();
-    if options.found.iter().any(|d| d.stack == stack) {
-        marks.push("detected");
+    if let Some(found) = options.found.iter().find(|d| d.stack == stack) {
+        marks.push(match found.source {
+            Source::Hint => "possible",
+            Source::Repo | Source::Machine => "detected",
+        });
     }
     if options.declared.iter().any(|d| d == stack) {
         marks.push("declared");

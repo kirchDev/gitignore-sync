@@ -53,6 +53,12 @@ const BALLAST: Record<string, string> = {
   '*.bak': 'generic backup suffix, not any one tool’s output',
   '*.tmp': 'generic temporary suffix, not any one tool’s output',
   '*.jar': 'the Gradle and Maven wrapper jars are committed',
+  '.mvn/wrapper/maven-wrapper.jar':
+    'the same wrapper jar as under `*.jar`, named',
+  '/[Aa]ssets/AddressableAssetsData/*/addressables_content_state.bin':
+    'meant to be committed: Unity needs it to update a released player',
+  '/.config':
+    'setup.rb’s file in `ruby`; today the directory of mise, lefthook and others',
   'composer.lock':
     'a project decision: a library ignores it, an app commits it',
   '/composer.lock': 'the same project decision as `composer.lock`, anchored',

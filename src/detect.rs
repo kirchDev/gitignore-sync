@@ -1,8 +1,13 @@
-//! One fingerprint table, one `detect(dir)` pass.
+//! One `detect(dir)` pass over two fingerprint tables: the curated stacks' here,
+//! the imported ones' in `src/fingerprints.rs`.
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
+use crate::discover::ignored_directories;
+use crate::fingerprints::{Sign, imported};
 use crate::js::is_word;
 use crate::templates::stack_order;
 
@@ -12,14 +17,18 @@ use crate::templates::stack_order;
 ///   describes the project, so it holds for everyone who clones.
 /// - `Machine` — the checkout or the machine running the command: a
 ///   `.vscode/` directory, `$EDITOR`, the platform. It describes one keyboard.
+/// - `Hint` — a committed file that points at the stack without settling it:
+///   other tools use the file too, or the template ignores files projects
+///   commit (`dart` ignores `*.js`). It is named, and taken only when picked.
 ///
-/// The distinction only decides whether a signal may write the header
-/// **without a human confirming it**: the header is committed, so a CI
+/// The distinction decides whether a signal may write the header **without a
+/// human confirming it**, and only `Repo` may: the header is committed, so a CI
 /// runner's platform must not end up claiming something for the whole team.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Repo,
     Machine,
+    Hint,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +67,7 @@ impl Machine {
     }
 }
 
+/// A curated stack's evidence.
 #[derive(Default)]
 struct Fingerprint {
     source: Option<Source>,
@@ -67,7 +77,7 @@ struct Fingerprint {
     files: &'static [&'static str],
     /// `files` count only as files: a directory of that name proves nothing.
     files_only: bool,
-    /// Or any entry matching this, searched to `PATTERN_DEPTH`.
+    /// Or any file matching this, at the root or one level below it.
     pattern: Option<fn(&str) -> bool>,
     /// A pattern match only counts with one of these in the same directory.
     beside: &'static [&'static str],
@@ -78,11 +88,6 @@ struct Fingerprint {
     /// Or `$VISUAL` / `$EDITOR` naming one of these as a whole word.
     editor: &'static [&'static str],
 }
-
-/// How deep a pattern fingerprint looks. One level below the root, because a
-/// Terraform repo keeps its stacks in `tofu/` or `terraform/` — and because
-/// going deeper starts finding other people's examples.
-const PATTERN_DEPTH: u32 = 2;
 
 /// Never descended into. `examples/` on purpose: a `.tf` file shown as
 /// documentation is not a workspace that produces state.
@@ -95,6 +100,12 @@ const SKIP: &[&str] = &[
     "examples",
     "testdata",
     "fixtures",
+];
+
+/// Not descended into for an imported stack either: a script or a page in one
+/// of these says nothing about what the repository builds.
+const SKIP_IMPORTED: &[&str] = &[
+    "demo", "demos", "doc", "docs", "example", "sample", "samples", "test", "tests",
 ];
 
 /// `<base>.[cm]?[jt]s`.
@@ -235,66 +246,6 @@ fn fingerprint(stack: &str) -> Option<Fingerprint> {
             files_only: true,
             ..Default::default()
         },
-        // The first wave of imported stacks: each on a file its own
-        // toolchain needs committed, at the root or one level down.
-        "c" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| n.ends_with(".c")),
-            ..Default::default()
-        },
-        "cpp" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| {
-                [".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx"]
-                    .iter()
-                    .any(|ext| n.ends_with(ext))
-            }),
-            ..Default::default()
-        },
-        "dotnet" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| {
-                [".csproj", ".fsproj", ".vbproj"]
-                    .iter()
-                    .any(|ext| n.ends_with(ext))
-                    || matches!(n, "Directory.Build.props" | "Directory.Packages.props")
-            }),
-            ..Default::default()
-        },
-        "cmake" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| n == "CMakeLists.txt"),
-            ..Default::default()
-        },
-        // A solution or a C++ project file. `dotnet new gitignore` writes
-        // this template too, which is why a `.sln` proposes it beside
-        // `dotnet`.
-        "visual-studio" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| {
-                [".sln", ".slnx", ".vcxproj"]
-                    .iter()
-                    .any(|ext| n.ends_with(ext))
-            }),
-            ..Default::default()
-        },
-        // Every Unity project commits it, and the template's paths are
-        // anchored at the project root.
-        "unity" => Fingerprint {
-            source: repo,
-            files: &["ProjectSettings/ProjectVersion.txt"],
-            ..Default::default()
-        },
-        "unreal-engine" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| n.ends_with(".uproject") || n.ends_with(".uplugin")),
-            ..Default::default()
-        },
-        "godot" => Fingerprint {
-            source: repo,
-            pattern: Some(|n| n == "project.godot"),
-            ..Default::default()
-        },
         "vscode" => Fingerprint {
             source: machine,
             files: &[".vscode"],
@@ -330,36 +281,196 @@ fn fingerprint(stack: &str) -> Option<Fingerprint> {
     Some(print)
 }
 
-fn matches_pattern(dir: &Path, print: &Fingerprint, pattern: fn(&str) -> bool, depth: u32) -> bool {
-    let Ok(read) = fs::read_dir(dir) else {
-        return false;
-    };
-    // A name that is not valid UTF-8 is passed over: its lossy spelling
-    // would be another entry's, and the raw one is never read.
-    let entries: Vec<(String, bool)> = read
-        .flatten()
-        .filter_map(|e| {
-            let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-            Some((e.file_name().into_string().ok()?, is_dir))
-        })
-        .collect();
-    let beside = print.beside.is_empty() || print.beside.iter().any(|f| dir.join(f).exists());
-    if beside
-        && entries
+/// The names in the root and one level below it, read once for every stack.
+///
+/// One level, because a Terraform repo keeps its stacks in `tofu/` or
+/// `terraform/` — and because going deeper starts finding other people's
+/// examples.
+struct Tree {
+    root: PathBuf,
+    /// The root first, then each directory below it.
+    listings: Vec<Listing>,
+    /// Directories the repository's own `.gitignore` names: what is in them
+    /// is generated, and no evidence of an imported stack.
+    ignored: HashSet<String>,
+}
+
+struct Listing {
+    /// The directory's name; empty for the root.
+    name: String,
+    path: PathBuf,
+    /// Each entry, and whether it is a directory.
+    entries: Vec<(String, bool)>,
+}
+
+impl Tree {
+    fn read(root: &Path) -> Self {
+        let mut listings = vec![Listing::read(String::new(), root.to_owned())];
+        let below: Vec<Listing> = listings[0]
+            .entries
             .iter()
-            .any(|(name, is_dir)| !is_dir && pattern(name))
-    {
-        return true;
+            .filter(|(name, is_dir)| {
+                *is_dir && !name.starts_with('.') && !SKIP.contains(&name.as_str())
+            })
+            .map(|(name, _)| Listing::read(name.clone(), root.join(name)))
+            .collect();
+        listings.extend(below);
+        let ignored = fs::read(root.join(".gitignore")).unwrap_or_default();
+        Self {
+            root: root.to_owned(),
+            listings,
+            ignored: ignored_directories(&String::from_utf8_lossy(&ignored)),
+        }
     }
-    if depth <= 1 {
-        return false;
+
+    fn without<'a>(&'a self, skip: &'a [&str]) -> impl Iterator<Item = &'a Listing> {
+        self.listings
+            .iter()
+            .filter(|l| !skip.contains(&l.name.as_str()))
     }
-    entries.iter().any(|(name, is_dir)| {
-        *is_dir
-            && !name.starts_with('.')
-            && !SKIP.contains(&name.as_str())
-            && !print.skip.contains(&name.as_str())
-            && matches_pattern(&dir.join(name), print, pattern, depth - 1)
+
+    /// Where an imported stack's signs are looked for, the root first.
+    fn near(&self) -> Vec<&Listing> {
+        self.without(SKIP_IMPORTED)
+            .filter(|l| !self.ignored.contains(&l.name))
+            .collect()
+    }
+
+    /// One sign, looked for in `near` unless it names its path from the root.
+    fn shows(&self, sign: &Sign, near: &[&Listing], machine: &Machine) -> bool {
+        let root = &self.listings[0];
+        let at = |path: &str| self.root.join(path);
+        let any_text = |name: &str, holds: &dyn Fn(&str) -> bool| {
+            near.iter()
+                .filter(|l| l.file(|n| n == name))
+                .any(|l| read_text(&l.path.join(name)).is_some_and(|(text, _)| holds(&text)))
+        };
+        let text = |path: &str, holds: &dyn Fn(&str) -> bool| {
+            read_text(&at(path)).is_some_and(|(text, _)| holds(&text))
+        };
+        match *sign {
+            Sign::Root(path) => at(path).is_file(),
+            Sign::RootDir(path) => at(path).is_dir(),
+            Sign::Name(name) => near.iter().any(|l| l.file(|n| n == name)),
+            Sign::Ext(ext) => near.iter().any(|l| l.file(|n| has_ext(n, ext))),
+            Sign::ExactExt(ext) => near
+                .iter()
+                .any(|l| l.file(|n| has_ext(n, ext) && n.ends_with(ext))),
+            Sign::RootExt(ext) => root.file(|n| has_ext(n, ext)),
+            Sign::Config(base) => root.file(|n| js_config(n, base)),
+            Sign::Dir(name) => near.iter().any(|l| l.dir(|n| n == name)),
+            Sign::Bundle(ext) => near.iter().any(|l| l.dir(|n| n.ends_with(ext))),
+            Sign::RootBundle(ext) => root.dir(|n| n.ends_with(ext)),
+            Sign::Depends(path, package) => text(path, &|t| depends(path, t, package)),
+            Sign::NearDepends(name, package) => any_text(name, &|t| depends(name, t, package)),
+            Sign::Line(path, start) => text(path, &|t| has_line(t, start)),
+            Sign::NearLine(name, start) => any_text(name, &|t| has_line(t, start)),
+            Sign::Text(path, part) => text(path, &|t| t.contains(part)),
+            Sign::NearText(name, part) => any_text(name, &|t| t.contains(part)),
+            // Only a file read to its end proves that something is missing.
+            Sign::Lacks(path, part) => {
+                read_text(&at(path)).is_some_and(|(text, whole)| whole && !text.contains(part))
+            }
+            Sign::Editor(name) => names_editor(&machine.editor, &[name]),
+            Sign::All(signs) => {
+                let all = |near: &[&Listing]| signs.iter().all(|s| self.shows(s, near, machine));
+                let at_root = signs.iter().any(|s| self.shows(s, &[root], machine));
+                if at_root {
+                    all(near)
+                } else {
+                    near.iter().any(|l| all(&[l]))
+                }
+            }
+        }
+    }
+}
+
+impl Listing {
+    fn read(name: String, path: PathBuf) -> Self {
+        // A name that is not valid UTF-8 is passed over: its lossy spelling
+        // would be another entry's, and the raw one is never read.
+        let entries = fs::read_dir(&path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+                Some((e.file_name().into_string().ok()?, is_dir))
+            })
+            .collect();
+        Self {
+            name,
+            path,
+            entries,
+        }
+    }
+
+    /// A regular file, or a link to one: a dangling link proves nothing.
+    fn file(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.entries
+            .iter()
+            .any(|(n, is_dir)| !is_dir && matches(n) && self.path.join(n).is_file())
+    }
+
+    fn dir(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.entries.iter().any(|(n, is_dir)| *is_dir && matches(n))
+    }
+}
+
+/// `ext` in any case, and not on a dotfile.
+fn has_ext(name: &str, ext: &str) -> bool {
+    !name.starts_with('.')
+        && name
+            .len()
+            .checked_sub(ext.len())
+            .and_then(|at| name.get(at..))
+            .is_some_and(|end| end.eq_ignore_ascii_case(ext))
+}
+
+/// A manifest is far smaller; what is not one is not worth reading whole.
+const TEXT_LIMIT: u64 = 1024 * 1024;
+
+/// The start of the file, and whether that is all of it; `None` where there
+/// is no file to read.
+fn read_text(path: &Path) -> Option<(String, bool)> {
+    if !path.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(TEXT_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let whole = bytes.len() as u64 <= TEXT_LIMIT;
+    Some((String::from_utf8_lossy(&bytes).into_owned(), whole))
+}
+
+/// Whether the `package.json` or `composer.json` at `path` depends on
+/// `package`. A keyword or a description that names it is no dependency.
+fn depends(path: &str, manifest: &str, package: &str) -> bool {
+    let kinds = if path.ends_with("composer.json") {
+        ["require", "require-dev"]
+    } else {
+        ["dependencies", "devDependencies"]
+    };
+    let manifest = manifest.trim_start_matches('\u{FEFF}');
+    serde_json::from_str::<serde_json::Value>(manifest)
+        .is_ok_and(|json| kinds.iter().any(|kind| json[kind].get(package).is_some()))
+}
+
+/// Whether a top-level line starts with `start`: not indented, and in TOML
+/// above the first table.
+fn has_line(text: &str, start: &str) -> bool {
+    text.lines()
+        .take_while(|l| !l.starts_with('['))
+        .any(|l| l.starts_with(start))
+}
+
+fn matches_pattern(tree: &Tree, print: &Fingerprint, pattern: fn(&str) -> bool) -> bool {
+    tree.without(print.skip).any(|l| {
+        l.entries.iter().any(|(n, is_dir)| !is_dir && pattern(n))
+            && (print.beside.is_empty() || print.beside.iter().any(|f| l.path.join(f).exists()))
     })
 }
 
@@ -370,14 +481,14 @@ fn names_editor(editor: &str, names: &[&str]) -> bool {
         .any(|word| names.contains(&word))
 }
 
-fn matches(dir: &Path, print: &Fingerprint, machine: &Machine) -> bool {
+fn matches(tree: &Tree, print: &Fingerprint, machine: &Machine) -> bool {
     print.always
-        || print.files.iter().any(|f| has(dir, print, f))
+        || print.files.iter().any(|f| has(&tree.root, print, f))
         || print.platform == Some(machine.platform)
         || (!print.editor.is_empty() && names_editor(&machine.editor, print.editor))
         || print
             .pattern
-            .is_some_and(|p| matches_pattern(dir, print, p, PATTERN_DEPTH))
+            .is_some_and(|p| matches_pattern(tree, print, p))
 }
 
 /// Detection against this machine.
@@ -391,13 +502,18 @@ pub fn detect_with(dir: &str, machine: &Machine) -> Vec<Detected> {
     // the symlink `link` points. Following it first would fingerprint another
     // repo than the one whose .gitignore gets written.
     let dir = crate::js::normalize(dir);
-    let dir = Path::new(&dir);
+    let tree = Tree::read(Path::new(&dir));
+    let near = tree.near();
     stack_order()
         .into_iter()
         .filter_map(|stack| {
+            if let Some((source, signs)) = imported(stack) {
+                let found = signs.iter().any(|s| tree.shows(s, &near, machine));
+                return found.then_some(Detected { stack, source });
+            }
             let print = fingerprint(stack)?;
             let source = print.source?;
-            matches(dir, &print, machine).then_some(Detected { stack, source })
+            matches(&tree, &print, machine).then_some(Detected { stack, source })
         })
         .collect()
 }
@@ -418,11 +534,40 @@ pub fn committed_only(found: &[Detected]) -> Vec<Detected> {
         .collect()
 }
 
+/// What detection proposes to take: everything but the hints.
+pub fn proposed(found: &[Detected]) -> Vec<String> {
+    names_where(found, |source| source != Source::Hint)
+}
+
+/// What detection only names. Taken when someone picks it, never as part of
+/// a proposal.
+pub fn hints(found: &[Detected]) -> Vec<String> {
+    names_where(found, |source| source == Source::Hint)
+}
+
+fn names_where(found: &[Detected], keep: impl Fn(Source) -> bool) -> Vec<String> {
+    found
+        .iter()
+        .filter(|d| keep(d.source))
+        .map(|d| d.stack.to_owned())
+        .collect()
+}
+
 /// The committed file that proves `stack` in `dir`, if there is one: a
 /// `repo` fingerprint's own files, checked one by one. A pattern fingerprint
 /// never answers here, because matching it walks the tree, which only `init`
-/// and `sync --detect` do.
+/// and `sync --detect` do; of an imported stack's signs only a root file does.
 pub fn committed_marker(dir: &str, stack: &str) -> Option<&'static str> {
+    if let Some((source, signs)) = imported(stack) {
+        if source != Source::Repo {
+            return None;
+        }
+        let dir = crate::js::normalize(dir);
+        return signs.iter().find_map(|sign| match *sign {
+            Sign::Root(path) if Path::new(&dir).join(path).is_file() => Some(path),
+            _ => None,
+        });
+    }
     let print = fingerprint(stack)?;
     if print.source != Some(Source::Repo) {
         return None;
