@@ -208,7 +208,7 @@ impl Sandbox {
     fn place(&self, rel: &str) -> PathBuf {
         let path = self.root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &path);
         path
     }
 
@@ -266,12 +266,28 @@ impl Sandbox {
     }
 }
 
+/// Copy a file that will be run, in a process of its own. Written from here,
+/// its write handle could be inherited by a command a parallel test starts at
+/// that moment, and running the copy then fails with "text file busy" — also
+/// inside a shell or the binary itself, where [`run`] cannot retry.
+fn copy_executable(from: &Path, to: &Path) {
+    let status = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "cp to {}", to.display());
+}
+
+/// Make the script just written to `path` executable, as a fresh copy
+/// ([`copy_executable`]): the file this process wrote is never the one run.
 fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
+    let mut written = path.as_os_str().to_owned();
+    written.push(".written");
+    let written = PathBuf::from(written);
+    std::fs::rename(path, &written).unwrap();
+    copy_executable(&written, path);
+    std::fs::remove_file(&written).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Run, retrying while a freshly copied binary is still "text file busy".
 /// Start `cmd` without waiting, retrying while the freshly copied binary
 /// is still busy, as [`run`] does.
 fn spawn(cmd: &mut Command) -> std::process::Child {
@@ -286,6 +302,7 @@ fn spawn(cmd: &mut Command) -> std::process::Child {
     panic!("the binary stayed busy");
 }
 
+/// Run, retrying while a freshly copied binary is still "text file busy".
 fn run(cmd: &mut Command) -> Output {
     for _ in 0..50 {
         match cmd.output() {
@@ -734,7 +751,7 @@ fn a_dev_build_is_one_in_any_target_directory() {
     let copy = |rel: &str| {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &path);
         path
     };
 
@@ -1138,16 +1155,16 @@ fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
     std::fs::remove_file(sb.root.join("cache/gitignore-sync/update-check.attempt")).unwrap();
     let offline = [("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1")];
     noticed(&sb, &bin, &["list"], &offline).unwrap();
-    let attempt = sb.root.join("cache/gitignore-sync/update-check.attempt");
-    assert!(attempt.exists());
-    let first = std::fs::metadata(&attempt).unwrap().modified().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // Told by the claim, which every reservation draws anew. The marker's time
+    // is no measure: the refresh rewrites the marker, then sets the time back.
+    let claim = || {
+        let attempt = sb.root.join("cache/gitignore-sync/update-check.attempt");
+        let text = std::fs::read_to_string(attempt).unwrap();
+        text.trim_start_matches("spent ").to_owned()
+    };
+    let first = claim();
     noticed(&sb, &bin, &["list"], &offline).unwrap();
-    assert_eq!(
-        std::fs::metadata(&attempt).unwrap().modified().unwrap(),
-        first,
-        "a second refresh started within the day"
-    );
+    assert_eq!(claim(), first, "a second refresh started within the day");
 }
 
 /// A hook that counts how often the API is asked for the latest release.
@@ -1436,7 +1453,7 @@ fn updates_a_binary_whose_path_is_not_utf8() {
     let dir = sb.root.join(OsStr::from_bytes(b"bin-\xff"));
     std::fs::create_dir_all(&dir).unwrap();
     let bin = dir.join("gitignore-sync");
-    std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &bin).unwrap();
+    copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &bin);
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
