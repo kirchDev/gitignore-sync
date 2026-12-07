@@ -410,7 +410,10 @@ fn hidden(dir: &Path) -> Vec<String> {
             .unwrap()
     };
     assert!(git(&["init", "-q"]).status.success());
+    // As on macOS, so that every platform sees the same, stricter matches.
     let out = git(&[
+        "-c",
+        "core.ignoreCase=true",
         "ls-files",
         "--others",
         "--ignored",
@@ -470,10 +473,12 @@ fn no_template_written_unasked_ignores_what_projects_commit() {
         hidden(dir.path()),
         [
             // Files those projects do not have: B4X writes its own `.meta`,
-            // Flax restores NuGet's `packages/`, Unreal holds no Go module.
+            // Flax restores NuGet's `packages/`, Unreal holds no Go module, and
+            // Yii 1 publishes to `assets/`.
             "b4x/Assets/Level.meta",
             "flax-engine/packages/app/package.json",
             "unreal-engine/go.mod",
+            "yii/Assets/Level.meta",
         ]
     );
 }
@@ -549,7 +554,35 @@ fn tells_apart_the_stacks_that_share_a_file() {
             )],
             &[],
         ),
+        (&[("package.json", "{\"require\": {\"hexo\": \"7\"}}")], &[]),
+        (
+            &[(
+                "composer.json",
+                "\u{FEFF}{\"require\": {\"craftcms/cms\": \"5\"}}",
+            )],
+            &["craft-cms"],
+        ),
         (&[("Gemfile", "# Migrated away from jekyll")], &["ruby"]),
+        (
+            &[(
+                "template.yaml",
+                "# no longer Type: AWS::Serverless::Function",
+            )],
+            &[],
+        ),
+        (
+            &[("template.yaml", "Transform: 'AWS::Serverless-2016-10-31'")],
+            &["sam"],
+        ),
+        (
+            &[
+                ("config.toml", "[client]\nbaseURL = \"https://a.test\""),
+                ("content/a.md", ""),
+            ],
+            &[],
+        ),
+        (&[("Test Cases/a.md", ""), ("fpga/top.prj", "")], &[]),
+        (&[("Test Cases/a.md", ""), ("Shop.prj", "")], &["katalon"]),
         (
             &[(
                 "package.xml",

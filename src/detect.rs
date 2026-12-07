@@ -361,12 +361,10 @@ impl Tree {
             Sign::Dir(name) => near.iter().any(|l| l.dir(|n| n == name)),
             Sign::Bundle(ext) => near.iter().any(|l| l.dir(|n| n.ends_with(ext))),
             Sign::RootBundle(ext) => root.dir(|n| n.ends_with(ext)),
-            Sign::Depends(path, package) => text(path, &|t| depends(t, package)),
-            Sign::NearDepends(name, package) => any_text(name, &|t| depends(t, package)),
-            Sign::Line(path, start) => text(path, &|t| t.lines().any(|l| l.starts_with(start))),
-            Sign::NearLine(name, start) => {
-                any_text(name, &|t| t.lines().any(|l| l.starts_with(start)))
-            }
+            Sign::Depends(path, package) => text(path, &|t| depends(path, t, package)),
+            Sign::NearDepends(name, package) => any_text(name, &|t| depends(name, t, package)),
+            Sign::Line(path, start) => text(path, &|t| has_line(t, start)),
+            Sign::NearLine(name, start) => any_text(name, &|t| has_line(t, start)),
             Sign::Text(path, part) => text(path, &|t| t.contains(part)),
             Sign::NearText(name, part) => any_text(name, &|t| t.contains(part)),
             // Only a file read to its end proves that something is missing.
@@ -377,7 +375,11 @@ impl Tree {
             Sign::All(signs) => {
                 let all = |near: &[&Listing]| signs.iter().all(|s| self.shows(s, near, machine));
                 let at_root = signs.iter().any(|s| self.shows(s, &[root], machine));
-                (at_root && all(near)) || near.iter().any(|l| all(&[l]))
+                if at_root {
+                    all(near)
+                } else {
+                    near.iter().any(|l| all(&[l]))
+                }
             }
         }
     }
@@ -444,14 +446,25 @@ fn read_text(path: &Path) -> Option<(String, bool)> {
     Some((String::from_utf8_lossy(&bytes).into_owned(), whole))
 }
 
-/// Whether a `package.json` or `composer.json` depends on `package`. A
-/// keyword or a description that names it is no dependency.
-fn depends(manifest: &str, package: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(manifest).is_ok_and(|json| {
-        ["dependencies", "devDependencies", "require", "require-dev"]
-            .iter()
-            .any(|kind| json[kind].get(package).is_some())
-    })
+/// Whether the `package.json` or `composer.json` at `path` depends on
+/// `package`. A keyword or a description that names it is no dependency.
+fn depends(path: &str, manifest: &str, package: &str) -> bool {
+    let kinds = if path.ends_with("composer.json") {
+        ["require", "require-dev"]
+    } else {
+        ["dependencies", "devDependencies"]
+    };
+    let manifest = manifest.trim_start_matches('\u{FEFF}');
+    serde_json::from_str::<serde_json::Value>(manifest)
+        .is_ok_and(|json| kinds.iter().any(|kind| json[kind].get(package).is_some()))
+}
+
+/// Whether a top-level line starts with `start`: not indented, and in TOML
+/// above the first table.
+fn has_line(text: &str, start: &str) -> bool {
+    text.lines()
+        .take_while(|l| !l.starts_with('['))
+        .any(|l| l.starts_with(start))
 }
 
 fn matches_pattern(tree: &Tree, print: &Fingerprint, pattern: fn(&str) -> bool) -> bool {

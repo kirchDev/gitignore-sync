@@ -28,8 +28,9 @@ would let `init --yes` hide files from the next commit without anyone noticing.
 
 - A third source, `hint`, for an imported stack whose sign is shared with other
   tools or whose template ignores files projects commit.
-- `init` and `sync --detect` name a hint and the command that adds it. It is in
-  no proposal, and the pick marks it `possible` instead of `detected`.
+- `init` and `sync --detect` name a hint; where nothing is asked, with the
+  command that adds it. It is in no proposal, and the pick marks it `possible`
+  instead of `detected`.
 - An imported stack is `repo` only where its sign is the tool's own and its
   template hides nothing on the list of commonly committed files in
   `tests/detect.rs`. A manifest counts by what it depends on, not by a word in

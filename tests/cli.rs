@@ -1386,8 +1386,12 @@ fn names_a_hint_and_writes_it_only_when_it_is_asked_for() {
         elsewhere.path(),
         &["sync", "--detect", path.to_str().unwrap()],
     );
-    let command = format!("gitignore-sync add dart --dir={}", path.display());
-    assert!(stdout(&sync).contains(&command), "{}", stdout(&sync));
+    let text = stdout(&sync);
+    let command = text.split("gitignore-sync add dart --dir=").nth(1);
+    assert!(
+        command.is_some_and(|dir| dir.contains(path.to_str().unwrap())),
+        "{text}"
+    );
 
     let add = bin(dir.path(), &["add", "dart"]);
     assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));

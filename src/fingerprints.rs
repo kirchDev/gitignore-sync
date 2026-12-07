@@ -281,7 +281,7 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // Ignores `Manifest.toml`, the lock file an application commits.
     ("julia", Hint, &[Text("Project.toml", "uuid"), Root("JuliaProject.toml"), Ext(".jl")]),
     ("jupyter-notebooks", Repo, &[Ext(".ipynb")]),
-    ("katalon", Repo, &[All(&[Ext(".prj"), RootDir("Test Cases")])]),
+    ("katalon", Repo, &[All(&[RootExt(".prj"), RootDir("Test Cases")])]),
     ("kate", Machine, &[Editor("kate"), Root(".kateproject")]),
     ("kdevelop4", Machine, &[Ext(".kdev4")]),
     // Ignores every `*.csv` and `*.xml`.
@@ -345,7 +345,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
         Root("mise.toml"), Root(".mise.toml"), Root("mise/config.toml"), Root(".mise/config.toml"),
         Root(".config/mise.toml"), Root(".config/mise/config.toml"),
     ]),
-    ("modelica", Repo, &[Name("package.mo")]),
+    // Ignores `*.mat`, simulation results and the tables libraries ship.
+    ("modelica", Hint, &[Name("package.mo")]),
     // Ignores every `*.html` and `*.jpg`.
     ("modelsim", Hint, &[Ext(".mpf")]),
     ("momentics", Machine, &[Root("bar-descriptor.xml")]),
@@ -417,8 +418,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("salesforce", Repo, &[Root("sfdx-project.json")]),
     ("sam", Repo, &[
         Root("samconfig.toml"),
-        Text("template.yaml", "Type: AWS::Serverless::"),
-        Text("template.yml", "Type: AWS::Serverless::"),
+        All(&[Line("template.yaml", "Transform:"), Text("template.yaml", "AWS::Serverless-")]),
+        All(&[Line("template.yml", "Transform:"), Text("template.yml", "AWS::Serverless-")]),
     ]),
     // Ignores `*.css.map`, which a library ships in its `dist/`.
     ("sass", Hint, &[Ext(".scss"), Ext(".sass")]),
@@ -469,7 +470,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("twincat3", Repo, &[Ext(".tsproj"), Ext(".tspproj")]),
     // Ignores a root `index.php` and `.htaccess`.
     ("typo3", Hint, &[Depends("composer.json", "typo3/cms-core"), RootDir("typo3conf")]),
-    ("uipath", Repo, &[Text("project.json", "\"UiPath.System.Activities\"")]),
+    // Ignores `.objects/`, the object repository.
+    ("uipath", Hint, &[Text("project.json", "\"UiPath.System.Activities\"")]),
     ("umbraco", Hint, &[Dir("umbraco"), Dir("Umbraco")]),
     // Every Unity project commits it, and the template's paths are anchored
     // at the project root.
