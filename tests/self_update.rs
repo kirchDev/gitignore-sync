@@ -722,6 +722,101 @@ fn a_cargo_update_that_installs_another_version_fails() {
     );
 }
 
+/// A keg in a fake Homebrew, and a `brew` that answers for it. `upgrade` and
+/// `reinstall` install `installs`.
+fn homebrew(sb: &Sandbox, installs: &str) -> (PathBuf, PathBuf) {
+    let bin = sb.place(&format!(
+        "brew/Cellar/gitignore-sync/{VERSION}/bin/gitignore-sync"
+    ));
+    let log = sb.root.join("brew.log");
+    let prefix = sb.root.join("brew");
+    let script = sb.fakebin.join("brew");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nopt='{prefix}/opt/gitignore-sync'\ncase \"$1\" in\n  --cellar) echo '{prefix}/Cellar'; exit ;;\n  --prefix) echo \"$opt\"; exit ;;\nesac\necho \"$@ ask=$HOMEBREW_NO_ASK\" >> '{log}'\n[ \"$1\" = update ] && exit\nmkdir -p \"$opt/bin\"\nprintf '#!/bin/sh\\necho {installs}\\n' > \"$opt/bin/gitignore-sync\"\nchmod 755 \"$opt/bin/gitignore-sync\"\n",
+            prefix = prefix.display(),
+            log = log.display(),
+            installs = installs,
+        ),
+    )
+    .unwrap();
+    make_executable(&script);
+    (bin, log)
+}
+
+#[test]
+fn a_homebrew_install_is_left_to_brew() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (bin, log) = homebrew(&sb, "9.9.9");
+    let before = std::fs::read(&bin).unwrap();
+    let o = run(sb.command(&bin).args(["self-update", "--print"]));
+    assert_eq!(
+        out(&o),
+        "brew update && brew upgrade kirchdev/tap/gitignore-sync\n"
+    );
+    let o = run(sb.command(&bin).args(["self-update", "--json"]));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(json["install"]["kind"], "homebrew", "{json}");
+    assert!(json["blocker"].is_null(), "{json}");
+    assert!(!log.exists(), "a report ran brew");
+
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(out(&o).ends_with("✔ Updated to 9.9.9.\n"), "{}", out(&o));
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "update ask=1\nupgrade kirchdev/tap/gitignore-sync ask=1\n"
+    );
+    assert_eq!(std::fs::read(&bin).unwrap(), before, "the keg was replaced");
+}
+
+/// The tap may not carry the release yet, or the formula is pinned: brew
+/// succeeds and installs nothing new.
+#[test]
+fn a_homebrew_update_that_installs_no_newer_version_fails() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (bin, _) = homebrew(&sb, VERSION);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains(&format!("reports {VERSION}, not 9.9.9.")),
+        "{}",
+        err(&o)
+    );
+}
+
+/// `brew upgrade` leaves a current formula alone; `--force` asks for more.
+#[test]
+fn force_reinstalls_a_current_homebrew_install() {
+    let sb = Sandbox::new(Release::of(VERSION));
+    let (bin, log) = homebrew(&sb, VERSION);
+    let o = run(sb.command(&bin).args(["self-update", "--yes", "--force"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "update ask=1\nreinstall kirchdev/tap/gitignore-sync ask=1\n"
+    );
+}
+
+/// Another Homebrew on the PATH would update another copy.
+#[test]
+fn a_brew_of_another_prefix_is_not_run() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (_, log) = homebrew(&sb, "9.9.9");
+    let bin = sb.place(&format!(
+        "other/Cellar/gitignore-sync/{VERSION}/bin/gitignore-sync"
+    ));
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains("The brew on your PATH manages"),
+        "{}",
+        err(&o)
+    );
+    assert!(!log.exists(), "brew was run");
+}
+
 /// `self-update` from `binary`, offline: what it says about the install.
 fn offline_self_update(binary: &Path) -> Output {
     run(Command::new(binary)

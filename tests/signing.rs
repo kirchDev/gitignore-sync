@@ -91,8 +91,21 @@ fn the_npm_job_packs_only_archives_signed_for_this_release() {
         workflow.contains(&format!("[ \"$signed\" != \"{expected}\" ]")),
         "the npm job checks another trusted comment than the release signs"
     );
-    assert!(workflow.contains("name: signed-release"));
-    assert!(!workflow.contains("gh release download"));
+    let (_, job) = workflow.split_once("\n  npm:\n").expect("the job");
+    let (job, _) = job.split_once("\n  homebrew:\n").expect("the next job");
+    assert!(job.contains("name: signed-release"));
+    assert!(!job.contains("gh release download"));
+}
+
+#[test]
+fn the_homebrew_job_names_only_archives_signed_for_this_release() {
+    let workflow = read(".github/workflows/release.yml");
+    let (_, job) = workflow.split_once("\n  homebrew:\n").expect("the job");
+    let check = job.find("verify \"$f\"").expect("checks every archive");
+    let write = job.find("sed -i").expect("writes the checksums");
+    assert!(check < write, "the formula is written before the check");
+    assert!(job.contains("minisign -V -q -p \"$key\""));
+    assert!(job.contains("gitignore-sync tag=${TAG} file=$1 sha256="));
 }
 
 #[test]

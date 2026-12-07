@@ -31,3 +31,4 @@ to it.
 | [ADR-0016](/adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to)  | Let check and sync name the stack a template version hands a line to               | accepted   | 2026-12-05 |
 | [ADR-0017](/adr/0017-name-a-doubtful-imported-stack-as-a-hint)                              | Name a doubtful imported stack as a hint                                           | accepted   | 2026-12-07 |
 | [ADR-0018](/adr/0018-refuse-a-repository-path-without-an-exact-utf-8-spelling)              | Refuse a repository path without an exact UTF-8 spelling                           | accepted   | 2026-12-06 |
+| [ADR-0019](/adr/0019-publish-to-homebrew-through-the-shared-tap)                            | Publish to Homebrew through the shared tap                                         | accepted   | 2026-12-07 |

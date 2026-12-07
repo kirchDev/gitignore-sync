@@ -1,7 +1,7 @@
 //! How this binary got onto the machine, and what updates it.
 //!
 //! Whoever installed gitignore-sync owns updating it: the release binary
-//! updates itself, cargo and the npm-family managers run their own command, a
+//! updates itself, cargo, brew and the npm-family managers run their own command, a
 //! project's devDependency belongs to its package.json and an npx run to its
 //! invocation. Classification reads the shape of the paths a run actually
 //! has — the binary itself, and the npm shim that started it — and anything
@@ -13,6 +13,8 @@ use serde::Serialize;
 
 pub const NPM_PACKAGE: &str = "@kirchdev/gitignore-sync";
 pub const CRATE: &str = "gitignore-sync";
+/// The full name, so that `brew` never picks another tap's formula.
+pub const FORMULA: &str = "kirchdev/tap/gitignore-sync";
 const RELEASES: &str = "https://github.com/kirchDev/gitignore-sync/releases/download";
 
 /// `s` as one POSIX `sh` word: as is when it is plainly safe, otherwise in
@@ -55,6 +57,7 @@ pub enum InstallKind {
     /// The release binary, installed by install.sh or by hand.
     Curl,
     Cargo,
+    Homebrew,
     NpmGlobal,
     PnpmGlobal,
     YarnGlobal,
@@ -74,6 +77,7 @@ impl InstallKind {
         match self {
             Self::Curl => "curl",
             Self::Cargo => "cargo",
+            Self::Homebrew => "homebrew",
             Self::NpmGlobal => "npm, global",
             Self::PnpmGlobal => "pnpm, global",
             Self::YarnGlobal => "yarn, global",
@@ -228,6 +232,15 @@ fn ephemeral(path: &str) -> bool {
     has_segment(path, "_npx") || has_segment(path, "dlx") || path.contains("/install/cache/")
 }
 
+/// Homebrew's Cellar, if `binary` is a keg's command in it:
+/// `<Cellar>/gitignore-sync/<version>/bin/gitignore-sync`, whatever the prefix.
+fn cellar(binary: &Path) -> Option<&Path> {
+    let rack = binary.ancestors().nth(3)?;
+    (binary.ends_with("bin/gitignore-sync") && rack.ends_with("Cellar/gitignore-sync"))
+        .then(|| rack.parent())
+        .flatten()
+}
+
 /// Which install this is, from the paths alone.
 pub fn classify(probe: &Probe) -> InstallKind {
     if probe.linked {
@@ -281,6 +294,9 @@ pub fn classify(probe: &Probe) -> InstallKind {
             return InstallKind::DevDependency;
         }
         return InstallKind::Unknown;
+    }
+    if cellar(Path::new(binary)).is_some() {
+        return InstallKind::Homebrew;
     }
     let cargo_bin = probe
         .cargo_home
@@ -526,6 +542,7 @@ impl Install {
             InstallKind::Curl | InstallKind::Cargo => {
                 binary.and_then(Path::parent).map(Path::to_path_buf)
             }
+            InstallKind::Homebrew => binary.and_then(cellar).map(Path::to_path_buf),
             InstallKind::NpmGlobal
             | InstallKind::PnpmGlobal
             | InstallKind::YarnGlobal
@@ -597,6 +614,10 @@ impl Install {
                     vec!["cargo".into(), "install".into(), "--locked".into(), pinned]
                 });
             }
+            // A formula has one version, the tap's.
+            InstallKind::Homebrew => {
+                return Some(vec!["brew".into(), "upgrade".into(), FORMULA.into()]);
+            }
             InstallKind::NpmGlobal => vec!["npm", "install", "-g"],
             InstallKind::PnpmGlobal => vec!["pnpm", "add", "-g"],
             InstallKind::YarnGlobal => vec!["yarn", "global", "add"],
@@ -618,6 +639,10 @@ impl Install {
     /// prints: into its own directory when that is writable, otherwise into
     /// one the user owns. Never with sudo. Several lines for that one.
     pub fn command(&self, version: Option<&str>) -> Option<String> {
+        if self.kind == InstallKind::Homebrew {
+            // `brew upgrade` alone may go by a copy of the tap that is a day old.
+            return Some(format!("brew update && brew upgrade {FORMULA}"));
+        }
         if self.kind != InstallKind::Curl {
             return self
                 .argv(version)
@@ -795,6 +820,33 @@ mod tests {
             (
                 probe("/home/me/.cargo/bin/gitignore-sync", None),
                 InstallKind::Cargo,
+            ),
+            (
+                probe(
+                    "/opt/homebrew/Cellar/gitignore-sync/0.8.0/bin/gitignore-sync",
+                    None,
+                ),
+                InstallKind::Homebrew,
+            ),
+            (
+                probe(
+                    "/home/linuxbrew/.linuxbrew/Cellar/gitignore-sync/0.8.0_1/bin/gitignore-sync",
+                    None,
+                ),
+                InstallKind::Homebrew,
+            ),
+            // Below Homebrew's prefix, but no keg of ours.
+            (
+                probe("/opt/homebrew/bin/gitignore-sync", None),
+                InstallKind::Curl,
+            ),
+            // A global npm package of Homebrew's Node is npm's.
+            (
+                probe(
+                    &format!("/opt/homebrew/lib/node_modules/{PLATFORM}"),
+                    Some(&format!("/opt/homebrew/lib/node_modules/{WRAPPER}")),
+                ),
+                InstallKind::NpmGlobal,
             ),
             (
                 probe(
