@@ -737,6 +737,7 @@ fn homebrew(sb: &Sandbox, installs: &str) -> (PathBuf, PathBuf) {
             "#!/bin/sh\nopt='{prefix}/opt/gitignore-sync'\ncase \"$1\" in\n  --cellar) echo '{prefix}/Cellar'; exit ;;\n  --prefix) echo \"$opt\"; exit ;;\nesac\necho \"$@ ask=$HOMEBREW_NO_ASK\" >> '{log}'\n[ \"$1\" = update ] && exit\nmkdir -p \"$opt/bin\"\nprintf '#!/bin/sh\\necho {installs}\\n' > \"$opt/bin/gitignore-sync\"\nchmod 755 \"$opt/bin/gitignore-sync\"\n",
             prefix = prefix.display(),
             log = log.display(),
+            installs = installs,
         ),
     )
     .unwrap();
