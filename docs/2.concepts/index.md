@@ -1,6 +1,6 @@
 ---
 title: Concepts
-description: How the managed region, reconciliation, detection and the versioned templates fit together, and why.
+description: How the managed region, reconciliation, detection, the versioned templates and updates work, and why.
 icon: lucide:compass
 ---
 

@@ -1,6 +1,6 @@
 # gitignore-sync
 
-`gitignore-sync` is a CLI that **keeps** a repo's `.gitignore` maintained: curated blocks (`core` plus one per declared stack) inside a managed region it owns, re-rendered idempotently, nothing outside the region touched. How it works is in [`docs/1.concepts/`](docs/1.concepts/index.md); the settled decisions and their reasons are in [`docs/99.adr/`](docs/99.adr/index.md). Change a decision only against its reason, and record the change as a new ADR.
+`gitignore-sync` is a CLI that **keeps** a repo's `.gitignore` maintained: curated blocks (`core` plus one per declared stack) inside a managed region it owns, re-rendered idempotently, nothing outside the region touched. How it works is in [`docs/2.concepts/`](docs/2.concepts/index.md); the settled decisions and their reasons are in [`docs/99.adr/`](docs/99.adr/index.md). Change a decision only against its reason, and record the change as a new ADR.
 
 ## Commands
 
@@ -68,8 +68,8 @@ Why the zeros: `octane` matches `config/octane.php`, which no clone carries toda
 - **`agents` holds machine-local files only** (`settings.local.json`, `.claude/worktrees/`, `.codex/config.toml` from v2) — the rest of `.claude/`, `.codex/`, `.opencode/` is committed. Ignore the file, never the directory. `.tituskirch-skills.local.json` was in `agents@v3` only; from `agents@v4` it is `tituskirch-skills`', on the skills' word, fingerprinted on the committed `.tituskirch-skills.json`.
 - **`node_modules` and `dist` belong to `node`**, not `core` or `go`; `dist/` and `build/` stay out of `python`.
 - **`octane`, `php@v2` and `laravel@v2` use their installer's or skeleton's exact spelling**, so a fresh install is absorbed rather than reported. `/auth.json`, `.phpactor.json` and `/.phpstan.cache` are `php`'s; `/storage/pail` is the only `storage/` path a curated template may name (imported ones stay verbatim); the skeleton's `/.codex`, `/.cursor/`, `/.nova`, `/.zed` are in neither.
-- **Deliberately absent:** `composer.lock`, `.terraform.lock.hcl`, `Chart.lock`, a bare `charts/` (`helm` names `**/charts/*.tgz` only), `*.jar`, `*.py[cod]`, a `java` or `prisma` stack ([`docs/1.concepts/4.templates.md`](docs/1.concepts/4.templates.md)). The import's exclusion list keeps them out of the imported stacks too; `maven` is imported.
-- **Measure before adding a curated stack** with `gitignore-sync audit <dirs…>`, which measures the curated stacks only — never reimplement its semantics. A stack that moves the number by one line ships only on its tool's word ([`docs/2.guides/3.add-a-stack.md`](docs/2.guides/3.add-a-stack.md)).
+- **Deliberately absent:** `composer.lock`, `.terraform.lock.hcl`, `Chart.lock`, a bare `charts/` (`helm` names `**/charts/*.tgz` only), `*.jar`, `*.py[cod]`, a `java` or `prisma` stack ([`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md)). The import's exclusion list keeps them out of the imported stacks too; `maven` is imported.
+- **Measure before adding a curated stack** with `gitignore-sync audit <dirs…>`, which measures the curated stacks only — never reimplement its semantics. A stack that moves the number by one line ships only on its tool's word ([`docs/3.guides/5.add-a-stack.md`](docs/3.guides/5.add-a-stack.md)).
 
 ## Release and distribution
 
