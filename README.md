@@ -69,14 +69,15 @@ The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as ab
 
 </details>
 
-With Rust, or through npm:
+With Homebrew, Rust, or through npm:
 
 ```bash
+brew install kirchdev/tap/gitignore-sync
 cargo binstall --only-signed gitignore-sync   # the signed release binary; or: cargo install --locked gitignore-sync
 pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun add -g all work
 ```
 
-Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer and npm add the short name `gis` beside it. [Installation](docs/1.getting-started/1.installation.md) compares the channels.
+Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer, Homebrew and npm add the short name `gis` beside it. [Installation](docs/1.getting-started/1.installation.md) compares the channels.
 
 ## 🚀 Quick start
 
