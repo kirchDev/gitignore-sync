@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use super::prompt::{StackPrompt, can_prompt, confirm, prompt_stacks};
 use super::report::report;
-use super::{Outcome, refuse_newer, write_checked};
-use crate::detect::{committed_only, detect, stacks_of};
+use super::{Outcome, add_with, refuse_newer, write_checked};
+use crate::detect::{committed_only, detect, hints, proposed, stacks_of};
 use crate::gitignore::markers::{DIVIDER, stacks_line};
 use crate::gitignore::{Document, parse, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore};
@@ -23,10 +23,24 @@ fn cancelled() -> Outcome {
     Ok(0)
 }
 
+/// Name what a file points at without settling it. Never part of what is
+/// written unless someone picks it.
+pub(crate) fn name_hints(hinted: &[String], next: &str) {
+    if !hinted.is_empty() {
+        ui::log(&format!(
+            "  {}",
+            dim(&format!(
+                "Possible: {} — the evidence is ambiguous, or the template ignores files projects commit. {next}",
+                hinted.join(", ")
+            ))
+        ));
+    }
+}
+
 /// Fingerprint the repo, confirm the stacks in a prompt and write the region.
 pub fn run(args: Args<'_>) -> Outcome {
     let dir = args.dir;
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
     let text = read_gitignore(dir)?;
     let existing = parse(&text)?;
 
@@ -45,7 +59,8 @@ pub fn run(args: Args<'_>) -> Outcome {
     }
 
     let found = detect(dir);
-    let detected = stacks_of(&found);
+    let detected = proposed(&found);
+    let hinted = hints(&found);
     let stacks: Vec<String> = if let Some(list) = args.stacks.filter(|s| !s.is_empty()) {
         list.split(',')
             .map(crate::js::trim)
@@ -58,17 +73,22 @@ pub fn run(args: Args<'_>) -> Outcome {
         // runner's platform must not claim something for the whole team.
         let stacks = stacks_of(&committed_only(&found));
         ui::info(&format!("Detected {}", join_with(&stacks, cyan, ", ")));
-        let skipped: Vec<&String> = detected.iter().filter(|s| !stacks.contains(s)).collect();
+        let skipped: Vec<String> = detected
+            .iter()
+            .filter(|s| !stacks.contains(s))
+            .cloned()
+            .collect();
         if !skipped.is_empty() {
-            let skipped: Vec<&str> = skipped.iter().map(|s| s.as_str()).collect();
             ui::log(&format!(
                 "  {}",
                 dim(&format!(
-                    "Skipped {} — editor and platform need a human to confirm them. Add with `gitignore-sync add`.",
-                    skipped.join(", ")
+                    "Skipped {} — the platform and the programs someone works with need a human to confirm them. {}",
+                    skipped.join(", "),
+                    add_with(dir, &skipped)
                 ))
             ));
         }
+        name_hints(&hinted, &add_with(dir, &hinted));
         stacks
     } else {
         // Two steps rather than one long multiselect: confirm what was found,
@@ -79,6 +99,7 @@ pub fn run(args: Args<'_>) -> Outcome {
             if detected.len() == 1 { "" } else { "s" },
             join_with(&detected, cyan, ", ")
         ));
+        name_hints(&hinted, "Not included; pick them in the next step.");
         let Some(take) = confirm("Use them?")? else {
             return cancelled();
         };

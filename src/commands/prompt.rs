@@ -5,8 +5,8 @@ use dialoguer::console::Term;
 use dialoguer::{Confirm, MultiSelect, Select};
 
 use super::Failure;
-use crate::detect::Detected;
-use crate::templates::{current_template, stack_order};
+use crate::detect::{Detected, Source};
+use crate::templates::{FAMILIES, current_template, family, stack_order};
 
 /// A prompt with no terminal to read from would hang or take its defaults,
 /// and one with no terminal to draw on could not be seen.
@@ -99,9 +99,51 @@ pub struct StackPrompt<'a> {
     pub choices: Option<Vec<String>>,
 }
 
-/// The one multiselect both `init` and `edit` show, so the two read the same
-/// however you got there. `Ok(None)` when cancelled — the caller writes
-/// nothing.
+fn stack_label(stack: &str, options: &StackPrompt<'_>) -> String {
+    let lines = current_template(stack).map_or(0, |t| t.lines.len());
+    let mut marks = Vec::new();
+    if let Some(found) = options.found.iter().find(|d| d.stack == stack) {
+        marks.push(match found.source {
+            Source::Hint => "possible",
+            Source::Repo | Source::Machine => "detected",
+        });
+    }
+    if options.declared.iter().any(|d| d == stack) {
+        marks.push("declared");
+    }
+    let marks = if marks.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}", marks.join(", "))
+    };
+    format!("{stack}  ({lines} lines{marks})")
+}
+
+/// One multiselect over `stacks`, `picked` pre-ticked. Returns the ticked
+/// ones; `Ok(None)` when cancelled.
+fn tick(
+    term: &Term,
+    message: &str,
+    stacks: &[&String],
+    picked: &HashSet<String>,
+    options: &StackPrompt<'_>,
+) -> Result<Option<Vec<String>>, Failure> {
+    let labels: Vec<String> = stacks.iter().map(|s| stack_label(s, options)).collect();
+    let defaults: Vec<bool> = stacks.iter().map(|s| picked.contains(*s)).collect();
+    let chosen = answer(term, |t| {
+        MultiSelect::new()
+            .with_prompt(message)
+            .items(&labels)
+            .defaults(&defaults)
+            .interact_on_opt(t)
+    })?;
+    Ok(chosen.map(|c| c.into_iter().map(|i| stacks[i].clone()).collect()))
+}
+
+/// The one picker both `init` and `edit` show, so the two read the same
+/// however you got there: the picked stacks and the families first, then one
+/// family's multiselect at a time — several hundred stacks do not fit one
+/// list. `Ok(None)` when cancelled — the caller writes nothing.
 pub fn prompt_stacks(options: StackPrompt<'_>) -> Result<Option<Vec<String>>, Failure> {
     let term = term();
     let (rows, _) = term.size();
@@ -112,52 +154,88 @@ pub fn prompt_stacks(options: StackPrompt<'_>) -> Result<Option<Vec<String>>, Fa
     }
     let offered: Vec<String> = options
         .choices
+        .clone()
         .unwrap_or_else(|| stack_order().into_iter().map(str::to_owned).collect());
-    let labels: Vec<String> = offered
+    let groups: Vec<(&str, Vec<&String>)> = FAMILIES
         .iter()
-        .map(|stack| {
-            let lines = current_template(stack).map_or(0, |t| t.lines.len());
-            let mut marks = Vec::new();
-            if options.found.iter().any(|d| d.stack == stack) {
-                marks.push("detected");
-            }
-            if options.declared.contains(stack) {
-                marks.push("declared");
-            }
-            let marks = if marks.is_empty() {
-                String::new()
-            } else {
-                format!(" · {}", marks.join(", "))
-            };
-            format!("{stack}  ({lines} lines{marks})")
+        .map(|f| {
+            let members: Vec<&String> = offered.iter().filter(|s| family(s) == Some(*f)).collect();
+            (*f, members)
         })
+        .filter(|(_, members)| !members.is_empty())
         .collect();
-    let defaults: Vec<bool> = offered
+    let mut picked: HashSet<String> = options
+        .initial
         .iter()
-        .map(|s| options.initial.contains(s))
+        .filter(|s| offered.contains(s))
+        .cloned()
         .collect();
 
     // "None of these" is a real answer — most repos want no extra stack.
-    let Some(chosen) = answer(&term, |t| {
-        MultiSelect::new()
-            .with_prompt(options.message)
-            .items(&labels)
-            .defaults(&defaults)
-            .interact_on_opt(t)
-    })?
-    else {
-        return Ok(None);
-    };
-    let mut picked: Vec<String> = chosen.into_iter().map(|i| offered[i].clone()).collect();
-    picked.sort_by_key(|s| offered.iter().position(|o| o == s));
+    let mut cursor = 0;
+    loop {
+        let in_order: Vec<&String> = offered.iter().filter(|s| picked.contains(*s)).collect();
+        let mut items = vec![if in_order.is_empty() {
+            "Done — no stack picked".to_owned()
+        } else {
+            format!(
+                "Done — {}",
+                in_order
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        }];
+        if !in_order.is_empty() {
+            items.push(format!("Picked ({})", in_order.len()));
+        }
+        let first_group = items.len();
+        for (name, members) in &groups {
+            let ticked = members.iter().filter(|s| picked.contains(**s)).count();
+            items.push(if ticked == 0 {
+                format!("{name} ({})", members.len())
+            } else {
+                format!("{name} ({}, {ticked} picked)", members.len())
+            });
+        }
+        let Some(choice) = answer(&term, |t| {
+            Select::new()
+                .with_prompt(options.message)
+                .items(&items)
+                .default(cursor.min(items.len() - 1))
+                .interact_on_opt(t)
+        })?
+        else {
+            return Ok(None);
+        };
+        cursor = choice;
+        if choice == 0 {
+            break;
+        }
+        let (message, stacks) = if choice < first_group {
+            ("Keep which stacks?".to_owned(), in_order)
+        } else {
+            let (name, members) = &groups[choice - first_group];
+            (format!("Which {name} stacks?"), members.clone())
+        };
+        // Esc inside a family goes back to the list, changing nothing.
+        if let Some(ticked) = tick(&term, &message, &stacks, &picked, &options)? {
+            for stack in &stacks {
+                picked.remove(*stack);
+            }
+            picked.extend(ticked);
+        }
+    }
 
+    let mut result: Vec<String> = offered.into_iter().filter(|s| picked.contains(s)).collect();
     // A declared stack this binary ships no template for is kept: neither verb
     // may quietly drop something it simply cannot render.
     let order = stack_order();
     for stack in options.declared {
-        if !picked.contains(stack) && !order.contains(&stack.as_str()) {
-            picked.push(stack.clone());
+        if !result.contains(stack) && !order.contains(&stack.as_str()) {
+            result.push(stack.clone());
         }
     }
-    Ok(Some(picked))
+    Ok(Some(result))
 }

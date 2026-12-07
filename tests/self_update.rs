@@ -87,7 +87,6 @@ fn hex(bytes: &[u8]) -> String {
 /// What a release looks like on the server.
 struct Release {
     latest: String,
-    /// The executable inside the archive: a script printing `latest`.
     signer: Option<minisign::KeyPair>,
     break_checksum: bool,
     without_archive: bool,
@@ -209,7 +208,7 @@ impl Sandbox {
     fn place(&self, rel: &str) -> PathBuf {
         let path = self.root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &path);
         path
     }
 
@@ -267,12 +266,28 @@ impl Sandbox {
     }
 }
 
+/// Copy a file that will be run, in a process of its own. Written from here,
+/// its write handle could be inherited by a command a parallel test starts at
+/// that moment, and running the copy then fails with "text file busy" — also
+/// inside a shell or the binary itself, where [`run`] cannot retry.
+fn copy_executable(from: &Path, to: &Path) {
+    let status = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "cp to {}", to.display());
+}
+
+/// Make the script just written to `path` executable, as a fresh copy
+/// ([`copy_executable`]): the file this process wrote is never the one run.
 fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
+    let mut written = path.as_os_str().to_owned();
+    written.push(".written");
+    let written = PathBuf::from(written);
+    std::fs::rename(path, &written).unwrap();
+    copy_executable(&written, path);
+    std::fs::remove_file(&written).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Run, retrying while a freshly copied binary is still "text file busy".
 /// Start `cmd` without waiting, retrying while the freshly copied binary
 /// is still busy, as [`run`] does.
 fn spawn(cmd: &mut Command) -> std::process::Child {
@@ -287,6 +302,7 @@ fn spawn(cmd: &mut Command) -> std::process::Child {
     panic!("the binary stayed busy");
 }
 
+/// Run, retrying while a freshly copied binary is still "text file busy".
 fn run(cmd: &mut Command) -> Output {
     for _ in 0..50 {
         match cmd.output() {
@@ -706,6 +722,101 @@ fn a_cargo_update_that_installs_another_version_fails() {
     );
 }
 
+/// A keg in a fake Homebrew, and a `brew` that answers for it. `upgrade` and
+/// `reinstall` install `installs`.
+fn homebrew(sb: &Sandbox, installs: &str) -> (PathBuf, PathBuf) {
+    let bin = sb.place(&format!(
+        "brew/Cellar/gitignore-sync/{VERSION}/bin/gitignore-sync"
+    ));
+    let log = sb.root.join("brew.log");
+    let prefix = sb.root.join("brew");
+    let script = sb.fakebin.join("brew");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nopt='{prefix}/opt/gitignore-sync'\ncase \"$1\" in\n  --cellar) echo '{prefix}/Cellar'; exit ;;\n  --prefix) echo \"$opt\"; exit ;;\nesac\necho \"$@ ask=$HOMEBREW_NO_ASK\" >> '{log}'\n[ \"$1\" = update ] && exit\nmkdir -p \"$opt/bin\"\nprintf '#!/bin/sh\\necho {installs}\\n' > \"$opt/bin/gitignore-sync\"\nchmod 755 \"$opt/bin/gitignore-sync\"\n",
+            prefix = prefix.display(),
+            log = log.display(),
+            installs = installs,
+        ),
+    )
+    .unwrap();
+    make_executable(&script);
+    (bin, log)
+}
+
+#[test]
+fn a_homebrew_install_is_left_to_brew() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (bin, log) = homebrew(&sb, "9.9.9");
+    let before = std::fs::read(&bin).unwrap();
+    let o = run(sb.command(&bin).args(["self-update", "--print"]));
+    assert_eq!(
+        out(&o),
+        "brew update && brew upgrade kirchdev/tap/gitignore-sync\n"
+    );
+    let o = run(sb.command(&bin).args(["self-update", "--json"]));
+    let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(json["install"]["kind"], "homebrew", "{json}");
+    assert!(json["blocker"].is_null(), "{json}");
+    assert!(!log.exists(), "a report ran brew");
+
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert!(out(&o).ends_with("✔ Updated to 9.9.9.\n"), "{}", out(&o));
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "update ask=1\nupgrade kirchdev/tap/gitignore-sync ask=1\n"
+    );
+    assert_eq!(std::fs::read(&bin).unwrap(), before, "the keg was replaced");
+}
+
+/// The tap may not carry the release yet, or the formula is pinned: brew
+/// succeeds and installs nothing new.
+#[test]
+fn a_homebrew_update_that_installs_no_newer_version_fails() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (bin, _) = homebrew(&sb, VERSION);
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains(&format!("reports {VERSION}, not 9.9.9.")),
+        "{}",
+        err(&o)
+    );
+}
+
+/// `brew upgrade` leaves a current formula alone; `--force` asks for more.
+#[test]
+fn force_reinstalls_a_current_homebrew_install() {
+    let sb = Sandbox::new(Release::of(VERSION));
+    let (bin, log) = homebrew(&sb, VERSION);
+    let o = run(sb.command(&bin).args(["self-update", "--yes", "--force"]));
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "update ask=1\nreinstall kirchdev/tap/gitignore-sync ask=1\n"
+    );
+}
+
+/// Another Homebrew on the PATH would update another copy.
+#[test]
+fn a_brew_of_another_prefix_is_not_run() {
+    let sb = Sandbox::new(Release::of("9.9.9"));
+    let (_, log) = homebrew(&sb, "9.9.9");
+    let bin = sb.place(&format!(
+        "other/Cellar/gitignore-sync/{VERSION}/bin/gitignore-sync"
+    ));
+    let o = run(sb.command(&bin).args(["self-update", "--yes"]));
+    assert_eq!(o.status.code(), Some(1), "{}", out(&o));
+    assert!(
+        err(&o).contains("The brew on your PATH manages"),
+        "{}",
+        err(&o)
+    );
+    assert!(!log.exists(), "brew was run");
+}
+
 /// `self-update` from `binary`, offline: what it says about the install.
 fn offline_self_update(binary: &Path) -> Output {
     run(Command::new(binary)
@@ -735,7 +846,7 @@ fn a_dev_build_is_one_in_any_target_directory() {
     let copy = |rel: &str| {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &path).unwrap();
+        copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &path);
         path
     };
 
@@ -1139,16 +1250,16 @@ fn a_stale_cache_is_refreshed_in_the_background_at_most_daily() {
     std::fs::remove_file(sb.root.join("cache/gitignore-sync/update-check.attempt")).unwrap();
     let offline = [("GITIGNORE_SYNC_API_URL", "http://127.0.0.1:1")];
     noticed(&sb, &bin, &["list"], &offline).unwrap();
-    let attempt = sb.root.join("cache/gitignore-sync/update-check.attempt");
-    assert!(attempt.exists());
-    let first = std::fs::metadata(&attempt).unwrap().modified().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // Told by the claim, which every reservation draws anew. The marker's time
+    // is no measure: the refresh rewrites the marker, then sets the time back.
+    let claim = || {
+        let attempt = sb.root.join("cache/gitignore-sync/update-check.attempt");
+        let text = std::fs::read_to_string(attempt).unwrap();
+        text.trim_start_matches("spent ").to_owned()
+    };
+    let first = claim();
     noticed(&sb, &bin, &["list"], &offline).unwrap();
-    assert_eq!(
-        std::fs::metadata(&attempt).unwrap().modified().unwrap(),
-        first,
-        "a second refresh started within the day"
-    );
+    assert_eq!(claim(), first, "a second refresh started within the day");
 }
 
 /// A hook that counts how often the API is asked for the latest release.
@@ -1437,7 +1548,7 @@ fn updates_a_binary_whose_path_is_not_utf8() {
     let dir = sb.root.join(OsStr::from_bytes(b"bin-\xff"));
     std::fs::create_dir_all(&dir).unwrap();
     let bin = dir.join("gitignore-sync");
-    std::fs::copy(env!("CARGO_BIN_EXE_gitignore-sync"), &bin).unwrap();
+    copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &bin);
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");

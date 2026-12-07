@@ -19,7 +19,7 @@ cd gitignore-sync
 pnpm install   # wires the husky hooks
 ```
 
-`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones you type are explained in [AGENTS.md](AGENTS.md#commands).
+`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones that need a note are in [AGENTS.md](AGENTS.md#commands).
 
 ### Trying the CLI locally
 
@@ -29,6 +29,16 @@ gitignore-sync info   # should print `linked / dev build`
 ```
 
 The link points at the binary cargo actually built, in `target/release/` or under `CARGO_TARGET_DIR`; `gis` is linked only where no other `gis` on your PATH would be covered. `pnpm build` updates the linked binary in place. `pnpm run unlink` removes the links, and only links that point at this work tree's build. `GITIGNORE_SYNC_INSTALL_DIR` picks another directory than `~/.local/bin`.
+
+## Adding or changing a stack
+
+A new curated stack needs evidence first: run `gitignore-sync audit` over real repositories, or name the tool that writes the files. The guides have the steps and a checklist:
+
+- [Add a stack](docs/3.guides/5.add-a-stack.md)
+- [Change a template](docs/3.guides/6.change-a-template.md)
+- [Import a newer github/gitignore](docs/3.guides/7.import-github-gitignore.md)
+
+For any other change, [Code boundaries](docs/5.contributing/1.code-boundaries.md) says where to start.
 
 ## Branching & PRs
 
@@ -43,7 +53,7 @@ Agent rules live in [AGENTS.md](AGENTS.md). Claude Code loads it on its own from
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog.
+Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/5.contributing/3.releases.md).
 
 ## License
 

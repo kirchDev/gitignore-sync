@@ -1,8 +1,10 @@
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use gitignore_sync::commands::{self, Format, stacks::Mode};
+use gitignore_sync::commands::{self, Format, Outcome, stacks::Mode};
+use gitignore_sync::io::repo_dir;
 use gitignore_sync::{VERSION, ui};
 
 #[derive(Parser)]
@@ -22,11 +24,11 @@ enum Command {
     Init {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
         /// Comma-separated stacks; skips the prompt
-        #[arg(long)]
+        #[arg(long, value_parser = Lossy)]
         stacks: Option<String>,
-        /// Take what detection proposes without asking
+        /// Take what the committed files prove, without asking
         #[arg(short, long)]
         yes: bool,
         /// Print the result instead of writing it
@@ -40,7 +42,7 @@ enum Command {
     Edit {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
         /// Print the result instead of writing it
         #[arg(long)]
         dry_run: bool,
@@ -54,7 +56,7 @@ enum Command {
     Sync {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
         /// Additionally propose header changes from the tree — never applies them
         #[arg(long)]
         detect: bool,
@@ -66,7 +68,7 @@ enum Command {
     Check {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
         /// Also check managed regions below this directory, skipping build and dependency output
         #[arg(short, long)]
         recursive: bool,
@@ -76,15 +78,15 @@ enum Command {
     List {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
     },
-    /// Measure how much of one or more repos the shipped stacks already cover
+    /// Measure how much of one or more repos the curated stacks already cover
     Audit {
         /// Repository directories
         #[arg(default_value = ".")]
-        dirs: Vec<String>,
+        dirs: Vec<OsString>,
         /// Only list leftovers carried by at least this many files
-        #[arg(long, default_value = "1")]
+        #[arg(long, default_value = "1", value_parser = Lossy)]
         min_files: String,
         /// Also measure .gitignore files below each directory, skipping build and dependency output
         #[arg(short, long)]
@@ -119,7 +121,7 @@ enum Command {
     Info {
         /// Repository directory
         #[arg(default_value = ".")]
-        dir: String,
+        dir: OsString,
         #[command(flatten)]
         machine: Machine,
     },
@@ -163,14 +165,33 @@ impl Machine {
 #[derive(clap::Args)]
 struct StackArgs {
     /// One or more stack names
-    #[arg(required = true)]
+    #[arg(required = true, value_parser = Lossy)]
     stacks: Vec<String>,
     /// Repository directory
     #[arg(long, default_value = ".")]
-    dir: String,
+    dir: OsString,
     /// Print the result instead of writing it
     #[arg(long)]
     dry_run: bool,
+}
+
+/// An argument that names no path, decoded as Node decoded argv: invalid
+/// bytes become U+FFFD. A repository path is an `OsString` instead, checked
+/// by [`repo_dir`], because a lossy spelling would name another directory.
+#[derive(Clone)]
+struct Lossy;
+
+impl clap::builder::TypedValueParser for Lossy {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        _: &clap::Command,
+        _: Option<&clap::Arg>,
+        value: &OsStr,
+    ) -> Result<String, clap::Error> {
+        Ok(value.to_string_lossy().into_owned())
+    }
 }
 
 fn main() -> ExitCode {
@@ -185,11 +206,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    // Node decodes argv as UTF-8 with U+FFFD for invalid bytes; `args()`
-    // would panic on them instead.
-    let args: Vec<String> = std::env::args_os()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    // Raw, not `args()`, which would panic on invalid bytes: each argument
+    // is decoded by what it names (`Lossy`, `repo_dir`).
+    let args: Vec<OsString> = std::env::args_os().collect();
 
     // `gitignore-sync --version` (or `-v`) prints the bare version, as before.
     if matches!(&args[1..], [flag] if flag == "--version" || flag == "-v") {
@@ -205,7 +224,26 @@ fn run() -> ExitCode {
         Command::Audit { machine, .. } | Command::Info { machine, .. } => !machine.wanted(),
         _ => true,
     };
-    let outcome = match command {
+    let outcome = dispatch(command);
+    // The command's own result, its error included, comes first; the
+    // notice follows it.
+    let code = match outcome {
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Err(failure) => {
+            ui::error(&failure.0);
+            ExitCode::FAILURE
+        }
+    };
+    if notice {
+        gitignore_sync::update_notice::after_run(commands::info::build_flags);
+    }
+    code
+}
+
+/// Every repository path passes [`repo_dir`] before its command runs.
+fn dispatch(command: Command) -> Outcome {
+    match command {
         Command::Init {
             dir,
             stacks,
@@ -213,22 +251,26 @@ fn run() -> ExitCode {
             dry_run,
             force,
         } => commands::init::run(commands::init::Args {
-            dir: &dir,
+            dir: &repo_dir(&dir)?,
             stacks: stacks.as_deref(),
             yes,
             dry_run,
             force,
         }),
-        Command::Edit { dir, dry_run } => commands::edit::run(&dir, dry_run),
-        Command::Add(a) => commands::stacks::run(Mode::Add, &a.stacks, &a.dir, a.dry_run),
-        Command::Remove(a) => commands::stacks::run(Mode::Remove, &a.stacks, &a.dir, a.dry_run),
+        Command::Edit { dir, dry_run } => commands::edit::run(&repo_dir(&dir)?, dry_run),
+        Command::Add(a) => {
+            commands::stacks::run(Mode::Add, &a.stacks, &repo_dir(&a.dir)?, a.dry_run)
+        }
+        Command::Remove(a) => {
+            commands::stacks::run(Mode::Remove, &a.stacks, &repo_dir(&a.dir)?, a.dry_run)
+        }
         Command::Sync {
             dir,
             detect,
             dry_run,
-        } => commands::sync::run(&dir, detect, dry_run),
-        Command::Check { dir, recursive } => commands::check::run(&dir, recursive),
-        Command::List { dir } => commands::list::run(&dir),
+        } => commands::sync::run(&repo_dir(&dir)?, detect, dry_run),
+        Command::Check { dir, recursive } => commands::check::run(&repo_dir(&dir)?, recursive),
+        Command::List { dir } => commands::list::run(&repo_dir(&dir)?),
         Command::Audit {
             dirs,
             min_files,
@@ -236,7 +278,10 @@ fn run() -> ExitCode {
             include_stubs,
             machine,
         } => commands::audit::run(commands::audit::Args {
-            dirs: &dirs,
+            dirs: &dirs
+                .iter()
+                .map(|d| repo_dir(d))
+                .collect::<Result<Vec<_>, _>>()?,
             min_files: &min_files,
             recursive,
             include_stubs,
@@ -255,24 +300,10 @@ fn run() -> ExitCode {
             yes,
             force,
         }),
-        Command::Info { dir, machine } => commands::info::run(&dir, machine.format()),
+        Command::Info { dir, machine } => commands::info::run(&repo_dir(&dir)?, machine.format()),
         Command::RefreshUpdateCheck => {
             gitignore_sync::update_notice::refresh(commands::info::build_flags);
             Ok(0)
         }
-    };
-    // The command's own result, its error included, comes first; the
-    // notice follows it.
-    let code = match outcome {
-        Ok(0) => ExitCode::SUCCESS,
-        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
-        Err(failure) => {
-            ui::error(&failure.0);
-            ExitCode::FAILURE
-        }
-    };
-    if notice {
-        gitignore_sync::update_notice::after_run(commands::info::build_flags);
     }
-    code
 }

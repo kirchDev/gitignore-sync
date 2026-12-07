@@ -21,12 +21,12 @@ pub fn is_space(c: char) -> bool {
     )
 }
 
-/// Regex `\w` without the `u` flag: ASCII only.
 /// ECMAScript's LineTerminator: where `.` stops and a multiline `^`/`$` match.
 pub fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
+/// Regex `\w` without the `u` flag: ASCII only.
 pub fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
@@ -56,39 +56,48 @@ pub fn split_lines(text: &str) -> impl Iterator<Item = &str> {
 
 /// pathe's `normalize`: resolve `.` and `..` lexically, keep a trailing slash.
 pub fn normalize(path: &str) -> String {
+    // Split at `/` and joined with it, valid UTF-8 stays valid UTF-8.
+    String::from_utf8(normalize_bytes(path.as_bytes())).expect("segments of a str")
+}
+
+/// [`normalize`] over a path's bytes, for one that may not be UTF-8.
+fn normalize_bytes(path: &[u8]) -> Vec<u8> {
     if path.is_empty() {
-        return ".".into();
+        return b".".to_vec();
     }
-    let absolute = path.starts_with('/');
-    let trailing = path.ends_with('/');
-    let mut out: Vec<&str> = Vec::new();
-    for seg in path.split('/') {
+    let absolute = path.starts_with(b"/");
+    let trailing = path.ends_with(b"/");
+    let mut out: Vec<&[u8]> = Vec::new();
+    for seg in path.split(|&b| b == b'/') {
         match seg {
-            "" | "." => {}
-            ".." => {
-                if out.last().is_some_and(|last| *last != "..") {
+            b"" | b"." => {}
+            b".." => {
+                if out.last().is_some_and(|last| *last != b"..") {
                     out.pop();
                 } else if !absolute {
-                    out.push("..");
+                    out.push(b"..");
                 }
             }
             s => out.push(s),
         }
     }
-    let mut s = out.join("/");
+    let mut s = out.join(&b'/');
     if s.is_empty() {
         return if absolute {
-            "/".into()
+            b"/".to_vec()
         } else if trailing {
-            "./".into()
+            b"./".to_vec()
         } else {
-            ".".into()
+            b".".to_vec()
         };
     }
     if trailing {
-        s.push('/');
+        s.push(b'/');
     }
-    if absolute { format!("/{s}") } else { s }
+    if absolute {
+        s.insert(0, b'/');
+    }
+    s
 }
 
 /// pathe's `join`.
@@ -107,15 +116,26 @@ pub fn join(a: &str, b: &str) -> String {
     normalize(&joined)
 }
 
-/// pathe's `resolve` for one argument, against the working directory.
-pub fn resolve(path: &str) -> String {
+/// pathe's `resolve` for one argument, against the working directory. A
+/// result that is not valid UTF-8 comes back as the error, unspelled: a
+/// lossy string would name another directory.
+pub fn resolve(path: &str) -> Result<String, std::ffi::OsString> {
     if path.starts_with('/') {
-        return trim_trailing(normalize(path));
+        return Ok(trim_trailing(normalize(path)));
     }
-    let cwd = std::env::current_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| ".".into());
-    trim_trailing(normalize(&format!("{cwd}/{path}")))
+    let cwd = std::env::current_dir().map_or_else(|_| ".".into(), |p| p.into_os_string());
+    let mut joined = cwd.into_encoded_bytes();
+    joined.push(b'/');
+    joined.extend_from_slice(path.as_bytes());
+    let mut resolved = normalize_bytes(&joined);
+    while resolved.len() > 1 && resolved.ends_with(b"/") {
+        resolved.pop();
+    }
+    String::from_utf8(resolved).map_err(|e| {
+        // SAFETY: an OS string's bytes, joined with and split at the ASCII
+        // `/` only, which the encoding allows.
+        unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(e.into_bytes()) }
+    })
 }
 
 fn trim_trailing(mut s: String) -> String {

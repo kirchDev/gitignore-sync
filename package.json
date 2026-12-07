@@ -36,8 +36,11 @@
     "format:rust": "cargo fmt --check",
     "typecheck": "tsc --noEmit",
     "test": "cargo test --locked --all-targets",
+    "test:scripts": "node --test scripts/*.test.ts",
+    "templates:import": "node scripts/import-github-gitignore.ts",
     "templates:lock": "cargo run --quiet --locked --example templates-lock && oxfmt tests/templates.lock.json",
-    "check": "pnpm format:rust && pnpm lint:rust && pnpm test && pnpm lint && pnpm format && pnpm typecheck && pnpm check:policy && pnpm check:gitignore",
+    "docs:stacks": "UPDATE_STACK_LIST=1 cargo test --quiet --locked --test stack_list -- --test-threads=1",
+    "check": "pnpm format:rust && pnpm lint:rust && pnpm test && pnpm test:scripts && pnpm lint && pnpm format && pnpm typecheck && pnpm check:policy && pnpm check:gitignore",
     "check:fix": "pnpm lint:fix && pnpm format:fix",
     "check:gitignore": "cargo run --quiet --locked -- check",
     "check:policy": "node scripts/check-policy-parity.ts",
@@ -61,5 +64,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.25.1"
+  "packageManager": "pnpm@12.26.0"
 }

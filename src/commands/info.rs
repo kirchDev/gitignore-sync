@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::Outcome;
 use crate::gitignore::{newer_markers, parse, read_stacks, reconcile, render};
 use crate::install::{Install, InstallKind, Probe};
-use crate::io::{gitignore_path, read_gitignore};
+use crate::io::{gitignore_path, read_gitignore, spelled_target};
 use crate::templates::{current_template, stack_order};
 use crate::ui::{self, bold, cyan, dim, green, yellow};
 
@@ -193,7 +193,10 @@ pub fn build_flags() -> (bool, bool) {
 }
 
 fn inspect_repository(dir: &str) -> std::io::Result<Repository> {
-    let file = gitignore_path(dir);
+    let file = gitignore_path(dir)?;
+    // Before "no file": a dangling link may name a path nothing may create.
+    spelled_target(&file)
+        .map_err(|e| std::io::Error::new(e.kind(), format!("could not read {file}: {e}")))?;
     let exists = Path::new(&file).exists();
     let mut repo = Repository {
         file,

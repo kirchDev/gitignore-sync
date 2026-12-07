@@ -1,0 +1,16 @@
+# region gitignore-sync
+# stacks: core, agents
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# region agents@v3
+.claude/settings.local.json
+.claude/worktrees/
+.codex/config.toml
+.tituskirch-skills.local.json
+# endregion
+
+# endregion
