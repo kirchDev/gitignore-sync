@@ -491,6 +491,15 @@ fn matches(tree: &Tree, print: &Fingerprint, machine: &Machine) -> bool {
             .is_some_and(|p| matches_pattern(tree, print, p))
 }
 
+/// What a match of this stack's signs counts as; `None` where it has no sign
+/// and is declared by hand.
+pub fn source_of(stack: &str) -> Option<Source> {
+    match imported(stack) {
+        Some((source, _)) => Some(source),
+        None => fingerprint(stack)?.source,
+    }
+}
+
 pub fn detect(dir: &str) -> Vec<Detected> {
     detect_with(dir, &Machine::current())
 }

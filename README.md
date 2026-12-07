@@ -22,6 +22,12 @@ gis sync     # re-render it, any time, as often as you like
 
 That's it — `gis` is the short name of `gitignore-sync`, one native binary with no runtime. The blocks the tool owns stay current; every line you wrote yourself survives verbatim.
 
+<!-- stack-headline:start (pnpm docs:stacks) -->
+
+**325 stacks on board, 263 of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](docs/4.reference/3.stacks.md).
+
+<!-- stack-headline:end -->
+
 ## 🤔 Why
 
 `gitignore.io`, `gig` and `ignr` all _fetch and dump_: you pull a template once, paste it, and drift from there. None of them re-syncs, so a `.gitignore` grows into a few hundred lines of ballast nobody dares touch.
@@ -152,6 +158,25 @@ Everything below the closing `# endregion` is the **free zone**: yours, preserve
 
 ## 🧩 Stacks
 
+<!-- stack-numbers:start (pnpm docs:stacks) -->
+
+27 stacks are curated here, 298 come from github/gitignore. The [stack list](docs/4.reference/3.stacks.md) names each one and what it is recognised by.
+
+| Family            |  Stacks | Recognised |
+| :---------------- | ------: | ---------: |
+| General           |       5 |          5 |
+| Languages         |      80 |         71 |
+| Frameworks        |      85 |         58 |
+| Game engines      |       6 |          6 |
+| Build tools       |      13 |         13 |
+| Editors and IDEs  |      44 |         41 |
+| Tools             |      54 |         39 |
+| Applications      |      35 |         27 |
+| Operating systems |       3 |          3 |
+| **Total**         | **325** |    **263** |
+
+<!-- stack-numbers:end -->
+
 Two kinds of blocks. **Curated stacks** are derived from what real repositories actually ignore, or from what the tool writing the files puts in its own scaffold. Everything else comes from **[github/gitignore](https://github.com/github/gitignore)** — its templates ship as stacks of their own, pinned to one commit and vendored under `templates/github/` with their CC0 licence. Thanks to its maintainers and contributors.
 
 Where both cover the same thing, the curated stack wins (`Global/VisualStudioCode` is `vscode`). A line two declared stacks share is rendered once, by the first in registry order — curated stacks first — and `gitignore-sync list` shows which lines an earlier block covers.
@@ -194,7 +219,7 @@ Where both cover the same thing, the curated stack wins (`Global/VisualStudioCod
 <details>
 <summary>How <code>init</code> recognises the imported stacks</summary>
 
-Most imported stacks have a fingerprint: a file their toolchain needs committed, such as `pom.xml` for `maven`, `mix.exs` for `elixir` or `*.csproj` for `dotnet`. [`src/fingerprints.rs`](src/fingerprints.rs) lists them, one entry per stack. What a match does depends on its kind:
+Most imported stacks have a fingerprint: a file their toolchain needs committed, such as `pom.xml` for `maven`, `mix.exs` for `elixir` or `*.csproj` for `dotnet`. The [stack list](docs/4.reference/3.stacks.md) names them. What a match does depends on its kind:
 
 | Kind      | Example                                   | `init` in a terminal            | `init --yes`, CI |
 | :-------- | :---------------------------------------- | :------------------------------ | :--------------- |
@@ -254,7 +279,7 @@ Repos whose CI derives its task list from `package.json` need no action: add a `
 - [Getting started](docs/1.getting-started/) — install it, first run
 - [Concepts](docs/2.concepts/) — how the region, detection, templates and updates work, and why
 - [Guides](docs/3.guides/) — adopt a grown file, gate CI, measure many repositories, add a stack
-- [Reference](docs/4.reference/) — environment variables, exit codes, JSON reports
+- [Reference](docs/4.reference/) — every stack, environment variables, exit codes, JSON reports
 
 ## 🤝 Contributing
 

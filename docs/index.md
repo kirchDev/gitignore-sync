@@ -12,7 +12,6 @@ These pages explain why it is shaped that way and how to put it to work.
 ::page-cards
 ::
 
-New here? Start with the [first run](/getting-started/first-run). The table of
-curated stacks is in the
-[README](https://github.com/kirchDev/gitignore-sync#-stacks), and every command
-documents its own options through `--help`.
+New here? Start with the [first run](/getting-started/first-run). What is supported
+is in the [stack list](/reference/stacks), and every command documents its own
+options through `--help`.
