@@ -22,26 +22,43 @@ pub enum Sign {
     Ext(&'static str),
     /// The same at the root only.
     RootExt(&'static str),
+    /// The same as `Ext` in exactly this case: `.c` is C, `.C` is C++.
+    ExactExt(&'static str),
     /// `<base>.[cm]?[jt]s` at the root.
     Config(&'static str),
     /// A directory of this name, near.
     Dir(&'static str),
     /// A directory whose name ends in this, near: `App.xcodeproj`.
     Bundle(&'static str),
-    /// The file at this path from the root contains this text.
+    /// The same at the root only.
+    RootBundle(&'static str),
+    /// The `package.json` or `composer.json` at this path from the root
+    /// depends on this package, for running or for development.
+    Depends(&'static str, &'static str),
+    /// The same for a manifest of this name, near.
+    NearDepends(&'static str, &'static str),
+    /// A line of the file at this path from the root starts with this, not
+    /// indented: a top-level key.
+    Line(&'static str, &'static str),
+    /// The same for a file of this name, near.
+    NearLine(&'static str, &'static str),
+    /// The file at this path from the root contains this text, wherever: a
+    /// comment is enough, so a `Repo` entry needs a text only the tool writes.
     Text(&'static str, &'static str),
-    /// A file of this name, near, contains this text.
+    /// The same for a file of this name, near.
     NearText(&'static str, &'static str),
     /// The file at this path from the root does not contain this text.
     Lacks(&'static str, &'static str),
     /// `$VISUAL` / `$EDITOR` names this as a whole word.
     Editor(&'static str),
-    /// Every one of these.
+    /// Every one of these, in one project: all in one directory, or spread
+    /// below a root that shows one of them itself.
     All(&'static [Sign]),
 }
 
 use Sign::{
-    All, Bundle, Config, Dir, Editor, Ext, Lacks, Name, NearText, Root, RootDir, RootExt, Text,
+    All, Bundle, Config, Depends, Dir, Editor, ExactExt, Ext, Lacks, Line, Name, NearDepends,
+    NearLine, NearText, Root, RootBundle, RootDir, RootExt, Text,
 };
 
 /// The signs of one imported stack; any of them is enough.
@@ -57,13 +74,16 @@ pub fn imported(stack: &str) -> Option<(Source, &'static [Sign])> {
 pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("actionscript", Repo, &[Name("asconfig.json"), Ext(".as3proj"), Ext(".mxml"), Ext(".fla")]),
     ("ada", Repo, &[Name("alire.toml"), Ext(".gpr"), Ext(".adb"), Ext(".ads")]),
-    ("adventure-game-studio", Repo, &[Ext(".agf")]),
+    // Not every `.agf`: optics software keeps its glass catalogues in them.
+    ("adventure-game-studio", Repo, &[Name("Game.agf")]),
     ("agda", Repo, &[Ext(".agda-lib"), Ext(".agda")]),
-    ("al", Repo, &[All(&[Name("app.json"), Ext(".al")])]),
+    // Ignores `.vscode/launch.json`, which AL projects commit.
+    ("al", Hint, &[All(&[Name("app.json"), Ext(".al")])]),
     // Ignores `*.yxdb`, the data files macros ship with.
     ("alteryx", Hint, &[Ext(".yxmd"), Ext(".yxmc"), Ext(".yxwz")]),
     ("altium-designer", Repo, &[Ext(".prjpcb")]),
-    ("android", Repo, &[
+    // Ignores `google-services.json`, which many apps commit.
+    ("android", Hint, &[
         Name("AndroidManifest.xml"),
         Text("build.gradle", "com.android."),
         Text("build.gradle.kts", "com.android."),
@@ -76,7 +96,7 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("anjuta", Machine, &[Ext(".anjuta")]),
     ("ansible", Repo, &[Name("ansible.cfg"), Root("galaxy.yml")]),
     // `app.yaml` alone is as often a Kubernetes manifest.
-    ("app-engine", Repo, &[NearText("app.yaml", "runtime:"), Name("appengine-web.xml")]),
+    ("app-engine", Repo, &[NearLine("app.yaml", "runtime:"), Name("appengine-web.xml")]),
     ("appcelerator-titanium", Repo, &[Name("tiapp.xml")]),
     // Ignores `src/`: makepkg's in a package repository, the code elsewhere.
     ("arch-linux-packages", Hint, &[Name("PKGBUILD")]),
@@ -95,10 +115,12 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("boxlang-coldbox", Hint, &[All(&[Text("box.json", "coldbox"), Text("box.json", "boxlang")])]),
     ("bricxcc", Machine, &[Ext(".nxc"), Ext(".nbc")]),
     ("bun", Repo, &[Root("bun.lock"), Root("bun.lockb"), Root("bunfig.toml")]),
-    ("c", Repo, &[Ext(".c")]),
+    // Ignores `*.mod*`, a Go module's `go.mod` included, and every library.
+    ("c", Hint, &[ExactExt(".c")]),
     // Ignores `config/app.php`, which the skeleton commits since CakePHP 3.
     ("cakephp", Hint, &[Root("bin/cake"), Root("bin/cake.php")]),
-    ("calabash", Repo, &[Text("Gemfile", "calabash")]),
+    // Ignores every `vendor/`.
+    ("calabash", Hint, &[Text("Gemfile", "gem \"calabash"), Text("Gemfile", "gem 'calabash")]),
     ("cdk", Repo, &[Name("cdk.json")]),
     ("cfml-coldbox", Hint, &[All(&[Text("box.json", "coldbox"), Lacks("box.json", "boxlang")])]),
     ("chef-cookbook", Repo, &[
@@ -122,15 +144,16 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("common-lisp", Repo, &[Ext(".asd")]),
     ("concrete5", Hint, &[
         RootDir("concrete"), RootDir("public/concrete"),
-        Text("composer.json", "concrete5/core"), Text("composer.json", "concretecms/core"),
+        Depends("composer.json", "concrete5/core"), Depends("composer.json", "concretecms/core"),
     ]),
     ("coq", Repo, &[Name("_CoqProject"), Name("_RocqProject")]),
-    ("cordova", Repo, &[Text("config.xml", "cordova")]),
+    ("cordova", Repo, &[Text("config.xml", "http://cordova.apache.org/ns/")]),
     // Ignores `Makefile`, as often written by hand.
     ("cpp", Hint, &[
-        Ext(".cpp"), Ext(".cc"), Ext(".cxx"), Ext(".c++"), Ext(".hpp"), Ext(".hh"), Ext(".hxx"),
+        Ext(".cpp"), Ext(".cc"), Ext(".cxx"), Ext(".c++"), ExactExt(".C"),
+        Ext(".hpp"), Ext(".hh"), Ext(".hxx"),
     ]),
-    ("craft-cms", Repo, &[Text("composer.json", "craftcms/cms")]),
+    ("craft-cms", Repo, &[Depends("composer.json", "craftcms/cms")]),
     ("cuda", Repo, &[Ext(".cu")]),
     ("cursor", Machine, &[RootDir(".cursor"), Root(".cursorrules"), Root(".cursorignore")]),
     ("cvs", Machine, &[RootDir("CVS")]),
@@ -139,7 +162,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // Ignores `*.js` and `pubspec.lock`.
     ("dart", Hint, &[Name("pubspec.yaml")]),
     ("dart-editor", Machine, &[Root(".buildlog")]),
-    ("delphi", Repo, &[Root("boss.json"), Ext(".dproj"), Ext(".dpr"), Ext(".dpk")]),
+    // Ignores `*.dll` and `*.cfg`, which projects ship.
+    ("delphi", Hint, &[Root("boss.json"), Ext(".dproj"), Ext(".dpr"), Ext(".dpk")]),
     ("deno", Repo, &[Name("deno.json"), Name("deno.jsonc"), Root("deno.lock")]),
     ("dm", Repo, &[Ext(".dme")]),
     ("dotnet", Repo, &[
@@ -151,8 +175,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("dropbox", Machine, &[Root(".dropbox"), RootDir(".dropbox.cache")]),
     // Ignores `settings.php`, which a Composer project commits.
     ("drupal", Hint, &[
-        Text("composer.json", "drupal/core-recommended"),
-        Text("composer.json", "drupal/core-composer-scaffold"),
+        Depends("composer.json", "drupal/core-recommended"),
+        Depends("composer.json", "drupal/core-composer-scaffold"),
     ]),
     // KiCad's old schematics are `.sch` too.
     ("eagle", Hint, &[All(&[Ext(".brd"), Ext(".sch")])]),
@@ -171,15 +195,16 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // Not `sdkconfig`, which the template ignores.
     ("esp-idf", Repo, &[
         Name("sdkconfig.defaults"), Name("idf_component.yml"),
-        Text("CMakeLists.txt", "/tools/cmake/project.cmake"),
+        Line("CMakeLists.txt", "include($ENV{IDF_PATH}/tools/cmake/project.cmake"),
     ]),
     // A directory: Visual Studio's `.esproj` is a file.
     ("espresso", Machine, &[Bundle(".esproj")]),
     ("exercism", Machine, &[RootDir(".exercism")]),
-    ("expo", Repo, &[NearText("package.json", "\"expo\"")]),
+    ("expo", Repo, &[NearDepends("package.json", "expo")]),
     // Ignores `ext/` and `bootstrap.js`, which many projects commit.
     ("ext-js", Hint, &[RootDir(".sencha")]),
-    ("fancy", Repo, &[Ext(".fy")]),
+    // Never seen in a real project.
+    ("fancy", Hint, &[Ext(".fy")]),
     // Ignores every `*.pdf` and `*.mp3`.
     ("finale", Hint, &[Ext(".musx")]),
     // Ignores `.firebaserc`, which `firebase init` writes to be committed.
@@ -208,19 +233,30 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("grails", Repo, &[RootDir("grails-app")]),
     // `.inp` is an input file to many simulators as well.
     ("gretl", Hint, &[Ext(".inp"), Ext(".gfn")]),
-    ("gwt", Repo, &[Text("pom.xml", "com.google.gwt"), Text("pom.xml", "org.gwtproject")]),
+    ("gwt", Repo, &[
+        Text("pom.xml", "<groupId>com.google.gwt</groupId>"),
+        Text("pom.xml", "<groupId>org.gwtproject</groupId>"),
+    ]),
     // Ignores `/types`, TypeChain's or written by hand.
     ("hardhat", Hint, &[Config("hardhat.config.")]),
-    ("haskell", Repo, &[Ext(".cabal"), Name("stack.yaml"), Name("cabal.project")]),
+    // `stack.yaml` alone may be a Docker stack.
+    ("haskell", Repo, &[
+        Ext(".cabal"), Name("cabal.project"),
+        NearLine("stack.yaml", "resolver:"), NearLine("stack.yaml", "snapshot:"),
+    ]),
     ("haxe", Repo, &[Ext(".hxml"), Name("haxelib.json")]),
-    ("hexo", Repo, &[Text("package.json", "\"hexo\"")]),
+    ("hexo", Repo, &[Depends("package.json", "hexo")]),
     // Ignores a root `Makefile`; `.hip` is a Houdini scene as well.
     ("hip", Hint, &[Ext(".hip")]),
     ("hol", Repo, &[Name("Holmakefile")]),
+    // `config.*` with a `baseURL` is any client's configuration.
     ("hugo", Repo, &[
         Root("hugo.toml"), Root("hugo.yaml"), Root("hugo.yml"), Root("hugo.json"),
-        RootDir("config/_default"), Text("config.toml", "baseURL"), Text("config.yaml", "baseURL"),
-        Text("config.toml", "baseurl"), Text("config.yaml", "baseurl"),
+        RootDir("config/_default"),
+        All(&[Line("config.toml", "baseURL"), RootDir("content")]),
+        All(&[Line("config.toml", "baseurl"), RootDir("content")]),
+        All(&[Line("config.yaml", "baseURL:"), RootDir("content")]),
+        All(&[Line("config.yaml", "baseurl:"), RootDir("content")]),
     ]),
     // Ignores every `settings/`.
     ("iar", Hint, &[Ext(".eww"), Ext(".ewp")]),
@@ -229,16 +265,17 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // Ignores `*.pxp`, the experiments themselves.
     ("igor-pro", Hint, &[Ext(".ipf")]),
     ("jdeveloper", Machine, &[Ext(".jws"), Ext(".jpr")]),
+    // Ignores every `vendor/`, `assets/vendor/` included.
     // `_config.yml` alone is Hexo's as well.
-    ("jekyll", Repo, &[
-        Text("Gemfile", "jekyll"),
+    ("jekyll", Hint, &[
+        Text("Gemfile", "gem \"jekyll"), Text("Gemfile", "gem 'jekyll"),
         All(&[Root("_config.yml"), RootDir("_posts")]),
         All(&[Root("_config.yml"), RootDir("_layouts")]),
         All(&[Root("_config.yml"), RootDir("_includes")]),
     ]),
     // Ignores its own sign.
     ("jenv", Hint, &[Root(".java-version")]),
-    ("jigsaw", Repo, &[Text("composer.json", "tightenco/jigsaw")]),
+    ("jigsaw", Repo, &[Depends("composer.json", "tightenco/jigsaw")]),
     // Ignores the whole core, which a repository may have committed.
     ("joomla", Hint, &[RootDir("administrator/components")]),
     // Ignores `Manifest.toml`, the lock file an application commits.
@@ -250,11 +287,13 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // Ignores every `*.csv` and `*.xml`.
     ("kicad", Hint, &[Ext(".kicad_pro"), Ext(".kicad_pcb"), Ext(".kicad_sch")]),
     // The sources sit deeper than detection looks; the build files name it.
-    ("kotlin", Repo, &[
+    // Ignores every `*.zip` and `*.tar.gz`, test fixtures included.
+    ("kotlin", Hint, &[
         Text("build.gradle.kts", "kotlin"), Text("build.gradle", "kotlin"),
         Text("pom.xml", "kotlin-maven-plugin"), Ext(".kt"),
     ]),
-    ("labview", Repo, &[Ext(".lvproj"), Ext(".lvlib")]),
+    // Ignores `*.llb`, libraries of VIs, and `*.dll`.
+    ("labview", Hint, &[Ext(".lvproj"), Ext(".lvlib")]),
     // Ignores every `lib/` and `*.dll`, which projects ship.
     ("lazarus", Hint, &[Ext(".lpi"), Ext(".lpk")]),
     ("lean", Repo, &[Name("lakefile.lean"), Name("lakefile.toml"), Name("lean-toolchain")]),
@@ -264,7 +303,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
         Root(".config/lefthook.yml"), Root(".config/lefthook.yaml"),
         Root(".config/lefthook.toml"), Root(".config/lefthook.json"),
     ]),
-    ("leiningen", Repo, &[Root("project.clj")]),
+    // Ignores every `pom.xml`.
+    ("leiningen", Hint, &[Root("project.clj")]),
     // Ignores `yarn.lock`.
     ("lens-studio", Hint, &[Ext(".lsproj")]),
     ("libreoffice", Machine, &[Ext(".odt"), Ext(".ods"), Ext(".odp"), Ext(".odg")]),
@@ -272,7 +312,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("lilypond", Hint, &[Ext(".ly")]),
     ("logtalk", Repo, &[Ext(".lgt")]),
     // Not every `.lua`: many programs are only scripted in it.
-    ("lua", Repo, &[
+    // Ignores every `*.zip`, `*.dll` and `*.def`.
+    ("lua", Hint, &[
         Ext(".rockspec"), Root(".luacheckrc"), Root(".luarc.json"), RootDir("lua"), RootExt(".lua"),
     ]),
     ("luau", Repo, &[Name(".luaurc"), Ext(".luau")]),
@@ -280,8 +321,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("magento", Repo, &[Root("app/Mage.php")]),
     ("magento2", Repo, &[
         Root("bin/magento"),
-        Text("composer.json", "magento/product-community-edition"),
-        Text("composer.json", "magento/product-enterprise-edition"),
+        Depends("composer.json", "magento/product-community-edition"),
+        Depends("composer.json", "magento/product-enterprise-edition"),
     ]),
     // `.m` alone is Objective-C's, Mercury's and Wolfram's as well.
     ("matlab", Repo, &[
@@ -315,7 +356,7 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("nestjs", Repo, &[Root("nest-cli.json")]),
     ("netbeans", Machine, &[Dir("nbproject")]),
     ("nextjs", Repo, &[Config("next.config.")]),
-    ("nikola", Repo, &[All(&[Text("conf.py", "BLOG_TITLE"), Text("conf.py", "nikola")])]),
+    ("nikola", Repo, &[All(&[Line("conf.py", "BLOG_TITLE ="), Text("conf.py", "nikola")])]),
     ("nim", Repo, &[Ext(".nimble")]),
     // Usually written by a generator, so it describes the checkout.
     ("ninja", Machine, &[Root("build.ninja")]),
@@ -328,15 +369,17 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("otto", Hint, &[Root("Appfile")]),
     // Ignores `*.pkrvars.hcl`, committed where it holds no secret.
     ("packer", Hint, &[Ext(".pkr.hcl")]),
-    ("perl", Repo, &[Root("Makefile.PL"), Root("Build.PL"), Root("cpanfile"), Root("dist.ini")]),
+    // Ignores a root `Makefile`, as often written by hand.
+    ("perl", Hint, &[Root("Makefile.PL"), Root("Build.PL"), Root("cpanfile"), Root("dist.ini")]),
     // Ignores `priv/static/`, where the generator puts committed files.
     ("phoenix", Hint, &[Text("mix.exs", "{:phoenix,")]),
     // Written for the layout before Pimcore 5.
-    ("pimcore", Hint, &[Text("composer.json", "pimcore/pimcore")]),
+    ("pimcore", Hint, &[Depends("composer.json", "pimcore/pimcore")]),
     ("platformio", Repo, &[Name("platformio.ini")]),
     // Ignores `/lib/`, where Play keeps unmanaged jars, and every `bin/`.
     ("play-framework", Hint, &[Root("conf/routes")]),
-    ("processing", Repo, &[Ext(".pde")]),
+    // `.pde` is an Arduino sketch as well.
+    ("processing", Hint, &[Ext(".pde")]),
     ("psoc-creator", Repo, &[Ext(".cywrk"), Ext(".cyprj")]),
     // Ignores `Gemfile.lock` and `spec/fixtures/`.
     ("puppet", Hint, &[All(&[Root("metadata.json"), RootDir("manifests")]), Root("Puppetfile")]),
@@ -360,15 +403,22 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("red", Hint, &[Ext(".red"), Ext(".reds")]),
     ("redcar", Machine, &[RootDir(".redcar")]),
     ("renpy", Repo, &[Ext(".rpy")]),
-    ("rescript", Repo, &[Root("rescript.json"), Root("bsconfig.json")]),
+    // `bsconfig.json` is BrighterScript's as well.
+    ("rescript", Repo, &[
+        Root("rescript.json"),
+        All(&[Root("bsconfig.json"), Depends("package.json", "rescript")]),
+        All(&[Root("bsconfig.json"), Depends("package.json", "bs-platform")]),
+    ]),
     // Ignores every `bin/` and `lib/`.
-    ("ros", Hint, &[NearText("package.xml", "catkin")]),
-    ("ros2", Repo, &[NearText("package.xml", "ament")]),
+    ("ros", Hint, &[NearText("package.xml", ">catkin<")]),
+    // Ignores `COLCON_IGNORE`, which keeps a directory out of the build.
+    ("ros2", Hint, &[NearText("package.xml", ">ament_")]),
     ("ruby", Repo, &[Root("Gemfile"), Root("gems.rb"), RootExt(".gemspec")]),
     ("salesforce", Repo, &[Root("sfdx-project.json")]),
     ("sam", Repo, &[
         Root("samconfig.toml"),
-        Text("template.yaml", "AWS::Serverless"), Text("template.yml", "AWS::Serverless"),
+        Text("template.yaml", "Type: AWS::Serverless::"),
+        Text("template.yml", "Type: AWS::Serverless::"),
     ]),
     // Ignores `*.css.map`, which a library ships in its `dist/`.
     ("sass", Hint, &[Ext(".scss"), Ext(".sass")]),
@@ -379,7 +429,7 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     // `.scm` is a tree-sitter query as well.
     ("scheme", Hint, &[Ext(".scm"), Ext(".sld"), Ext(".sls")]),
     ("scons", Repo, &[Name("SConstruct")]),
-    ("scrivener", Repo, &[Bundle(".scriv")]),
+    ("scrivener", Repo, &[RootBundle(".scriv")]),
     ("sketchup", Repo, &[Ext(".skp")]),
     ("slickedit", Machine, &[Ext(".vpw"), Ext(".vpj")]),
     // Ignores `*.snap`, which Jest and insta snapshots are called too.
@@ -389,31 +439,37 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("solidworks", Repo, &[Ext(".sldprt"), Ext(".sldasm"), Ext(".slddrw")]),
     ("spfx", Repo, &[Text(".yo-rc.json", "@microsoft/generator-sharepoint")]),
     ("splunk", Repo, &[Root("default/app.conf")]),
-    ("ssdt-sqlproj", Repo, &[Ext(".sqlproj")]),
+    // Ignores `*.publish.xml`, the shared deployment profiles.
+    ("ssdt-sqlproj", Hint, &[Ext(".sqlproj")]),
     // `.do` is a ModelSim script as well, and the template ignores `*.dta`.
     ("stata", Hint, &[Ext(".do"), Ext(".ado")]),
     // Ignores `*.a`, as which ST ships its middleware.
     ("stm32cubeide", Hint, &[Ext(".ioc")]),
     // Ignores `package-lock.json` and every `*.csv`.
-    ("strapi", Hint, &[NearText("package.json", "\"@strapi/strapi\"")]),
+    ("strapi", Hint, &[NearDepends("package.json", "@strapi/strapi")]),
     ("sublime-text", Machine, &[Editor("subl"), Editor("sublime_text"), Ext(".sublime-project")]),
     ("svn", Machine, &[RootDir(".svn")]),
     ("swift", Repo, &[Name("Package.swift"), All(&[Bundle(".xcodeproj"), Ext(".swift")])]),
     // Ignores `bin/*` but `bin/console`.
-    ("symfony", Hint, &[Root("symfony.lock"), Text("composer.json", "symfony/framework-bundle")]),
+    ("symfony", Hint, &[Root("symfony.lock"), Depends("composer.json", "symfony/framework-bundle")]),
     ("syncthing", Machine, &[RootDir(".stfolder"), Root(".stignore")]),
-    ("terragrunt", Repo, &[Name("terragrunt.hcl"), Name("root.hcl")]),
+    // `root.hcl` is any HCL file's name.
+    ("terragrunt", Repo, &[
+        Name("terragrunt.hcl"), NearLine("root.hcl", "remote_state"), NearLine("root.hcl", "generate "),
+    ]),
     ("testcomplete", Repo, &[Ext(".pjs")]),
     ("tex", Repo, &[Ext(".tex")]),
     ("textmate", Machine, &[Editor("mate"), Ext(".tmproj"), Root(".tm_properties")]),
-    ("thinkphp", Repo, &[Text("composer.json", "topthink/")]),
+    ("thinkphp", Repo, &[
+        Depends("composer.json", "topthink/framework"), Depends("composer.json", "topthink/think"),
+    ]),
     ("toit", Repo, &[Ext(".toit")]),
     ("tortoisegit", Machine, &[Root(".tgitconfig")]),
     ("touchdesigner", Repo, &[Ext(".toe")]),
     ("twincat3", Repo, &[Ext(".tsproj"), Ext(".tspproj")]),
     // Ignores a root `index.php` and `.htaccess`.
-    ("typo3", Hint, &[Text("composer.json", "typo3/cms-core"), RootDir("typo3conf")]),
-    ("uipath", Repo, &[Text("project.json", "UiPath")]),
+    ("typo3", Hint, &[Depends("composer.json", "typo3/cms-core"), RootDir("typo3conf")]),
+    ("uipath", Repo, &[Text("project.json", "\"UiPath.System.Activities\"")]),
     ("umbraco", Hint, &[Dir("umbraco"), Dir("Umbraco")]),
     // Every Unity project commits it, and the template's paths are anchored
     // at the project root.
@@ -422,9 +478,8 @@ pub static IMPORTED: &[(&str, Source, &[Sign])] = &[
     ("uvision", Repo, &[Ext(".uvprojx"), Ext(".uvproj"), Ext(".uvmpw")]),
     ("v", Repo, &[Name("v.mod")]),
     ("vagrant", Repo, &[Name("Vagrantfile")]),
-    // `dotnet new gitignore` writes this template too, which is why a `.sln`
-    // proposes it beside `dotnet`.
-    ("visual-studio", Repo, &[Ext(".sln"), Ext(".slnx"), Ext(".vcxproj")]),
+    // Ignores `*.meta`, half of a Unity project, and every `packages/*`.
+    ("visual-studio", Hint, &[Ext(".sln"), Ext(".slnx"), Ext(".vcxproj")]),
     // Ignores every `test/`.
     ("vue", Hint, &[Config("vue.config.")]),
     ("vvvv", Repo, &[Ext(".v4p")]),

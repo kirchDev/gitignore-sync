@@ -29,3 +29,4 @@ to it.
 | [ADR-0014](/adr/0014-sign-releases-and-attest-their-provenance)                             | Sign releases and attest their provenance                                          | accepted   | 2026-12-04 |
 | [ADR-0015](/adr/0015-ship-github-gitignore-as-stacks-pinned-to-a-commit)                    | Ship github/gitignore as stacks, pinned to a commit                                | accepted   | 2026-12-05 |
 | [ADR-0016](/adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to)  | Let check and sync name the stack a template version hands a line to               | accepted   | 2026-12-05 |
+| [ADR-0017](/adr/0017-name-a-doubtful-imported-stack-as-a-hint)                              | Name a doubtful imported stack as a hint                                           | accepted   | 2026-12-07 |

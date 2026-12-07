@@ -328,17 +328,34 @@ fn plant(root: &Path, sign: &Sign, machine: &mut Machine) {
     };
     match *sign {
         Sign::Root(path) | Sign::Name(path) => write(path, ""),
-        Sign::Ext(ext) => write(&format!("near/Some{ext}"), ""),
+        Sign::Ext(ext) | Sign::ExactExt(ext) => write(&format!("near/Some{ext}"), ""),
         Sign::RootExt(ext) => write(&format!("Some{ext}"), ""),
         Sign::Config(base) => write(&format!("{base}mjs"), ""),
         Sign::RootDir(path) | Sign::Dir(path) => fs::create_dir_all(root.join(path)).unwrap(),
-        Sign::Bundle(ext) => fs::create_dir_all(root.join(format!("Some{ext}"))).unwrap(),
-        Sign::Text(path, text) => write(path, text),
-        Sign::NearText(name, text) => write(&format!("near/{name}"), text),
+        Sign::Bundle(ext) | Sign::RootBundle(ext) => {
+            fs::create_dir_all(root.join(format!("Some{ext}"))).unwrap();
+        }
+        Sign::Depends(path, package) => write(path, &manifest(path, package)),
+        Sign::NearDepends(name, package) => {
+            write(&format!("near/{name}"), &manifest(name, package));
+        }
+        Sign::Line(path, text) | Sign::Text(path, text) => write(path, text),
+        Sign::NearLine(name, text) | Sign::NearText(name, text) => {
+            write(&format!("near/{name}"), text);
+        }
         Sign::Lacks(path, _) => write(path, ""),
         Sign::Editor(name) => machine.editor = format!("/usr/bin/{name} --wait"),
         Sign::All(signs) => signs.iter().for_each(|s| plant(root, s, machine)),
     }
+}
+
+fn manifest(name: &str, package: &str) -> String {
+    let kind = if name == "composer.json" {
+        "require"
+    } else {
+        "devDependencies"
+    };
+    format!("{{\"{kind}\": {{\"{package}\": \"*\"}}}}")
 }
 
 #[test]
@@ -380,21 +397,92 @@ fn every_sign_proposes_its_stack() {
     }
 }
 
+/// The files below `dir` its nested `.gitignore` files hide, whatever the
+/// machine's own excludes say.
+fn hidden(dir: &Path) -> Vec<String> {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap()
+    };
+    assert!(git(&["init", "-q"]).status.success());
+    let out = git(&[
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-per-directory=.gitignore",
+    ]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines().map(str::to_owned).collect()
+}
+
+/// Files a project of any kind commits. A template that ignores one needs a
+/// human to take it, so its stack is a hint.
+const COMMITTED: &[&str] = &[
+    ".config/mise.toml",
+    ".env.example",
+    ".github/workflows/ci.yml",
+    ".mvn/wrapper/maven-wrapper.jar",
+    "Assets/Level.meta",
+    "COLCON_IGNORE",
+    "Cargo.lock",
+    "Gemfile.lock",
+    "Makefile",
+    "README.md",
+    "app/google-services.json",
+    "composer.lock",
+    "data/table.csv",
+    "deploy/staging.publish.xml",
+    "docs/index.md",
+    "docs/manual.pdf",
+    "go.mod",
+    "gradle/wrapper/gradle-wrapper.jar",
+    "module/pom.xml",
+    "package-lock.json",
+    "packages/app/package.json",
+    "scripts/release.sh",
+    "src/api/client.txt",
+    "src/settings/index.txt",
+    "test/main.txt",
+    "tests/main.txt",
+    "yarn.lock",
+];
+
+#[test]
+fn no_template_written_unasked_ignores_what_projects_commit() {
+    let dir = fresh();
+    for (stack, source, _) in IMPORTED {
+        if *source != Source::Repo {
+            continue;
+        }
+        for file in COMMITTED {
+            touch(dir.path(), &format!("{stack}/{file}"));
+        }
+        let lines = current_template(stack).unwrap().lines.join("\n");
+        fs::write(dir.path().join(stack).join(".gitignore"), lines).unwrap();
+    }
+    assert_eq!(
+        hidden(dir.path()),
+        [
+            // Files those projects do not have: B4X writes its own `.meta`,
+            // Flax restores NuGet's `packages/`, Unreal holds no Go module.
+            "b4x/Assets/Level.meta",
+            "flax-engine/packages/app/package.json",
+            "unreal-engine/go.mod",
+        ]
+    );
+}
+
 /// A committed marker the stack's own template ignores would be gone from the
 /// next clone: such a sign describes a checkout, or needs a human.
 #[test]
 fn no_template_written_unasked_ignores_its_own_sign() {
     let dir = fresh();
-    let git = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .args(args)
-            .current_dir(dir.path())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        command
-    };
-    assert!(git(&["init", "-q"]).status().unwrap().success());
     for (stack, source, signs) in IMPORTED {
         if *source != Source::Repo {
             continue;
@@ -409,11 +497,7 @@ fn no_template_written_unasked_ignores_its_own_sign() {
             fs::write(root.join(".gitignore"), lines).unwrap();
         }
     }
-    let out = git(&["ls-files", "--others", "--ignored", "--exclude-standard"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    assert_eq!(hidden(dir.path()), [""; 0]);
 }
 
 fn keep_empty_directories(dir: &Path) {
@@ -451,13 +535,74 @@ fn tells_apart_the_stacks_that_share_a_file() {
         (&[("_config.yml", "")], &[]),
         (&[("_config.yml", ""), ("_posts/a.md", "")], &["jekyll"]),
         (
-            &[("_config.yml", ""), ("package.json", "{\"hexo\": {}}")],
+            &[
+                ("_config.yml", ""),
+                ("package.json", "{\"dependencies\": {\"hexo\": \"7\"}}"),
+            ],
             &["hexo"],
         ),
+        // Named, but not depended on.
+        (
+            &[(
+                "package.json",
+                "{\"keywords\": [\"expo\", \"hexo\"], \"hexo\": {}}",
+            )],
+            &[],
+        ),
+        (&[("Gemfile", "# Migrated away from jekyll")], &["ruby"]),
+        (
+            &[(
+                "package.xml",
+                "<buildtool_depend>catkin</buildtool_depend> Filament",
+            )],
+            &["ros"],
+        ),
+        // Nested, so some other tool's key.
+        (&[("app.yaml", "data:\n  runtime: production")], &[]),
+        (&[("config.yaml", "baseURL: https://api.test")], &[]),
+        (
+            &[
+                ("config.yaml", "baseURL: https://a.test"),
+                ("content/a.md", ""),
+            ],
+            &["hugo"],
+        ),
+        (&[("stack.yaml", "services:\n  web: {}")], &[]),
+        (&[("stack.yaml", "resolver: lts-22.0")], &["haskell"]),
+        (&[("bsconfig.json", "{\"files\": []}")], &[]),
+        (
+            &[
+                ("bsconfig.json", "{}"),
+                (
+                    "package.json",
+                    "{\"devDependencies\": {\"rescript\": \"10\"}}",
+                ),
+            ],
+            &["rescript"],
+        ),
+        (&[("policies/root.hcl", "path \"*\" {}")], &[]),
+        (&[("root.hcl", "remote_state {")], &["terragrunt"]),
+        (&[("catalogs/SCHOTT.agf", "")], &[]),
+        (&[("main.c", "")], &["c"]),
+        (&[("model.C", "")], &["cpp"]),
+        // Two projects side by side are not one.
+        (
+            &[
+                ("ios/App.xcodeproj/project.pbxproj", ""),
+                ("ios/App.swift", ""),
+                ("models/plot.m", ""),
+            ],
+            &["swift", "xcode"],
+        ),
+        (&[("web/app.json", ""), ("perl/SelfLoader.al", "")], &[]),
+        (&[("books/Draft.scriv/project.scrivx", "")], &[]),
         (&[("app.yaml", "kind: Deployment")], &[]),
         (&[("app.yaml", "runtime: python312")], &["app-engine"]),
         (
-            &[("package.xml", "<depend>ament_cmake</depend>")],
+            &[(
+                "package.xml",
+                "<buildtool_depend>ament_cmake</buildtool_depend>",
+            )],
             &["ros2"],
         ),
         (&[("package.xml", "<depend>catkin</depend>")], &["ros"]),
@@ -495,11 +640,63 @@ fn tells_apart_the_stacks_that_share_a_file() {
 
 #[test]
 fn takes_no_imported_stack_from_docs_tests_or_samples() {
+    for skipped in [
+        "demo", "demos", "doc", "docs", "example", "sample", "samples", "test", "tests",
+    ] {
+        let dir = fresh();
+        touch(dir.path(), &format!("{skipped}/demo.ipynb"));
+        assert_eq!(names(dir.path()), ["core"], "{skipped}");
+    }
     let dir = fresh();
-    for file in ["docs/demo.ipynb", "tests/run.lua", "samples/App.kt"] {
+    touch(dir.path(), "notebooks/demo.ipynb");
+    assert_eq!(names(dir.path()), ["core", "jupyter-notebooks"]);
+}
+
+#[test]
+fn takes_no_imported_stack_from_a_directory_the_repository_ignores() {
+    let dir = fresh();
+    touch(dir.path(), "out/pom.xml");
+    assert_eq!(names(dir.path()), ["core", "maven"]);
+    fs::write(dir.path().join(".gitignore"), "/out/\n").unwrap();
+    assert_eq!(names(dir.path()), ["core"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_evidence_of_an_imported_stack_only_where_it_leads_to_a_file() {
+    use std::os::unix::fs::symlink;
+    let dir = fresh();
+    fs::create_dir_all(dir.path().join("assets")).unwrap();
+    symlink("assets", dir.path().join("Demo.cabal")).unwrap();
+    symlink("missing", dir.path().join("ghost.ipynb")).unwrap();
+    assert_eq!(names(dir.path()), ["core"]);
+    fs::write(dir.path().join("missing"), "{}").unwrap();
+    assert_eq!(names(dir.path()), ["core", "jupyter-notebooks"]);
+}
+
+#[test]
+fn a_file_too_long_to_read_whole_proves_nothing_missing() {
+    let dir = fresh();
+    let box_json = dir.path().join("box.json");
+    fs::write(&box_json, "coldbox").unwrap();
+    assert_eq!(names(dir.path()), ["core", "cfml-coldbox"]);
+    fs::write(&box_json, format!("coldbox{}", " ".repeat(1024 * 1024))).unwrap();
+    assert_eq!(names(dir.path()), ["core"]);
+}
+
+#[test]
+fn an_imported_stack_s_marker_is_a_root_file_of_committed_evidence() {
+    let dir = fresh();
+    for file in ["angular.json", "pom.xml", "firebase.json", "bun.lock/keep"] {
         touch(dir.path(), file);
     }
-    assert_eq!(names(dir.path()), ["core"]);
+    let marker = |stack| committed_marker(dir.path().to_str().unwrap(), stack);
+    assert_eq!(marker("angular"), Some("angular.json"));
+    // Looked for below the root too, which would be a walk.
+    assert_eq!(marker("maven"), None);
+    // A hint, and a directory.
+    assert_eq!(marker("firebase"), None);
+    assert_eq!(marker("bun"), None);
 }
 
 #[cfg(target_os = "linux")]

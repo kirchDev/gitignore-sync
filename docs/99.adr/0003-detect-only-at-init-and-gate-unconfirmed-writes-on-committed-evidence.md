@@ -10,6 +10,10 @@ date: 2026-08-31
 > **Partly superseded by** [ADR-0016](/adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to):
 > `check` and `sync` may now name a stack a template version hands a line to;
 > they still never write the header from detection.
+>
+> **Partly superseded by** [ADR-0017](/adr/0017-name-a-doubtful-imported-stack-as-a-hint):
+> a third source, `hint`, is named and never proposed, and the imported stacks
+> have a fingerprint table of their own.
 
 ## Context
 

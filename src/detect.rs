@@ -1,10 +1,12 @@
 //! One `detect(dir)` pass over two fingerprint tables: the curated stacks' here,
 //! the imported ones' in `src/fingerprints.rs`.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::discover::ignored_directories;
 use crate::fingerprints::{Sign, imported};
 use crate::js::is_word;
 use crate::templates::stack_order;
@@ -288,6 +290,9 @@ struct Tree {
     root: PathBuf,
     /// The root first, then each directory below it.
     listings: Vec<Listing>,
+    /// Directories the repository's own `.gitignore` names: what is in them
+    /// is generated, and no evidence of an imported stack.
+    ignored: HashSet<String>,
 }
 
 struct Listing {
@@ -310,9 +315,11 @@ impl Tree {
             .map(|(name, _)| Listing::read(name.clone(), root.join(name)))
             .collect();
         listings.extend(below);
+        let ignored = fs::read(root.join(".gitignore")).unwrap_or_default();
         Self {
             root: root.to_owned(),
             listings,
+            ignored: ignored_directories(&String::from_utf8_lossy(&ignored)),
         }
     }
 
@@ -322,41 +329,56 @@ impl Tree {
             .filter(|l| !skip.contains(&l.name.as_str()))
     }
 
-    fn file(&self, matches: impl Fn(&str) -> bool) -> bool {
+    /// Where an imported stack's signs are looked for, the root first.
+    fn near(&self) -> Vec<&Listing> {
         self.without(SKIP_IMPORTED)
-            .any(|l| l.entries.iter().any(|(n, is_dir)| !is_dir && matches(n)))
+            .filter(|l| !self.ignored.contains(&l.name))
+            .collect()
     }
 
-    fn root_file(&self, matches: impl Fn(&str) -> bool) -> bool {
-        self.listings[0]
-            .entries
-            .iter()
-            .any(|(n, is_dir)| !is_dir && matches(n))
-    }
-
-    fn dir(&self, matches: impl Fn(&str) -> bool) -> bool {
-        self.without(SKIP_IMPORTED)
-            .any(|l| l.entries.iter().any(|(n, is_dir)| *is_dir && matches(n)))
-    }
-
-    fn shows(&self, sign: &Sign, machine: &Machine) -> bool {
+    /// One sign, looked for in `near` unless it names its path from the root.
+    fn shows(&self, sign: &Sign, near: &[&Listing], machine: &Machine) -> bool {
+        let root = &self.listings[0];
+        let at = |path: &str| self.root.join(path);
+        let any_text = |name: &str, holds: &dyn Fn(&str) -> bool| {
+            near.iter()
+                .filter(|l| l.file(|n| n == name))
+                .any(|l| read_text(&l.path.join(name)).is_some_and(|(text, _)| holds(&text)))
+        };
+        let text = |path: &str, holds: &dyn Fn(&str) -> bool| {
+            read_text(&at(path)).is_some_and(|(text, _)| holds(&text))
+        };
         match *sign {
-            Sign::Root(path) => self.root.join(path).is_file(),
-            Sign::RootDir(path) => self.root.join(path).is_dir(),
-            Sign::Name(name) => self.file(|n| n == name),
-            Sign::Ext(ext) => self.file(|n| has_ext(n, ext)),
-            Sign::RootExt(ext) => self.root_file(|n| has_ext(n, ext)),
-            Sign::Config(base) => self.root_file(|n| js_config(n, base)),
-            Sign::Dir(name) => self.dir(|n| n == name),
-            Sign::Bundle(ext) => self.dir(|n| n.ends_with(ext)),
-            Sign::Text(path, text) => contains(&self.root.join(path), text) == Some(true),
-            Sign::NearText(name, text) => self
-                .without(SKIP_IMPORTED)
-                .filter(|l| l.entries.iter().any(|(n, _)| n == name))
-                .any(|l| contains(&l.path.join(name), text) == Some(true)),
-            Sign::Lacks(path, text) => contains(&self.root.join(path), text) == Some(false),
+            Sign::Root(path) => at(path).is_file(),
+            Sign::RootDir(path) => at(path).is_dir(),
+            Sign::Name(name) => near.iter().any(|l| l.file(|n| n == name)),
+            Sign::Ext(ext) => near.iter().any(|l| l.file(|n| has_ext(n, ext))),
+            Sign::ExactExt(ext) => near
+                .iter()
+                .any(|l| l.file(|n| has_ext(n, ext) && n.ends_with(ext))),
+            Sign::RootExt(ext) => root.file(|n| has_ext(n, ext)),
+            Sign::Config(base) => root.file(|n| js_config(n, base)),
+            Sign::Dir(name) => near.iter().any(|l| l.dir(|n| n == name)),
+            Sign::Bundle(ext) => near.iter().any(|l| l.dir(|n| n.ends_with(ext))),
+            Sign::RootBundle(ext) => root.dir(|n| n.ends_with(ext)),
+            Sign::Depends(path, package) => text(path, &|t| depends(t, package)),
+            Sign::NearDepends(name, package) => any_text(name, &|t| depends(t, package)),
+            Sign::Line(path, start) => text(path, &|t| t.lines().any(|l| l.starts_with(start))),
+            Sign::NearLine(name, start) => {
+                any_text(name, &|t| t.lines().any(|l| l.starts_with(start)))
+            }
+            Sign::Text(path, part) => text(path, &|t| t.contains(part)),
+            Sign::NearText(name, part) => any_text(name, &|t| t.contains(part)),
+            // Only a file read to its end proves that something is missing.
+            Sign::Lacks(path, part) => {
+                read_text(&at(path)).is_some_and(|(text, whole)| whole && !text.contains(part))
+            }
             Sign::Editor(name) => names_editor(&machine.editor, &[name]),
-            Sign::All(signs) => signs.iter().all(|s| self.shows(s, machine)),
+            Sign::All(signs) => {
+                let all = |near: &[&Listing]| signs.iter().all(|s| self.shows(s, near, machine));
+                let at_root = signs.iter().any(|s| self.shows(s, &[root], machine));
+                (at_root && all(near)) || near.iter().any(|l| all(&[l]))
+            }
         }
     }
 }
@@ -380,6 +402,17 @@ impl Listing {
             entries,
         }
     }
+
+    /// A regular file, or a link to one: a dangling link proves nothing.
+    fn file(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.entries
+            .iter()
+            .any(|(n, is_dir)| !is_dir && matches(n) && self.path.join(n).is_file())
+    }
+
+    fn dir(&self, matches: impl Fn(&str) -> bool) -> bool {
+        self.entries.iter().any(|(n, is_dir)| *is_dir && matches(n))
+    }
 }
 
 /// `ext` in any case, and not on a dotfile.
@@ -395,18 +428,30 @@ fn has_ext(name: &str, ext: &str) -> bool {
 /// A manifest is far smaller; what is not one is not worth reading whole.
 const TEXT_LIMIT: u64 = 1024 * 1024;
 
-/// Whether the file holds `text`; `None` where there is no file to read.
-fn contains(path: &Path, text: &str) -> Option<bool> {
+/// The start of the file, and whether that is all of it; `None` where there
+/// is no file to read.
+fn read_text(path: &Path) -> Option<(String, bool)> {
     if !path.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
         .ok()?
-        .take(TEXT_LIMIT)
+        .take(TEXT_LIMIT + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    Some(String::from_utf8_lossy(&bytes).contains(text))
+    let whole = bytes.len() as u64 <= TEXT_LIMIT;
+    Some((String::from_utf8_lossy(&bytes).into_owned(), whole))
+}
+
+/// Whether a `package.json` or `composer.json` depends on `package`. A
+/// keyword or a description that names it is no dependency.
+fn depends(manifest: &str, package: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(manifest).is_ok_and(|json| {
+        ["dependencies", "devDependencies", "require", "require-dev"]
+            .iter()
+            .any(|kind| json[kind].get(package).is_some())
+    })
 }
 
 fn matches_pattern(tree: &Tree, print: &Fingerprint, pattern: fn(&str) -> bool) -> bool {
@@ -445,11 +490,12 @@ pub fn detect_with(dir: &str, machine: &Machine) -> Vec<Detected> {
     // repo than the one whose .gitignore gets written.
     let dir = crate::js::normalize(dir);
     let tree = Tree::read(Path::new(&dir));
+    let near = tree.near();
     stack_order()
         .into_iter()
         .filter_map(|stack| {
             if let Some((source, signs)) = imported(stack) {
-                let found = signs.iter().any(|s| tree.shows(s, machine));
+                let found = signs.iter().any(|s| tree.shows(s, &near, machine));
                 return found.then_some(Detected { stack, source });
             }
             let print = fingerprint(stack)?;

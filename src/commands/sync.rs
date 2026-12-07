@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::init::name_hints;
 use super::report::report;
-use super::{Outcome, name_handed_over, no_region, refuse_newer, write_checked};
+use super::{Outcome, add_with, name_handed_over, no_region, refuse_newer, write_checked};
 use crate::detect::{detect, hints, proposed};
 use crate::gitignore::{parse, read_stacks, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore};
@@ -47,7 +47,8 @@ pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
                 cyan("# stacks:")
             ));
         }
-        name_hints(&undeclared(hints(&found)), "Add with `gitignore-sync add`.");
+        let hinted = undeclared(hints(&found));
+        name_hints(&hinted, &add_with(dir, &hinted));
     }
 
     write_or_print(dir, &file, &text, &output, dry_run)

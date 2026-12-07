@@ -4522,6 +4522,23 @@
             ".project",
             ".classpath"
           ]
+        },
+        {
+          "version": 2,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "target/",
+            "pom.xml.tag",
+            "pom.xml.releaseBackup",
+            "pom.xml.versionsBackup",
+            "pom.xml.next",
+            "release.properties",
+            "dependency-reduced-pom.xml",
+            "buildNumber.properties",
+            ".mvn/timing.properties",
+            ".project",
+            ".classpath"
+          ]
         }
       ]
     },
@@ -6167,6 +6184,37 @@
             "*.gem",
             "*.rbc",
             "/.config",
+            "/coverage/",
+            "/InstalledFiles",
+            "/pkg/",
+            "/spec/reports/",
+            "/spec/examples.txt",
+            "/test/tmp/",
+            "/test/version_tmp/",
+            "/tmp/",
+            ".byebug_history",
+            ".dat*",
+            ".repl_history",
+            "build/",
+            "*.bridgesupport",
+            "build-iPhoneOS/",
+            "build-iPhoneSimulator/",
+            "/.yardoc/",
+            "/_yardoc/",
+            "/doc/",
+            "/rdoc/",
+            "/.bundle/",
+            "/vendor/bundle",
+            "/lib/bundler/man/",
+            ".rvmrc"
+          ]
+        },
+        {
+          "version": 2,
+          "commit": "34e7fdd2349595fbbdfa2fb4958a1bd2fb0d9303",
+          "lines": [
+            "*.gem",
+            "*.rbc",
             "/coverage/",
             "/InstalledFiles",
             "/pkg/",

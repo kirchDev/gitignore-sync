@@ -28,7 +28,7 @@ enum Command {
         /// Comma-separated stacks; skips the prompt
         #[arg(long, value_parser = Lossy)]
         stacks: Option<String>,
-        /// Take what detection proposes without asking
+        /// Take what the committed files prove, without asking
         #[arg(short, long)]
         yes: bool,
         /// Print the result instead of writing it

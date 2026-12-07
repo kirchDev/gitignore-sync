@@ -1370,14 +1370,24 @@ fn names_a_hint_and_writes_it_only_when_it_is_asked_for() {
     assert!(written.contains("# stacks: core, maven\n"), "{written}");
 
     let sync = bin(dir.path(), &["sync", "--detect"]);
-    assert!(
-        stdout(&sync).contains("Possible: dart"),
-        "{}",
-        stdout(&sync)
-    );
+    assert_eq!(sync.status.code(), Some(0), "{}", stderr(&sync));
     let text = stdout(&sync);
+    assert!(text.contains("Possible: dart"), "{text}");
+    assert!(text.contains("`gitignore-sync add dart`"), "{text}");
+    let after = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert_eq!(after, written);
     let suggested = text.lines().find(|l| l.contains("Detection suggests"));
     assert!(!suggested.is_some_and(|l| l.contains("dart")), "{text}");
+
+    // From elsewhere, the printed command names the repository it is about.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let path = fs::canonicalize(dir.path()).unwrap();
+    let sync = bin(
+        elsewhere.path(),
+        &["sync", "--detect", path.to_str().unwrap()],
+    );
+    let command = format!("gitignore-sync add dart --dir={}", path.display());
+    assert!(stdout(&sync).contains(&command), "{}", stdout(&sync));
 
     let add = bin(dir.path(), &["add", "dart"]);
     assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
