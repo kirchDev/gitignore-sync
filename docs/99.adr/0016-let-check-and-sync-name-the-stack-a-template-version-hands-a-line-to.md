@@ -35,23 +35,15 @@ declares the new stack — and nothing would tell them.
   v4's even after a v5 ships, while one on v4 does not. A block already on the
   newest version counts the newest transition: the hint stands while
   `agents@v4` is newest.
-- When the directory is not the one the command ran in, the command carries
-  it as `--dir=<path>`: absolute, resolved the way the command resolves it
-  (`..` lexically, then symlinks), shell-quoted, and in the `=` form so a
-  directory starting with `-` is never read as a flag. A path that is not
-  valid UTF-8 has no lossless spelling, and a lossy one can name another
-  directory: then the hint names the stack and says why, and prints no
-  command.
 - Only when that stack's committed marker is in the repository and the header
   does not declare it. The marker is a `repo` fingerprint's own file, checked
-  by name — for `tituskirch-skills` a file, never a directory of that name; a
-  pattern fingerprint never counts, because matching it walks the
+  by name; a pattern fingerprint never counts, because matching it walks the
   tree.
 - The hint never writes and never fails: `sync` still renders from the header
   alone, and `check` exits 0 on the hint alone.
-- The rule is general, not a special case; `agents@v4` handing
-  `.tituskirch-skills.local.json` to `tituskirch-skills` is its only instance
-  today.
+- The rule is general, not a special case.
+
+See [Detection](/concepts/detection).
 
 ## Consequences
 

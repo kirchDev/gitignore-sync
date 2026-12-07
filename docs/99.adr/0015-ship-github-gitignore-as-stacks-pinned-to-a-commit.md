@@ -33,52 +33,31 @@ rewriting them.
   and template where github/gitignore has one for the same thing
   (`Global/VisualStudioCode` is `vscode`).
 - **Pinned and vendored.** `pnpm templates:import` copies a clone at one
-  commit into `templates/github/` — byte for byte as git stores them, read
-  from the commit's tree rather than the checkout, links as their relative
-  upstream target, with its CC0 licence and the repository and commit — and writes `templates/imported.json`, which the
-  binary embeds. Neither is edited by hand. A template that changed on a later
-  import is a new version
+  commit into `templates/github/` and writes `templates/imported.json`, which
+  the binary embeds. Neither is edited by hand. A template that changed on a
+  later import is a new version
   ([ADR-0005](/adr/0005-version-templates-append-only-behind-a-lock)).
 - **Imported verbatim, minus ballast.** Every pattern line as written; comments
-  stay in the copy. Generic patterns (`*.log`, `**/*.log`, `*.bak`, `*.tmp`),
-  files meant to be committed (`composer.lock`, also anchored) and bare editor
-  directories are on the import script's exclusion list, each with its reason,
-  and so is a `!.vscode/` exception for any file but `extensions.json`,
-  `settings.json` and `mcp.json`. Of a line a template repeats, the last copy
-  is kept, since git takes the last match. `Java` is not imported, `Maven` is.
-- **Names:** lowercase kebab-case of the template's last path segment, symbols
-  spelled out (`C++` → `cpp`, `UnrealEngine` → `unreal-engine`). A brand
-  keeps the spelling its project uses, from a hand-kept list in the import
-  script (`WordPress` → `wordpress`, `TeX` → `tex`, `GitHubPages` →
-  `github-pages`), so splitting at the capitals only separates genuine words.
-  A shipped
-  name never changes, and stays reserved once its path is gone upstream. A new
-  template whose name one of ours, a shipped one or a second new template
-  holds is qualified with its parent directory, and the next one up while that
-  is taken; the import fails rather than emit a name twice.
+  stay in the copy. Generic patterns, files meant to be committed and bare
+  editor directories are on the import script's exclusion list, each with its
+  reason.
+- A shipped name never changes, and stays reserved once its path is gone
+  upstream.
 - **A shared line renders once, in registry order.** The curated stacks come
   first, the imported ones follow by name. A line goes to the first declared
   stack in that order that carries it, whatever order the header names them
-  in. Of a line a template repeats, the last copy is the one placed. Nothing
-  marks the skipped line in the file; `list` shows per stack which
-  lines an earlier block covers. A block whose every line is covered stays,
-  empty, so header and blocks still match one to one. Rescue follows the same
-  order: a line in a block that an earlier block took was never this block's
-  and moves to the free zone like any hand-written line.
-- **Detection grows in waves.** Only stacks with a fingerprint are proposed;
-  the rest are declared through `add` or `edit`, like `python`'s fingerprint
-  misses. `init` keeps proposing only what it recognises.
+  in. Nothing marks the skipped line in the file. A block whose every line is
+  covered stays, empty, so header and blocks still match one to one.
 - Among the curated stacks a line still has one owner, and `core` still holds
   `.DS_Store` alone.
 
+See [Templates](/concepts/templates).
+
 ## Consequences
 
-- Several hundred stacks are selectable; `edit` groups them by family and
-  `list` prints them by family with their source and commit.
+- Several hundred stacks are selectable.
 - Dropping a stack hands its shared lines to the next declared one on the
   next `sync`; the empty block refills when the stack that covered it goes.
-- A repository that already ignores a line a newly declared stack also
-  carries sees it absorbed from the free zone, as with any stack.
 - Imported blocks are long and keep upstream's spellings, so they differ from
   the curated house style; equivalent spellings two blocks bring together
   (`node_modules`, `node_modules/`) are reported like any others, never
