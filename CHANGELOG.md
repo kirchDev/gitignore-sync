@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0](https://github.com/kirchDev/gitignore-sync/compare/v0.7.2...v0.8.0) (2026-12-07)
+
+
+### Features
+
+* **detect:** recognise the stacks imported from github/gitignore ([#72](https://github.com/kirchDev/gitignore-sync/issues/72)) ([23c2f76](https://github.com/kirchDev/gitignore-sync/commit/23c2f76cfd7e90066f153355f34eea1e36f64c8e))
+* **self-update:** support installs through Homebrew ([#74](https://github.com/kirchDev/gitignore-sync/issues/74)) ([00ddac6](https://github.com/kirchDev/gitignore-sync/commit/00ddac681e10f80d33ee9d228be26877d2cc2cf9))
+* **templates:** recognise the TitusKirch skills as their own stack ([#66](https://github.com/kirchDev/gitignore-sync/issues/66)) ([01f60a3](https://github.com/kirchDev/gitignore-sync/commit/01f60a327cbea86aecd354822912961745515ff7))
+* **templates:** ship the github/gitignore templates as stacks ([#65](https://github.com/kirchDev/gitignore-sync/issues/65)) ([23b99bd](https://github.com/kirchDev/gitignore-sync/commit/23b99bdc6ca6ea3f649d4f91cde5c5ed81a28d84))
+
+
+### Bug Fixes
+
+* **paths:** refuse a repository path that is not valid UTF-8 ([#71](https://github.com/kirchDev/gitignore-sync/issues/71)) ([f25a198](https://github.com/kirchDev/gitignore-sync/commit/f25a198478b3e0e4be299f6e1cff8668bdbef938))
+
 ## [0.7.2](https://github.com/kirchDev/gitignore-sync/compare/v0.7.1...v0.7.2) (2026-12-05)
 
 
