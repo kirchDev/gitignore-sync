@@ -13,7 +13,7 @@ use std::process::Command;
 use serde::Serialize;
 
 use super::{Outcome, UPDATE_COMMAND, prompt};
-use crate::install::{Install, InstallKind, NPM_PACKAGE, Probe, on_path, tilde, writable};
+use crate::install::{FORMULA, Install, InstallKind, NPM_PACKAGE, Probe, on_path, tilde, writable};
 use crate::release::{self, Failure as ReleaseFailure};
 use crate::ui::{self, cyan, dim, green};
 use crate::version::{Version, is_outdated};
@@ -218,6 +218,7 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
     match install.kind {
         InstallKind::Curl => replace_in_place(install, &latest, options.yes, options.force),
         InstallKind::Cargo => run_manager(install, &latest, options.yes),
+        InstallKind::Homebrew => run_homebrew(install, &latest, options.yes, outdated),
         _ => choose_npm_path(install, &latest, options.yes),
     }
 }
@@ -609,6 +610,70 @@ fn replace_in_place(install: &Install, latest: &str, yes: bool, force: bool) -> 
     }
 }
 
+/// Let Homebrew update its own keg, then look at what it installed: the tap
+/// follows a release by some minutes, and a pinned formula stays where it is.
+/// `--force` on a current install reinstalls, which `brew upgrade` would not.
+fn run_homebrew(install: &Install, latest: &str, yes: bool, outdated: bool) -> Outcome {
+    let verb = if outdated { "upgrade" } else { "reinstall" };
+    row(
+        "run",
+        &cyan(&format!("brew update && brew {verb} {FORMULA}")),
+    );
+    if let Err(reason) = manager_agrees(install) {
+        ui::error(&format!("{}. Nothing was run.", capitalized(&reason)));
+        return Ok(1);
+    }
+    if let Some(code) = confirmed("Run it?", yes)? {
+        return Ok(code);
+    }
+    for args in [&["update"][..], &[verb, FORMULA]] {
+        let command = format!("brew {}", args.join(" "));
+        // The question has been answered: brew must not ask it again.
+        match Command::new("brew")
+            .args(args)
+            .env("HOMEBREW_NO_ASK", "1")
+            .status()
+        {
+            Ok(status) if status.success() => {}
+            Ok(status) => {
+                ui::error(&format!("{command} failed ({status})."));
+                return Ok(status.code().filter(|c| *c != 0).unwrap_or(1));
+            }
+            Err(e) => {
+                ui::error(&format!("Could not run brew: {e}."));
+                return Ok(1);
+            }
+        }
+    }
+    // The keg this process runs from may be gone by now; brew knows the link
+    // that names the current one.
+    let found = Command::new("brew")
+        .args(["--prefix", FORMULA])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+        .and_then(|prefix| version_at(&prefix.join("bin/gitignore-sync")));
+    match found {
+        // The tap may have moved on since the lookup.
+        Some(found) if found == latest || is_outdated(latest, &found) => {
+            ui::success(&format!("Updated to {found}."));
+            Ok(0)
+        }
+        found => {
+            ui::error(&format!(
+                "brew finished, but its gitignore-sync reports {}, not {latest}.",
+                found.as_deref().unwrap_or("no version")
+            ));
+            ui::detail(&format!(
+                "The tap follows a release by some minutes: try again later. A pinned formula stays as it is until {}.",
+                cyan("brew unpin gitignore-sync")
+            ));
+            Ok(1)
+        }
+    }
+}
+
 /// Run the owning manager's command, its output straight to the terminal.
 fn run_manager(install: &Install, latest: &str, yes: bool) -> Outcome {
     let Some(argv) = install.argv(Some(latest)) else {
@@ -778,18 +843,19 @@ fn executable(path: &Path) -> bool {
 }
 
 /// Whether the manager on the PATH manages the `node_modules` this copy
-/// lives in: `npm root -g`, `pnpm root -g`, `yarn global dir`. A manager
-/// that answers for another prefix would update or remove another install.
+/// lives in: `npm root -g`, `pnpm root -g`, `yarn global dir` — or the
+/// Cellar, for `brew --cellar`. A manager that answers for another prefix would update or remove another install.
 /// bun has no such question; its paths alone placed it.
 fn manager_agrees(install: &Install) -> Result<(), String> {
     let (program, args, below): (&str, &[&str], &str) = match install.kind {
         InstallKind::NpmGlobal => ("npm", &["root", "-g"], ""),
         InstallKind::PnpmGlobal => ("pnpm", &["root", "-g"], ""),
         InstallKind::YarnGlobal => ("yarn", &["global", "dir"], "node_modules"),
+        InstallKind::Homebrew => ("brew", &["--cellar"], ""),
         _ => return Ok(()),
     };
     let Some(dir) = install.dir.as_deref() else {
-        return Err("could not tell which node_modules this copy lives in".into());
+        return Err("could not tell where this copy lives".into());
     };
     let answer = Command::new(program)
         .args(args)
