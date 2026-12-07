@@ -8,6 +8,7 @@
 pub mod commands;
 pub mod detect;
 pub mod discover;
+pub mod fingerprints;
 pub mod gitignore;
 pub mod install;
 pub mod interrupt;

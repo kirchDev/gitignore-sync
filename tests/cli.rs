@@ -1353,3 +1353,34 @@ fn a_refused_file_does_not_hide_a_managed_one_below_it() {
         assert!(err.contains(refused), "{dir}: {err}");
     }
 }
+
+#[test]
+fn names_a_hint_and_writes_it_only_when_it_is_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("pubspec.yaml"), "name: app\n").unwrap();
+    fs::write(dir.path().join("pom.xml"), "<project/>\n").unwrap();
+    let init = bin(dir.path(), &["init", "--yes"]);
+    assert_eq!(init.status.code(), Some(0), "{}", stderr(&init));
+    assert!(
+        stdout(&init).contains("Possible: dart"),
+        "{}",
+        stdout(&init)
+    );
+    let written = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+    assert!(written.contains("# stacks: core, maven\n"), "{written}");
+
+    let sync = bin(dir.path(), &["sync", "--detect"]);
+    assert!(
+        stdout(&sync).contains("Possible: dart"),
+        "{}",
+        stdout(&sync)
+    );
+    let text = stdout(&sync);
+    let suggested = text.lines().find(|l| l.contains("Detection suggests"));
+    assert!(!suggested.is_some_and(|l| l.contains("dart")), "{text}");
+
+    let add = bin(dir.path(), &["add", "dart"]);
+    assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+    let sync = bin(dir.path(), &["sync", "--detect"]);
+    assert!(!stdout(&sync).contains("Possible"), "{}", stdout(&sync));
+}

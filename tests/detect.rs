@@ -2,8 +2,11 @@ use std::fs;
 use std::path::Path;
 
 use gitignore_sync::detect::{
-    Detected, Machine, Source, committed_marker, committed_only, detect_with, stacks_of,
+    Detected, Machine, Source, committed_marker, committed_only, detect_with, hints, proposed,
+    stacks_of,
 };
+use gitignore_sync::fingerprints::{IMPORTED, Sign, imported};
+use gitignore_sync::templates::{curated_stacks, current_template, known_stacks};
 
 fn fresh() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -236,18 +239,6 @@ fn names_the_committed_marker_without_walking_the_tree() {
 }
 
 #[test]
-fn takes_the_first_wave_of_imported_stacks_as_committed_evidence() {
-    let dir = fresh();
-    touch(dir.path(), "src/main.cpp");
-    touch(dir.path(), "CMakeLists.txt");
-    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
-    let committed = stacks_of(&committed_only(&found));
-    assert!(committed.contains(&"cpp".into()));
-    assert!(committed.contains(&"cmake".into()));
-    assert!(!committed.contains(&"c".into()));
-}
-
-#[test]
 fn needs_unity_s_project_version_not_just_an_assets_directory() {
     let dir = fresh();
     touch(dir.path(), "Assets/readme.txt");
@@ -255,22 +246,260 @@ fn needs_unity_s_project_version_not_just_an_assets_directory() {
     assert!(!names(dir.path()).contains(&"unity".into()));
 }
 
+/// Imported stacks with no fingerprint, declared by hand. A template a later
+/// import adds belongs here or in `src/fingerprints.rs`.
+const UNSIGNED: &[&str] = &[
+    // Another stack covers the same projects and is the one proposed:
+    // `racket`, `dotnet`, `magento`, `notes-and-core-configuration` (twice).
+    "community-racket",
+    "dotnet-core",
+    "magento1",
+    "notes-and-extended-configuration",
+    "notes-only",
+    // The import leaves it without a line.
+    "notepadpp",
+    // No file tells it apart.
+    "archives",
+    "backup",
+    "cfwheels",
+    "diff",
+    "drupal7",
+    "ecu-test",
+    "episerver",
+    "expressionengine",
+    "gcov",
+    "go-allow-list",
+    "gpg",
+    "images",
+    "infor-crm",
+    "jboss",
+    "jboss4",
+    "jboss6",
+    "jenkins-home",
+    "kentico",
+    "kohana",
+    "langchain",
+    "lasal",
+    "lemonstand",
+    "libogc",
+    "lithium",
+    "meta-programming-system",
+    "nasa-specsintact",
+    "nwjs",
+    "octave",
+    "oh-my-openagent",
+    "opa",
+    "opencart",
+    "openssl",
+    "oracle-forms",
+    "patch",
+    "phalcon",
+    "plone",
+    "prestashop",
+    "redis",
+    "rhodes-rhomobile",
+    "rux",
+    "sdcc",
+    "seam-gen",
+    "smalltalk",
+    "stella",
+    "sugarcrm",
+    "symphony-cms",
+    "synopsys-vcs",
+    "tags",
+    "textpattern",
+    "turbogears2",
+    "utau",
+    "vba",
+    "virtualenv",
+    "virtuoso",
+    "webmethods",
+    "zend-framework",
+];
+
+/// Put on disk what `sign` looks for; `Editor` goes into the machine.
+fn plant(root: &Path, sign: &Sign, machine: &mut Machine) {
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Two signs on one file: both texts.
+        let before = fs::read_to_string(&path).unwrap_or_default();
+        fs::write(path, format!("{before}{text}\n")).unwrap();
+    };
+    match *sign {
+        Sign::Root(path) | Sign::Name(path) => write(path, ""),
+        Sign::Ext(ext) => write(&format!("near/Some{ext}"), ""),
+        Sign::RootExt(ext) => write(&format!("Some{ext}"), ""),
+        Sign::Config(base) => write(&format!("{base}mjs"), ""),
+        Sign::RootDir(path) | Sign::Dir(path) => fs::create_dir_all(root.join(path)).unwrap(),
+        Sign::Bundle(ext) => fs::create_dir_all(root.join(format!("Some{ext}"))).unwrap(),
+        Sign::Text(path, text) => write(path, text),
+        Sign::NearText(name, text) => write(&format!("near/{name}"), text),
+        Sign::Lacks(path, _) => write(path, ""),
+        Sign::Editor(name) => machine.editor = format!("/usr/bin/{name} --wait"),
+        Sign::All(signs) => signs.iter().for_each(|s| plant(root, s, machine)),
+    }
+}
+
 #[test]
-fn proposes_no_imported_stack_outside_the_first_wave() {
+fn every_imported_stack_has_a_fingerprint_or_is_named_as_declared_by_hand() {
+    let names: Vec<&str> = IMPORTED.iter().map(|(stack, _, _)| *stack).collect();
+    assert!(names.is_sorted_by(|a, b| a < b), "sorted, each stack once");
+    let curated = curated_stacks();
+    for stack in known_stacks() {
+        let signed = imported(stack).is_some();
+        let by_hand = UNSIGNED.contains(&stack);
+        if curated.contains(&stack) {
+            assert!(!signed && !by_hand, "{stack} is curated");
+        } else {
+            assert!(signed != by_hand, "{stack}");
+        }
+    }
+    for stack in names.iter().chain(UNSIGNED) {
+        assert!(known_stacks().contains(stack), "{stack} does not exist");
+    }
+}
+
+#[test]
+fn every_sign_proposes_its_stack() {
+    for (stack, source, signs) in IMPORTED {
+        assert!(!signs.is_empty(), "{stack}");
+        for sign in *signs {
+            let dir = fresh();
+            let mut machine = quiet();
+            plant(dir.path(), sign, &mut machine);
+            let found = detect_with(dir.path().to_str().unwrap(), &machine);
+            assert!(
+                found.contains(&Detected {
+                    stack,
+                    source: *source
+                }),
+                "{stack}: {sign:?} found {found:?}"
+            );
+        }
+    }
+}
+
+/// A committed marker the stack's own template ignores would be gone from the
+/// next clone: such a sign describes a checkout, or needs a human.
+#[test]
+fn no_template_written_unasked_ignores_its_own_sign() {
     let dir = fresh();
-    for file in [
-        "Gemfile",
-        "pom.xml",
-        "mix.exs",
-        "pubspec.yaml",
-        "Package.swift",
-    ] {
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        command
+            .args(args)
+            .current_dir(dir.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        command
+    };
+    assert!(git(&["init", "-q"]).status().unwrap().success());
+    for (stack, source, signs) in IMPORTED {
+        if *source != Source::Repo {
+            continue;
+        }
+        for (at, sign) in signs.iter().enumerate() {
+            let root = dir.path().join(format!("{stack}/{at}"));
+            fs::create_dir_all(&root).unwrap();
+            plant(&root, sign, &mut quiet());
+            // A directory is in a clone only through a file in it.
+            keep_empty_directories(&root);
+            let lines = current_template(stack).unwrap().lines.join("\n");
+            fs::write(root.join(".gitignore"), lines).unwrap();
+        }
+    }
+    let out = git(&["ls-files", "--others", "--ignored", "--exclude-standard"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+}
+
+fn keep_empty_directories(dir: &Path) {
+    let entries: Vec<_> = fs::read_dir(dir).unwrap().flatten().collect();
+    if entries.is_empty() {
+        fs::write(dir.join("keep"), "").unwrap();
+    }
+    for entry in entries {
+        if entry.path().is_dir() {
+            keep_empty_directories(&entry.path());
+        }
+    }
+}
+
+#[test]
+fn a_hint_is_neither_committed_evidence_nor_proposed() {
+    let dir = fresh();
+    touch(dir.path(), "pubspec.yaml");
+    touch(dir.path(), "pom.xml");
+    let found = detect_with(dir.path().to_str().unwrap(), &quiet());
+    assert_eq!(stacks_of(&found), ["core", "dart", "maven"]);
+    assert_eq!(stacks_of(&committed_only(&found)), ["core", "maven"]);
+    assert_eq!(proposed(&found), ["core", "maven"]);
+    assert_eq!(hints(&found), ["dart"]);
+}
+
+#[test]
+fn tells_apart_the_stacks_that_share_a_file() {
+    /// Files with their text, and the imported stacks they give away.
+    type Case = (
+        &'static [(&'static str, &'static str)],
+        &'static [&'static str],
+    );
+    let cases: &[Case] = &[
+        (&[("_config.yml", "")], &[]),
+        (&[("_config.yml", ""), ("_posts/a.md", "")], &["jekyll"]),
+        (
+            &[("_config.yml", ""), ("package.json", "{\"hexo\": {}}")],
+            &["hexo"],
+        ),
+        (&[("app.yaml", "kind: Deployment")], &[]),
+        (&[("app.yaml", "runtime: python312")], &["app-engine"]),
+        (
+            &[("package.xml", "<depend>ament_cmake</depend>")],
+            &["ros2"],
+        ),
+        (&[("package.xml", "<depend>catkin</depend>")], &["ros"]),
+        (&[("box.json", "coldbox")], &["cfml-coldbox"]),
+        (&[("box.json", "coldbox boxlang")], &["boxlang-coldbox"]),
+        (&[("run.m", "")], &[]),
+        (
+            &[("App.xcodeproj/project.pbxproj", ""), ("App/main.m", "")],
+            &["objective-c", "xcode"],
+        ),
+        (
+            &[("App.xcodeproj/project.pbxproj", ""), ("App/App.swift", "")],
+            &["swift", "xcode"],
+        ),
+        // Visual Studio's is a file, Espresso's a directory.
+        (&[("web/web.esproj", "")], &[]),
+        (&[("PART.SLDPRT", "")], &["solidworks"]),
+        (&[(".dir-locals.el", ""), (".nvim.lua", "")], &[]),
+        // Anchored templates would miss a project one level down.
+        (&[("web/next.config.mjs", ""), ("site/hugo.toml", "")], &[]),
+    ];
+    for (files, stacks) in cases {
+        let dir = fresh();
+        for (file, text) in *files {
+            touch(dir.path(), file);
+            fs::write(dir.path().join(file), text).unwrap();
+        }
+        let found: Vec<String> = names(dir.path())
+            .into_iter()
+            .filter(|s| imported(s).is_some())
+            .collect();
+        assert_eq!(found, *stacks, "{files:?}");
+    }
+}
+
+#[test]
+fn takes_no_imported_stack_from_docs_tests_or_samples() {
+    let dir = fresh();
+    for file in ["docs/demo.ipynb", "tests/run.lua", "samples/App.kt"] {
         touch(dir.path(), file);
     }
-    let found = names(dir.path());
-    for stack in ["ruby", "maven", "elixir", "dart", "swift"] {
-        assert!(!found.contains(&stack.into()), "{stack}");
-    }
+    assert_eq!(names(dir.path()), ["core"]);
 }
 
 #[cfg(target_os = "linux")]

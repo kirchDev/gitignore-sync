@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
+use super::init::name_hints;
 use super::report::report;
 use super::{Outcome, name_handed_over, no_region, refuse_newer, write_checked};
-use crate::detect::{detect, stacks_of};
+use crate::detect::{detect, hints, proposed};
 use crate::gitignore::{parse, read_stacks, reconcile, render};
 use crate::io::{gitignore_path, read_gitignore};
 use crate::ui::{self, cyan, join_with};
@@ -29,10 +30,14 @@ pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
     // only ever prints a suggestion.
     if propose {
         let declared: HashSet<String> = read_stacks(&doc).into_iter().collect();
-        let missing: Vec<String> = stacks_of(&detect(dir))
-            .into_iter()
-            .filter(|s| !declared.contains(s))
-            .collect();
+        let found = detect(dir);
+        let undeclared = |stacks: Vec<String>| -> Vec<String> {
+            stacks
+                .into_iter()
+                .filter(|s| !declared.contains(s))
+                .collect()
+        };
+        let missing = undeclared(proposed(&found));
         if missing.is_empty() {
             ui::info("Detection proposes no header change.");
         } else {
@@ -42,6 +47,7 @@ pub fn run(dir: &str, propose: bool, dry_run: bool) -> Outcome {
                 cyan("# stacks:")
             ));
         }
+        name_hints(&undeclared(hints(&found)), "Add with `gitignore-sync add`.");
     }
 
     write_or_print(dir, &file, &text, &output, dry_run)
