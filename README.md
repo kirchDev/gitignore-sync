@@ -65,6 +65,8 @@ That command takes `install.sh` from the release tag in this repository. To veri
 
 The key is also in [`minisign.pub`](minisign.pub). Every archive and `SHA256SUMS` carry a signature too, whose trusted comment names the release tag, the file and its SHA-256.
 
+The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
+
 </details>
 
 With Rust, or through npm:
@@ -74,10 +76,7 @@ cargo binstall --only-signed gitignore-sync   # the signed release binary; or: c
 pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun add -g all work
 ```
 
-Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer and npm add the short name `gis` beside it.
-
-> [!TIP]
-> The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
+Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer and npm add the short name `gis` beside it. [Installation](docs/1.getting-started/1.installation.md) compares the channels.
 
 ## 🚀 Quick start
 
@@ -91,13 +90,10 @@ gitignore-sync check            # CI gate: non-zero on drift
 gitignore-sync list             # what this binary ships, and what you declare
 gitignore-sync info             # which build is running, and what it sees
 gitignore-sync audit ../*/      # how much of a whole estate the stacks cover
-gitignore-sync check -r         # every managed region in the tree, not just the root
 gitignore-sync self-update      # update the way it was installed, never with sudo
-gitignore-sync self-update --check   # only say whether a newer release exists
-gitignore-sync self-update --print   # only print the command that would update
 ```
 
-Every command takes `--help`. Every command on a `.gitignore` — all but `self-update` — takes a directory (`--dir` for `add`/`remove`, positional elsewhere), and every one of them that writes takes `--dry-run`.
+Every command takes `--help`. Every command on a `.gitignore` — all but `self-update` — takes a directory (`--dir` for `add`/`remove`, positional elsewhere), and every one of them that writes takes `--dry-run`. [First run](docs/1.getting-started/2.first-run.md) walks through a small repository.
 
 > [!TIP]
 > `init` shows everything it found — your editor and platform included — and asks once:
@@ -114,12 +110,18 @@ Every command takes `--help`. Every command on a `.gitignore` — all but `self-
 - **🔁 Re-syncs, never re-dumps** — `sync` is idempotent, so it belongs in a habit, a hook or a cron, not in a one-off ritual.
 - **🛡️ Your lines are never lost** — a hand-written line found inside a managed block is *moved* to the free zone, not deleted. That rule is what makes the second run safe.
 - **🔍 Dedup that knows git** — exact duplicates go; `.idea`, `.idea/`, `/.idea` and `.idea/*` are four different patterns to git, so they are **reported**, never silently merged.
-- **🧹 Orphaned headings swept** — when a managed block absorbs every pattern under a `# Comment`, the heading goes with them. A block that was only ever a note stays.
-- **⚠️ Catches the mistake that breaks `!`** — a stray `.vscode` beside a `!.vscode/extensions.json` block silently disables it, because git never looks inside an ignored directory. That gets its own warning.
 - **🧭 No surprise rewrites** — `init` detects, `sync` does not. Adding a `package.json` never quietly rewrites your `.gitignore`; `sync --detect` proposes and stops there.
-- **🗂️ Folds in your editor** — the region uses `# region` / `# endregion`, so VSCode collapses a 40-line managed block to a single line, at both nesting levels.
 - **📋 A real CI gate** — `check` reports drift and duplicates and exits non-zero, so a stale block fails the build instead of rotting.
 - **📦 One binary, signed** — no runtime to install. `self-update` and the installer replace nothing until the release's signature checks out, and a once-a-day lookup tells you when a newer release exists (off in CI, or with `GITIGNORE_SYNC_NO_UPDATE_CHECK=1`).
+
+<details>
+<summary>And the smaller ones</summary>
+
+- **🧹 Orphaned headings swept** — when a managed block absorbs every pattern under a `# Comment`, the heading goes with them. A block that was only ever a note stays.
+- **⚠️ Catches the mistake that breaks `!`** — a stray `.vscode` beside a `!.vscode/extensions.json` block silently disables it, because git never looks inside an ignored directory. That gets its own warning.
+- **🗂️ Folds in your editor** — the region uses `# region` / `# endregion`, so VSCode collapses a 40-line managed block to a single line, at both nesting levels.
+
+</details>
 
 ## 🗂️ The shape
 
@@ -237,19 +239,25 @@ The action runs releases that ship the native binary, v0.7.0 and later. A workfl
 
 </details>
 
-> [!NOTE]
-> `--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.
+<details>
+<summary>Monorepos, and CI that runs <code>package.json</code> scripts</summary>
 
-> [!TIP]
-> Repos whose CI derives its task list from `package.json` need neither: add a
-> `"check:gitignore": "gitignore-sync check"` script and call it from `check`
-> as `pnpm check:gitignore`. A bare `gitignore-sync check` inside `check` is
-> not enough — `kirchDev/workflows`' check runs only the named `pnpm` scripts
-> it finds there, and would skip it.
+`--recursive` on `audit` and `check` walks the whole tree, skipping build output, dependencies, nested repositories, and anything the repo's own `.gitignore` names. Laravel's `storage/` stubs and other directory keepers (`*` plus `!.gitignore`) are listed as skipped rather than measured — the framework owns them.
+
+Repos whose CI derives its task list from `package.json` need no action: add a `"check:gitignore": "gitignore-sync check"` script and call it from `check` as `pnpm check:gitignore`. A bare `gitignore-sync check` inside `check` is not enough — `kirchDev/workflows`' check runs only the named `pnpm` scripts it finds there, and would skip it.
+
+</details>
+
+## 📚 Documentation
+
+- [Getting started](docs/1.getting-started/) — install it, first run
+- [Concepts](docs/2.concepts/) — how the region, detection, templates and updates work, and why
+- [Guides](docs/3.guides/) — adopt a grown file, gate CI, measure many repositories, add a stack
+- [Reference](docs/4.reference/) — environment variables, exit codes, JSON reports
 
 ## 🤝 Contributing
 
-PRs welcome. The CLI is Rust (the toolchain is pinned in `rust-toolchain.toml`); Node and pnpm only drive the repo's tooling. `pnpm check` runs the whole gate — cargo fmt, clippy and the tests included. Conventional Commits are enforced by commitlint, husky runs the formatters on `git commit`, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+PRs welcome. The CLI is Rust; Node and pnpm only drive the repo's tooling. `pnpm check` runs the whole gate, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ## 🛣️ Versioning
 

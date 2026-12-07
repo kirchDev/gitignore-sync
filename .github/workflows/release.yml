@@ -78,8 +78,8 @@ jobs:
       # of the key file, without a password (`minisign -G -W`, or
       # `rsign generate -W`, which seals it with an empty one), as the job
       # signs unattended. kirchDev/infrastructure mirrors it from its master in
-      # the infrastructure project. It is its own secret — never the Queue App
-      # PEM id AGENTS.md names. Set back to the zero id, every release stops at
+      # the infrastructure project. It is its own secret, never the Queue
+      # App's PEM. Set back to the zero id, every release stops at
       # the first step below and never ships unsigned.
       MINISIGN_SECRET_KEY_BWS_ID: 03061a6e-98a9-46c4-9ec4-b51600d37193
     steps:

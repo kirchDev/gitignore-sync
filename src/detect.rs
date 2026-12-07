@@ -491,7 +491,6 @@ fn matches(tree: &Tree, print: &Fingerprint, machine: &Machine) -> bool {
             .is_some_and(|p| matches_pattern(tree, print, p))
 }
 
-/// Detection against this machine.
 pub fn detect(dir: &str) -> Vec<Detected> {
     detect_with(dir, &Machine::current())
 }

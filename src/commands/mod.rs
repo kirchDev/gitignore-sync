@@ -46,7 +46,6 @@ pub fn render<T: serde::Serialize>(value: &T, format: Format) -> Result<String, 
     Ok(format!("{}\n", text.trim_end_matches('\n')))
 }
 
-/// Print `value` as `format` on stdout.
 pub fn emit<T: serde::Serialize>(value: &T, format: Format) -> Result<(), Failure> {
     crate::ui::print(&render(value, format)?);
     Ok(())
