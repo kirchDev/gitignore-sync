@@ -3,9 +3,8 @@ title: Accept stacks on the word of the tool that writes the files
 description: A stack may ship either because an audit across real repositories shows its lines recurring, or because the tool that writes the files lists them in its own scaffold or documentation; a public template site never qualifies.
 status: accepted
 date: 2026-10-15
+navigation: false
 ---
-
-# ADR-0009 — Accept stacks on the word of the tool that writes the files
 
 > **Partly superseded by** [ADR-0015](/adr/0015-ship-github-gitignore-as-stacks-pinned-to-a-commit):
 > github/gitignore becomes a source; the curated stacks still ship only on an

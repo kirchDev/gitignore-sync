@@ -3,9 +3,8 @@ title: Mark managed blocks with foldable region comments
 description: The managed region and each stack block are delimited by "# region" / "# endregion" comments, and each block carries its template version in its marker.
 status: accepted
 date: 2026-08-31
+navigation: false
 ---
-
-# ADR-0002 — Mark managed blocks with foldable region comments
 
 ## Context
 

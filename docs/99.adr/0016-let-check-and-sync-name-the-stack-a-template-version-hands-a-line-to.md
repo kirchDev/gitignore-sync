@@ -3,9 +3,8 @@ title: Let check and sync name the stack a template version hands a line to
 description: When a declared stack's newest version gives up a line another stack now carries, check and sync name that stack — only where its committed marker is present and the header does not declare it — and never write or fail on it.
 status: accepted
 date: 2026-12-05
+navigation: false
 ---
-
-# ADR-0016 — Let check and sync name the stack a template version hands a line to
 
 > **Partly supersedes** [ADR-0003](/adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence):
 > `check` and `sync` may now name a stack a template version hands a line to;

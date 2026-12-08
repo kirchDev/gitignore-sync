@@ -1,6 +1,6 @@
 ---
-title: Architecture decisions
-description: The decision log — every architecture decision recorded for gitignore-sync.
+title: Decision log
+description: Every architecture decision recorded for gitignore-sync.
 icon: lucide:scale
 ---
 

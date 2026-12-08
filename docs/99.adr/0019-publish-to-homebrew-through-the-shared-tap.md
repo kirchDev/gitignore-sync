@@ -3,9 +3,8 @@ title: Publish to Homebrew through the shared tap
 description: Homebrew users install the signed release binaries from kirchDev/homebrew-tap; the release verifies them and writes their checksums into the formula, and self-update leaves such a copy to brew.
 status: accepted
 date: 2026-12-07
+navigation: false
 ---
-
-# ADR-0019 — Publish to Homebrew through the shared tap
 
 ## Context
 

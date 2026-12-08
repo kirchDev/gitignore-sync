@@ -21,6 +21,10 @@
         {
           "type": "generic",
           "path": "README.md"
+        },
+        {
+          "type": "generic",
+          "path": "docs/1.getting-started/1.installation.md"
         }
       ]
     }

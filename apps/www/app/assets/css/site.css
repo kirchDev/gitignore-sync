@@ -1,0 +1,16 @@
+/* The sidebar at the window's left edge and the contents at its right, as on
+   duxt.app. duxt's default is a centred block. */
+:root {
+  --duxt-container-width: none;
+
+  /* The indigo of the README's badges, #4f46e5. */
+  --primary: oklch(0.511 0.23 277);
+  --primary-foreground: oklch(1 0 0);
+  --ring: oklch(0.511 0.23 277);
+}
+
+.dark {
+  --primary: oklch(0.644 0.178 281);
+  --primary-foreground: oklch(0.205 0 0);
+  --ring: oklch(0.644 0.178 281);
+}

@@ -1,5 +1,5 @@
-//! The stack list in the docs and the numbers in the README, written from the
-//! registry and the fingerprints. `pnpm docs:stacks` writes them; without it
+//! The stack list in the docs and the numbers in the README and on the website,
+//! written from the registry and the fingerprints. `pnpm docs:stacks` writes them; without it
 //! these tests fail once they no longer match what the binary does.
 
 use std::path::{Path, PathBuf};
@@ -286,4 +286,17 @@ fn the_readme_states_the_current_numbers() {
     );
     let readme = with_block(&read("README.md"), "stack-headline", &headline);
     settle("README.md", &with_block(&readme, "stack-numbers", &table));
+}
+
+#[test]
+fn the_website_states_the_current_numbers() {
+    let all = known_stacks();
+    settle(
+        "apps/www/app/stack-numbers.json",
+        &format!(
+            "{{ \"stacks\": {}, \"recognised\": {} }}\n",
+            all.len(),
+            recognised(&all)
+        ),
+    );
 }

@@ -3,9 +3,8 @@ title: Let the action download and verify the release binary
 description: The GitHub Action stays composite but runs the signed release binary — checked against SHA256SUMS and its build provenance on every run — instead of npx.
 status: accepted
 date: 2026-12-04
+navigation: false
 ---
-
-# ADR-0012 — Let the action download and verify the release binary
 
 > **Supersedes** [ADR-0008](/adr/0008-ship-the-ci-gate-as-a-composite-action)
 

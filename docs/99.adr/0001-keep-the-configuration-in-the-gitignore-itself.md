@@ -3,9 +3,8 @@ title: Keep the configuration in the .gitignore itself
 description: The stacks a repository wants are declared in a header inside its own .gitignore, not in a separate config file and not left to detection alone.
 status: accepted
 date: 2026-08-31
+navigation: false
 ---
-
-# ADR-0001 — Keep the configuration in the .gitignore itself
 
 ## Context
 

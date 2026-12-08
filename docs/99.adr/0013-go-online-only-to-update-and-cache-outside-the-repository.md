@@ -3,9 +3,8 @@ title: Go online only to update, and cache outside the repository
 description: The binary contacts GitHub only for self-update and a once-a-day background lookup for the update notice; templates never come from the network, and the only cache lives in the user's cache directory.
 status: accepted
 date: 2026-12-04
+navigation: false
 ---
-
-# ADR-0013 — Go online only to update, and cache outside the repository
 
 ## Context
 

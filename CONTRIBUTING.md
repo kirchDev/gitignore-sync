@@ -53,7 +53,7 @@ Agent rules live in [AGENTS.md](AGENTS.md). Claude Code loads it on its own from
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/5.contributing/3.releases.md).
+Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/5.contributing/2.releases.md).
 
 ## License
 

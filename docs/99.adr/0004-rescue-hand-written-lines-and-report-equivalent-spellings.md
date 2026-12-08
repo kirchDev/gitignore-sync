@@ -3,9 +3,8 @@ title: Rescue hand-written lines, and report equivalent spellings instead of mer
 description: A line inside a managed block that no template put there is moved to the free zone rather than dropped, and git-equivalent spellings are reported, never merged.
 status: accepted
 date: 2026-08-31
+navigation: false
 ---
-
-# ADR-0004 — Rescue hand-written lines, and report equivalent spellings instead of merging them
 
 ## Context
 

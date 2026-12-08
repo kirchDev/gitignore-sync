@@ -3,9 +3,8 @@ title: Refuse a repository path without an exact UTF-8 spelling
 description: A repository path that is not valid UTF-8 is refused before anything is read or written, because its lossy spelling can name a different directory; a recursive walk still passes through such directories by their raw path.
 status: accepted
 date: 2026-12-06
+navigation: false
 ---
-
-# ADR-0018 — Refuse a repository path without an exact UTF-8 spelling
 
 ## Context
 

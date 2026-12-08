@@ -41,6 +41,39 @@ fn the_readme_installs_this_version() {
     assert_eq!(blocks, 2, "README.md has two install blocks");
 }
 
+/// The installation page repeats the README's install command and pins the
+/// action. release-please rewrites both, because the page is in its
+/// `extra-files`.
+#[test]
+fn the_installation_page_installs_this_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).expect(rel);
+    let path = "docs/1.getting-started/1.installation.md";
+    let page = read(path);
+    let readme = read("README.md");
+    let command = readme
+        .split("<!-- x-release-please-start-version -->")
+        .nth(1)
+        .and_then(|block| block.split("```bash\n").nth(1))
+        .and_then(|block| block.split("\n```").next())
+        .expect("README.md has an install command");
+    assert!(
+        page.contains(command),
+        "{path} has another install command than README.md"
+    );
+    let version = gitignore_sync::VERSION;
+    assert!(
+        page.contains(&format!(
+            "kirchDev/gitignore-sync@v{version}\n  with:\n    version: '{version}'"
+        )),
+        "{path} pins another version of the action"
+    );
+    assert!(
+        read("release-please-config.json").contains(path),
+        "release-please does not update {path}"
+    );
+}
+
 /// What the README tells people to run must be what exists: the verify-first
 /// block is exactly the command this version prints, install.sh is in the
 /// tree the raw URL takes it from, the release attaches it with its
