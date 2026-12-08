@@ -41,27 +41,21 @@ fn the_readme_installs_this_version() {
     assert_eq!(blocks, 2, "README.md has two install blocks");
 }
 
-/// The installation page repeats the README's install command and pins the
-/// action. release-please rewrites both, because the page is in its
-/// `extra-files`.
+/// The installation page installs this version and pins the action to it.
+/// release-please rewrites both, because the page is in its `extra-files`.
 #[test]
 fn the_installation_page_installs_this_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).expect(rel);
     let path = "docs/1.getting-started/1.installation.md";
     let page = read(path);
-    let readme = read("README.md");
-    let command = readme
-        .split("<!-- x-release-please-start-version -->")
-        .nth(1)
-        .and_then(|block| block.split("```bash\n").nth(1))
-        .and_then(|block| block.split("\n```").next())
-        .expect("README.md has an install command");
-    assert!(
-        page.contains(command),
-        "{path} has another install command than README.md"
-    );
     let version = gitignore_sync::VERSION;
+    assert!(
+        page.contains(&format!(
+            "curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v{version}/install.sh | sh\n"
+        )),
+        "{path} installs another version"
+    );
     assert!(
         page.contains(&format!(
             "kirchDev/gitignore-sync@v{version}\n  with:\n    version: '{version}'"

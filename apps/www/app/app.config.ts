@@ -62,9 +62,7 @@ export default defineAppConfig({
             label: 'Install script',
             icon: 'lucide:square-terminal',
             os: ['linux'],
-            command: `(set -e; d="$(mktemp -d)"; trap 'rm -rf -- "\${d:?}"' EXIT; cd "\${d:?}"
-  curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v${version}/install.sh
-  sh install.sh)`
+            command: `curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v${version}/install.sh | sh`
           },
           {
             label: 'Homebrew',
@@ -116,7 +114,7 @@ export default defineAppConfig({
         }
       ],
       demo: {
-        height: '28rem',
+        height: '20rem',
         tabs: [
           {
             label: 'Terminal',
@@ -128,7 +126,7 @@ export default defineAppConfig({
                 output:
                   '\u001B[36mℹ\u001B[39m Found 5 stacks: \u001B[36mcore\u001B[39m, \u001B[36mgit\u001B[39m, \u001B[36mnode\u001B[39m, \u001B[36mnuxt\u001B[39m, \u001B[36mlinux\u001B[39m'
               },
-              { confirm: 'Use them?', answer: 'yes' },
+              { frames: ['Use them? [Y/n]', 'Use them? yes'], delay: 900 },
               {
                 output:
                   'Anything else?: Done — no stack picked\n  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
@@ -144,8 +142,7 @@ export default defineAppConfig({
                   '\u001B[32m✔\u001B[39m /home/ada/web-shop/.gitignore is in sync.'
               }
             ]
-          },
-          { label: 'First run', to: '/getting-started/first-run' }
+          }
         ]
       },
       features: [
