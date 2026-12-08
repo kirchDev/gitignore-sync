@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-07
 ---
 
-# ADR-0017 — Name a doubtful imported stack as a hint
-
 > **Partly supersedes** [ADR-0003](/adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence):
 > there are two fingerprint tables and three sources, and the proposal leaves
 > the third one out. Only `repo` signals still write the header unconfirmed.

@@ -5,8 +5,6 @@ status: accepted
 date: 2026-08-31
 ---
 
-# ADR-0004 — Rescue hand-written lines, and report equivalent spellings instead of merging them
-
 ## Context
 
 A tool that re-renders part of a file on every run will sooner or later meet a

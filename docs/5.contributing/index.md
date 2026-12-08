@@ -1,7 +1,8 @@
 ---
 title: Contributing
-description: Background for changing gitignore-sync itself — where code belongs, where the curated stacks come from, how a release is made and which commands agents may run.
+description: Background for changing gitignore-sync itself — where code belongs, how a release is made, which commands agents may run and how the website is built.
 icon: lucide:git-pull-request
+navigation: false
 ---
 
 Setup, branches and pull requests are in

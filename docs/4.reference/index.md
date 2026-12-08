@@ -2,6 +2,7 @@
 title: Reference
 description: Every stack, environment variables, exit codes and machine-readable reports — what the commands' own help does not list.
 icon: lucide:book-marked
+navigation: false
 ---
 
 Options are documented by the commands themselves: run

@@ -5,8 +5,6 @@ status: accepted
 date: 2026-08-31
 ---
 
-# ADR-0005 — Version templates append-only, behind a lock
-
 ## Context
 
 Reconciliation decides which lines in a managed block are the template's and

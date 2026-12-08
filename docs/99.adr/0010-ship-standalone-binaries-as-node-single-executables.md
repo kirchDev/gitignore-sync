@@ -5,8 +5,6 @@ status: superseded
 date: 2026-10-15
 ---
 
-# ADR-0010 — Ship standalone binaries as Node single executables
-
 > **Superseded by** [ADR-0011](/adr/0011-ship-one-native-rust-binary-instead-of-node-single-executables) on 2026-12-04
 
 ## Context

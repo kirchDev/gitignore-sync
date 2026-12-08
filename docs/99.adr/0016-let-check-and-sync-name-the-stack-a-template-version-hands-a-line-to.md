@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-05
 ---
 
-# ADR-0016 — Let check and sync name the stack a template version hands a line to
-
 > **Partly supersedes** [ADR-0003](/adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence):
 > `check` and `sync` may now name a stack a template version hands a line to;
 > they still never write the header from detection.

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Install gitignore-sync from a GitHub release.
 #
-# Take this script from a release tag in the repository, not from a release
-# page, whose files anyone with release rights can swap. Download it whole
-# before it runs, so a cut-off transfer runs nothing:
+# Take this script from the repository, from `main` or a release tag, not from
+# a release page, whose files anyone with release rights can swap. Either way
+# it installs the latest release, unless --version names another:
 #
-#   curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/vX.Y.Z/install.sh && sh install.sh
+#   curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/main/install.sh | sh
 #   sh install.sh --dir /opt/bin --version 0.7.0 --no-alias
 #
 # Or check it before it runs. The release key is printed in the README:

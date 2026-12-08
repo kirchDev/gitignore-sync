@@ -5,8 +5,6 @@ status: accepted
 date: 2026-10-15
 ---
 
-# ADR-0009 — Accept stacks on the word of the tool that writes the files
-
 > **Partly superseded by** [ADR-0015](/adr/0015-ship-github-gitignore-as-stacks-pinned-to-a-commit):
 > github/gitignore becomes a source; the curated stacks still ship only on an
 > audit or their tool's word.

@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-07
 ---
 
-# ADR-0019 — Publish to Homebrew through the shared tap
-
 ## Context
 
 Many macOS and some Linux users manage their tools with Homebrew. A copy

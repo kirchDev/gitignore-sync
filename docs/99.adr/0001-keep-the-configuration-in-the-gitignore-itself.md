@@ -5,8 +5,6 @@ status: accepted
 date: 2026-08-31
 ---
 
-# ADR-0001 — Keep the configuration in the .gitignore itself
-
 ## Context
 
 gitignore-sync re-renders curated blocks on every run, so it has to know which

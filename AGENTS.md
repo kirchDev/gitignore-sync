@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gitignore-sync` is a Rust CLI that keeps a managed region in a repository's `.gitignore` up to date and leaves every other line alone. Node and pnpm run the maintenance tooling only. Where a change starts is in [`docs/5.contributing/1.code-boundaries.md`](docs/5.contributing/1.code-boundaries.md).
+`gitignore-sync` is a Rust CLI that keeps a managed region in a repository's `.gitignore` up to date and leaves every other line alone. Node and pnpm run the maintenance tooling and the website in `apps/www`, which has its own lockfile. Where a change starts is in [`docs/5.contributing/1.code-boundaries.md`](docs/5.contributing/1.code-boundaries.md).
 
 ## Commands
 
@@ -19,7 +19,7 @@ Run cargo with `--locked`.
 
 - **Never edit a shipped template version** — append a new one. Files out there name the old version, and `reconcile` reads it to tell template lines from hand-written ones.
 - **Never hand-edit `templates/github/`, `templates/imported.json`, `tests/templates.lock.json`, `docs/4.reference/3.stacks.md` or the README's `stack-` blocks** — the commands above write them.
-- **Never hand-edit a version, `CHANGELOG.md`, `.release-please-manifest.json` or the README's `x-release-please` blocks** — release-please owns them, and a check refuses the PR.
+- **Never hand-edit a version, `CHANGELOG.md`, `.release-please-manifest.json` or an `x-release-please` block in the README or the docs** — release-please owns them, and a check refuses the PR.
 - **Never drop a hand-written line.** One found inside a managed block moves to the free zone; only exact duplicates are removed, other spellings are reported.
 - **Never let `sync` or `check` change the declared stacks.** Only `init` detects, and without a confirmation it writes `repo` signals only. Without a terminal no command may wait for input.
 - **Never add a configuration file** — the `# stacks:` line is the configuration.
@@ -37,7 +37,7 @@ Run cargo with `--locked`.
 - **`skills/gitignore-sync/SKILL.md` is shipped to users** and quotes commands, statuses and warnings — change it together with them; `tests/skill.rs` compares.
 - **`gitignore-sync audit` measures stack coverage** — do not reimplement it in a script.
 - **The release key and the signed comment are repeated in several files** — change them together; `tests/signing.rs` compares them.
-- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/5.contributing/4.agent-permissions.md)).
+- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/5.contributing/3.agent-permissions.md)).
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
 - **GitHub's own actions are pinned by major version, all others by commit SHA** with the version as a comment.
 - **Workflows receive one secret, `BWS_ACCESS_TOKEN`** — everything else is a Bitwarden id written in the workflow.
@@ -49,5 +49,6 @@ Run cargo with `--locked`.
 - Branches, commits, pull requests — [`CONTRIBUTING.md`](CONTRIBUTING.md). Work branches off `dev` and goes back into it.
 - How the tool behaves, and why — [`docs/2.concepts/`](docs/2.concepts/index.md)
 - Settled decisions — [`docs/99.adr/`](docs/99.adr/index.md). Change one only against its reason, as a new ADR.
-- Adding or changing a stack — [`docs/3.guides/`](docs/3.guides/index.md), with the sources in [`docs/5.contributing/2.stack-evidence.md`](docs/5.contributing/2.stack-evidence.md)
-- Releases and signing — [`docs/5.contributing/3.releases.md`](docs/5.contributing/3.releases.md)
+- Adding or changing a stack — [`docs/3.guides/`](docs/3.guides/index.md), with the rules in [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md)
+- Releases and signing — [`docs/5.contributing/2.releases.md`](docs/5.contributing/2.releases.md)
+- The website, gitignore-sync.dev — [`docs/5.contributing/4.website.md`](docs/5.contributing/4.website.md)

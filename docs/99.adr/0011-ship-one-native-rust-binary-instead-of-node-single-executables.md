@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-04
 ---
 
-# ADR-0011 — Ship one native Rust binary instead of Node single executables
-
 > **Supersedes** [ADR-0010](/adr/0010-ship-standalone-binaries-as-node-single-executables)
 
 ## Context

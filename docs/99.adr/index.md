@@ -1,7 +1,8 @@
 ---
-title: Architecture decisions
-description: The decision log — every architecture decision recorded for gitignore-sync.
-icon: lucide:scale
+title: Decisions
+description: Every architecture decision recorded for gitignore-sync.
+icon: lucide:gavel
+fullWidth: true
 ---
 
 A decision earns an ADR when it constrains work that comes later and its
