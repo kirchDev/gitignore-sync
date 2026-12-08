@@ -127,8 +127,19 @@ export default defineAppConfig({
               },
               { frames: ['Use them? [Y/n]', 'Use them? yes'], delay: 900 },
               {
+                frames: [
+                  [
+                    'Anything else?:',
+                    '> Done — no stack picked',
+                    ...numbers.menu.map((family) => `  ${family}`)
+                  ].join('\n'),
+                  'Anything else?: Done — no stack picked'
+                ],
+                delay: 1600
+              },
+              {
                 output:
-                  'Anything else?: Done — no stack picked\n  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+                  '  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
               },
               { command: 'gitignore-sync add vscode' },
               {

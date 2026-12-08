@@ -107,7 +107,7 @@ Every command takes `--help`. Every command on a `.gitignore` — all but `self-
 >
 > ```
 > ℹ Found 8 stacks: core, git, node, nuxt, tauri, dotenv, vscode, linux
-> ? Use them? › Yes / No
+> Use them? [Y/n]
 > ```
 >
 > In CI it asks nothing — `--yes` or no terminal takes the committed fingerprints alone, says what it skipped, and writes. Your platform must not end up in a committed header because a pipeline ran.

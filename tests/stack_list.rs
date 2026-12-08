@@ -291,12 +291,26 @@ fn the_readme_states_the_current_numbers() {
 #[test]
 fn the_website_states_the_current_numbers() {
     let all = known_stacks();
+    // What `init` still offers in the session the landing page plays, where
+    // these five were found.
+    let found = ["core", "git", "node", "nuxt", "linux"];
+    let menu: Vec<String> = FAMILIES
+        .iter()
+        .map(|name| {
+            let left = in_family(name)
+                .iter()
+                .filter(|s| !found.contains(s))
+                .count();
+            format!("    \"{name} ({left})\"")
+        })
+        .collect();
     settle(
         "apps/www/app/stack-numbers.json",
         &format!(
-            "{{ \"stacks\": {}, \"recognised\": {} }}\n",
+            "{{\n  \"stacks\": {},\n  \"recognised\": {},\n  \"menu\": [\n{}\n  ]\n}}\n",
             all.len(),
-            recognised(&all)
+            recognised(&all),
+            menu.join(",\n")
         ),
     );
 }
