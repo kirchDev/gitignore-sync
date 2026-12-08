@@ -34,6 +34,7 @@ Run cargo with `--locked`.
 - **`parse`, `render` and `reconcile` are tested with fixture pairs** in `tests/fixtures/`, never with temporary directories.
 - **A line belongs to one curated stack, and `core` holds `.DS_Store` only.** Never ignore a bare `.vscode/` or `.idea/`: it disables every `!` exception below it.
 - **Lines such as `composer.lock`, `*.jar` or `Chart.lock` are missing on purpose** — read [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md) before adding one.
+- **`skills/gitignore-sync/SKILL.md` is shipped to users** and quotes commands, statuses and warnings — change it together with them; `tests/skill.rs` compares.
 - **`gitignore-sync audit` measures stack coverage** — do not reimplement it in a script.
 - **The release key and the signed comment are repeated in several files** — change them together; `tests/signing.rs` compares them.
 - **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/5.contributing/3.agent-permissions.md)).
