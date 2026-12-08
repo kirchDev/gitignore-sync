@@ -41,8 +41,9 @@ fn the_readme_installs_this_version() {
     assert_eq!(blocks, 2, "README.md has two install blocks");
 }
 
-/// The installation page installs this version and pins the action to it.
-/// release-please rewrites both, because the page is in its `extra-files`.
+/// The installation page takes the install script from `main`, which installs
+/// the latest release, and pins the action to this version. release-please
+/// rewrites the pin, because the page is in its `extra-files`.
 #[test]
 fn the_installation_page_installs_this_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -51,10 +52,10 @@ fn the_installation_page_installs_this_version() {
     let page = read(path);
     let version = gitignore_sync::VERSION;
     assert!(
-        page.contains(&format!(
-            "curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v{version}/install.sh | sh\n"
-        )),
-        "{path} installs another version"
+        page.contains(
+            "curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/main/install.sh | sh\n"
+        ),
+        "{path} has another install command"
     );
     assert!(
         page.contains(&format!(

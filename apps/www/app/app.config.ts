@@ -1,5 +1,3 @@
-// release-please keeps this number.
-import { version } from '../../../package.json';
 import numbers from './stack-numbers.json';
 
 export default defineAppConfig({
@@ -62,7 +60,8 @@ export default defineAppConfig({
             label: 'Install script',
             icon: 'lucide:square-terminal',
             os: ['linux'],
-            command: `curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/v${version}/install.sh | sh`
+            command:
+              'curl -fsSL https://raw.githubusercontent.com/kirchDev/gitignore-sync/main/install.sh | sh'
           },
           {
             label: 'Homebrew',
