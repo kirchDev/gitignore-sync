@@ -3,7 +3,6 @@ title: Ship the CI gate as a composite action
 description: The GitHub Action is a composite wrapper that runs the published CLI's check through npx, not a bundled JavaScript action.
 status: superseded
 date: 2026-09-01
-navigation: false
 ---
 
 > **Superseded by** [ADR-0012](/adr/0012-let-the-action-download-and-verify-the-release-binary) on 2026-12-04

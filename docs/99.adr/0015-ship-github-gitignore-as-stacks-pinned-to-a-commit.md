@@ -3,7 +3,6 @@ title: Ship github/gitignore as stacks, pinned to a commit
 description: The github/gitignore templates ship as stacks from a vendored copy pinned to one commit; the curated stacks come first, and a line two declared stacks share is rendered once, by the first in registry order.
 status: accepted
 date: 2026-12-05
-navigation: false
 ---
 
 > **Partly supersedes** [ADR-0006](/adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store):

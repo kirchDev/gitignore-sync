@@ -189,12 +189,15 @@ importers:
   .:
     dependencies:
       '@kirchdev/duxt':
-        specifier: ^0.15.0
-        version: 0.15.0(6a78caea04fa73e317b8f91334d9cf8d)
+        specifier: ^0.16.0
+        version: 0.16.0(6a78caea04fa73e317b8f91334d9cf8d)
       nuxt:
         specifier: ^4.6.4
         version: 4.7.1(@babel/plugin-syntax-jsx@7.29.17(@babel/core@7.29.17(supports-color@10.2.2)))(@babel/plugin-syntax-typescript@7.29.17(@babel/core@7.29.17(supports-color@10.2.2)))(@oxc-project/types@0.160.0)(@vue/compiler-sfc@3.5.47)(acorn@8.19.0)(bare-buffer@3.7.4)(confbox@0.3.2)(db0@0.3.4)(dotenv@17.4.2)(esbuild@0.28.2)(giget@3.3.1)(lightningcss@1.33.0)(mlly@1.8.2)(oxc-parser@0.155.0)(rolldown@1.3.4)(rollup-plugin-visualizer@7.3.0(rolldown@1.3.4)(rollup@4.70.0))(rollup@4.70.0)(srvx@1.0.8)(supports-color@10.2.2)(terser@5.51.4)(typescript@5.9.3)(vite@8.4.1(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(yaml@2.9.1)
     devDependencies:
+      '@iconify-json/vscode-icons':
+        specifier: ^1.2.104
+        version: 1.2.104
       wrangler:
         specifier: ^4.171.0
         version: 4.171.0
@@ -647,6 +650,9 @@ packages:
   '@iconify-json/simple-icons@1.2.105':
     resolution: {integrity: sha512-HREIGvLmk33bCRtvFk4wFScBmiv1SkcQ0ofU3lyGq2NTWgDiT9rkxMd4NtldpgHtvnLPs1Aikzf1gJC2hQeDLA==}
 
+  '@iconify-json/vscode-icons@1.2.104':
+    resolution: {integrity: sha512-GVOIelXkMAIeseHyzjt+5zZtNqJTCAGQZ/3LnbdF6s4OLl3CR3iuvXl8pJoIkfdRs1QjPilQxjgxMDCbnAeOpw==}
+
   '@iconify/collections@1.0.774':
     resolution: {integrity: sha512-bs87PFNYWfCwL0g6tjqzGbdF+bE+DJu/+dYAVud1QjBYc0Vou4ViI3p6/AXWSGSuFXkzwFCAJ9g2josIGIAWEA==}
 
@@ -1094,8 +1100,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
-  '@kirchdev/duxt@0.15.0':
-    resolution: {integrity: sha512-L5kAnCYh2Qpt3IGUpxSPZnRb00i/WuA37bBLRQo1BsGqsnWnTx0c1PDoQoTR8OdzS+gO6QrJhxBKtFxUOE5IJA==}
+  '@kirchdev/duxt@0.16.0':
+    resolution: {integrity: sha512-SL5LIAbxjVHty6YAXywJX4OCkN1ZxbaGuGoq2Q4MKAPtVJo5UI14fwxWV9H7Q4jzLUT317B5YqhgMGiyfm9hjA==}
     engines: {node: '>=24.15.0'}
     hasBin: true
     peerDependencies:
@@ -3141,6 +3147,9 @@ packages:
   aria-hidden@1.2.6:
     resolution: {integrity: sha512-ik3ZgC9dY/lYVVM++OISsaYDeg1tb0VtP5uL3ouh1koGOaUMDPpbFIei4JkFimWUFPn90sbMNMXQAIVOlnYKJA==}
     engines: {node: '>=10'}
+
+  asciinema-player@3.19.0:
+    resolution: {integrity: sha512-iS+5f8PPlCOPiMcoXBGXep0wwTc0xfjx0kL8xvgTRjev4oomfMR4tOXL44mB0PdVZbN5mTDOjY7wEvjX5P0rUg==}
 
   ast-kit@2.2.0:
     resolution: {integrity: sha512-m1Q/RaVOnTp9JxPX+F+Zn7IcLYMzM8kZofDImfsKZd8MbR+ikdOzTeztStWqfrqIxZnYWryyI9ePm3NGjnZgGw==}
@@ -5540,6 +5549,16 @@ packages:
     resolution: {integrity: sha512-8YxzXvpSvNitephSjF3hUd6xaNJJx8IPXFldxorGn38OqGkRzzSjtzoa2R5BD54jZrZ7kIb3df+oeOzWXEQ+bw==}
     engines: {node: '>=20.0.0'}
 
+  seroval-plugins@1.6.12:
+    resolution: {integrity: sha512-+reiwp/lYxiyctSrdvX7OQ1YLrcbWYgBiZrhSFL+V43b0/DGRLNVSDyZINbQe+tWplPOI2fw2dPrdv6hcc09kQ==}
+    engines: {node: '>=10'}
+    peerDependencies:
+      seroval: ^1.0
+
+  seroval@1.6.12:
+    resolution: {integrity: sha512-CqbIVfk/7GL3ITwZI55lcPbpQbjHZ2DD5cUj4iH7E9YsCfHNJV1mx7yNp86Z84w5IpmkZZS/2s5vPOWmVWSdQg==}
+    engines: {node: '>=10'}
+
   seroval@1.8.5:
     resolution: {integrity: sha512-irQd4C+TzC1r9C1I7+O8mPwCW3FJPDqqRBCz/XamXfDu4M2cheeonpVjZeOD9T0hi7WeQez6J3g0TB1eo5SJjA==}
     engines: {node: '>=20'}
@@ -5659,6 +5678,9 @@ packages:
   socket.io-parser@4.2.7:
     resolution: {integrity: sha512-IH/iSeO9T6gz1KkFleGDWkG9N3dl4jXVYUtMhIqH10Md0ttMer8nUNWiP1DKuNrybD2xBrixLJdCC9J6ECoYkg==}
     engines: {node: '>=10.0.0'}
+
+  solid-js@1.9.20:
+    resolution: {integrity: sha512-7zEbPxRU5/hHX8O/rYtQ34p/wq44w09gv0u4+myOW5Ode8unKhoG5FbcGlqRXKqqDuDW9yOJ1OXoHgUUl/1f3Q==}
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -6858,6 +6880,10 @@ snapshots:
     dependencies:
       '@iconify/types': 2.0.0
 
+  '@iconify-json/vscode-icons@1.2.104':
+    dependencies:
+      '@iconify/types': 2.0.0
+
   '@iconify/collections@1.0.774':
     dependencies:
       '@iconify/types': 2.0.0
@@ -7200,7 +7226,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kirchdev/duxt@0.15.0(6a78caea04fa73e317b8f91334d9cf8d)':
+  '@kirchdev/duxt@0.16.0(6a78caea04fa73e317b8f91334d9cf8d)':
     dependencies:
       '@iconify-json/flag': 1.2.16
       '@iconify-json/lucide': 1.2.164
@@ -7218,6 +7244,7 @@ snapshots:
       '@shikijs/transformers': 4.6.0
       '@tailwindcss/vite': 4.3.5(vite@8.4.1(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       '@vueuse/core': 15.1.0(vue@3.5.47(typescript@5.9.3))
+      asciinema-player: 3.19.0
       citty: 0.2.2
       class-variance-authority: 0.7.1
       clsx: 2.1.1
@@ -9521,6 +9548,10 @@ snapshots:
   aria-hidden@1.2.6:
     dependencies:
       tslib: 2.9.1
+
+  asciinema-player@3.19.0:
+    dependencies:
+      solid-js: 1.9.20
 
   ast-kit@2.2.0:
     dependencies:
@@ -12830,6 +12861,12 @@ snapshots:
 
   serialize-javascript@7.1.5: {}
 
+  seroval-plugins@1.6.12(seroval@1.6.12):
+    dependencies:
+      seroval: 1.6.12
+
+  seroval@1.6.12: {}
+
   seroval@1.8.5: {}
 
   serve-placeholder@2.0.2:
@@ -13029,6 +13066,12 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
+
+  solid-js@1.9.20:
+    dependencies:
+      csstype: 3.2.4
+      seroval: 1.6.12
+      seroval-plugins: 1.6.12(seroval@1.6.12)
 
   source-map-js@1.3.0: {}
 

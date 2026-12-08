@@ -3,7 +3,6 @@ title: Version templates append-only, behind a lock
 description: Every template version a stack ever shipped stays in the registry, a changed template is a new version, and a committed lock file makes an in-place edit fail the tests.
 status: accepted
 date: 2026-08-31
-navigation: false
 ---
 
 ## Context

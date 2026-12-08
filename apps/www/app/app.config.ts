@@ -1,3 +1,5 @@
+// release-please keeps this number.
+import { version } from '../../../package.json';
 import numbers from './stack-numbers.json';
 
 export default defineAppConfig({
@@ -14,8 +16,10 @@ export default defineAppConfig({
       { label: 'Releases', to: '/releases', icon: 'lucide:tag' }
     ],
     feed: { path: '/releases', title: 'gitignore-sync releases' },
-    // Every section as a group that folds, instead of a picker above one section.
-    sidebar: { sections: 'groups', pageIcons: false },
+    sidebar: { pageIcons: false },
+    // Nobody needs the decisions to use the tool, so they stand with the other
+    // pages about the project.
+    decisionLog: { section: 'contributing' },
     sections: [
       {
         label: 'Getting started',
@@ -29,11 +33,6 @@ export default defineAppConfig({
         label: 'Contributing',
         to: '/contributing',
         icon: 'lucide:git-pull-request'
-      },
-      {
-        label: 'Decisions',
-        to: '/adr',
-        icon: 'lucide:gavel'
       }
     ],
     links: [
@@ -43,26 +42,49 @@ export default defineAppConfig({
         label: 'GitHub'
       }
     ],
+    legal: {
+      imprint: 'https://kirch.dev/impressum',
+      privacyPolicy: 'https://kirch.dev/datenschutz'
+    },
     footer: {
-      copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`,
-      legal: [
-        {
-          label: 'Legal notice',
-          to: 'https://kirch.dev/impressum',
-          external: true
-        },
-        {
-          label: 'Privacy',
-          to: 'https://kirch.dev/datenschutz',
-          external: true
-        }
-      ]
+      copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`
     },
     landing: {
       headline: 'A .gitignore that stays up to date',
       description:
         'gitignore-sync looks after one region of the file and updates it whenever you run it. Every line you wrote yourself stays.',
-      command: 'brew install kirchdev/tap/gitignore-sync',
+      // The names are those of the tabs on the installation page, so that a
+      // reader's pick holds there too.
+      command: {
+        sync: 'install',
+        choices: [
+          {
+            label: 'Install script',
+            icon: 'lucide:square-terminal',
+            os: ['linux'],
+            command: `(set -e; d="$(mktemp -d)"; trap 'rm -rf -- "\${d:?}"' EXIT; cd "\${d:?}"
+  curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v${version}/install.sh
+  sh install.sh)`
+          },
+          {
+            label: 'Homebrew',
+            os: ['macos'],
+            command: 'brew install kirchdev/tap/gitignore-sync'
+          },
+          {
+            label: 'npm',
+            command: 'npm install -g @kirchdev/gitignore-sync'
+          },
+          {
+            label: 'cargo binstall',
+            command: 'cargo binstall --only-signed gitignore-sync'
+          },
+          {
+            label: 'cargo install',
+            command: 'cargo install --locked gitignore-sync'
+          }
+        ]
+      },
       actions: [
         {
           label: 'Get started',
@@ -93,7 +115,39 @@ export default defineAppConfig({
           icon: 'lucide:file-x'
         }
       ],
-      preview: { to: '/getting-started/first-run' },
+      demo: {
+        height: '28rem',
+        tabs: [
+          {
+            label: 'Terminal',
+            // What the tool prints, in a small Nuxt repository.
+            terminal: [
+              { prompt: '~/web-shop $' },
+              { command: 'gitignore-sync init' },
+              {
+                output:
+                  '\u001B[36mℹ\u001B[39m Found 5 stacks: \u001B[36mcore\u001B[39m, \u001B[36mgit\u001B[39m, \u001B[36mnode\u001B[39m, \u001B[36mnuxt\u001B[39m, \u001B[36mlinux\u001B[39m'
+              },
+              { confirm: 'Use them?', answer: 'yes' },
+              {
+                output:
+                  'Anything else?: Done — no stack picked\n  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+              },
+              { command: 'gitignore-sync add vscode' },
+              {
+                output:
+                  '\u001B[36mℹ\u001B[39m Added \u001B[36mvscode\u001B[39m\n  \u001B[2m# stacks: core, git, node, nuxt, vscode, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+              },
+              { command: 'gitignore-sync check' },
+              {
+                output:
+                  '\u001B[32m✔\u001B[39m /home/ada/web-shop/.gitignore is in sync.'
+              }
+            ]
+          },
+          { label: 'First run', to: '/getting-started/first-run' }
+        ]
+      },
       features: [
         {
           title: 'Run it again, any time',

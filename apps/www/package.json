@@ -10,10 +10,11 @@
     "preview": "wrangler dev"
   },
   "dependencies": {
-    "@kirchdev/duxt": "^0.15.0",
+    "@kirchdev/duxt": "^0.16.0",
     "nuxt": "^4.6.4"
   },
   "devDependencies": {
+    "@iconify-json/vscode-icons": "^1.2.104",
     "wrangler": "^4.171.0"
   },
   "engines": {

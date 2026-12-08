@@ -3,7 +3,6 @@ title: Classify nested .gitignore files before acting on them
 description: A recursive scan sorts every .gitignore it finds into managed, keeper, framework or plain, and only managed and plain files are checked or measured.
 status: accepted
 date: 2026-09-01
-navigation: false
 ---
 
 ## Context

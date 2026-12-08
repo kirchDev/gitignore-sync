@@ -3,7 +3,6 @@ title: Detect only at init, and gate unconfirmed writes on committed evidence
 description: Fingerprinting runs at init and on sync --detect only; every signal carries a source, and only committed evidence may write the header without a human confirming it.
 status: accepted
 date: 2026-08-31
-navigation: false
 ---
 
 > **Partly superseded by** [ADR-0016](/adr/0016-let-check-and-sync-name-the-stack-a-template-version-hands-a-line-to):

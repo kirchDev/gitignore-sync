@@ -3,7 +3,6 @@ title: Name a doubtful imported stack as a hint
 description: Detection gains a third source, hint, for an imported stack whose sign other tools share or whose template ignores files projects commit. It is named and taken only when someone picks it.
 status: accepted
 date: 2026-12-07
-navigation: false
 ---
 
 > **Partly supersedes** [ADR-0003](/adr/0003-detect-only-at-init-and-gate-unconfirmed-writes-on-committed-evidence):

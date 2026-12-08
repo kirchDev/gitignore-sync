@@ -3,7 +3,6 @@ title: Ship one native Rust binary instead of Node single executables
 description: gitignore-sync is a Rust program; every install path — curl, cargo, npm, the action — runs the same native binary, and Node is left to the repository's own upkeep.
 status: accepted
 date: 2026-12-04
-navigation: false
 ---
 
 > **Supersedes** [ADR-0010](/adr/0010-ship-standalone-binaries-as-node-single-executables)

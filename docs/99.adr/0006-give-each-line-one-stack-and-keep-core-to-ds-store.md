@@ -3,7 +3,6 @@ title: Give each line one stack, and keep core to .DS_Store
 description: No ignore line may appear in two stacks, and the explicitly declared core stack holds .DS_Store alone; tool-specific lines live in stacks someone can drop.
 status: accepted
 date: 2026-09-01
-navigation: false
 ---
 
 > **Partly superseded by** [ADR-0015](/adr/0015-ship-github-gitignore-as-stacks-pinned-to-a-commit):

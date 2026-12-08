@@ -3,7 +3,6 @@ title: Sign releases and attest their provenance
 description: Every release archive is signed with the project's minisign key, the signature binds product, tag, file and digest, and the builds carry GitHub provenance attestations; nothing installs or replaces a binary before one of these verifies.
 status: accepted
 date: 2026-12-04
-navigation: false
 ---
 
 ## Context
