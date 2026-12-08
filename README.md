@@ -274,6 +274,14 @@ Repos whose CI derives its task list from `package.json` need no action: add a `
 
 </details>
 
+## 🤖 Use with a coding agent
+
+```bash
+npx skills add kirchDev/gitignore-sync
+```
+
+Installs the `/gitignore-sync` skill for Claude Code, Codex, Cursor and other agents. The agent proposes the stacks and what to do with each leftover line, writes through this tool after your yes, and compares what git ignores before and after. [More](docs/3.guides/8.use-a-coding-agent.md).
+
 ## 📚 Documentation
 
 - [Getting started](docs/1.getting-started/) — install it, first run
