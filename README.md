@@ -15,6 +15,8 @@
 
 ---
 
+![init finds the stacks of a small Nuxt repository and writes its .gitignore, add adds vscode, check reports that the file is in sync](.github/assets/demo.gif)
+
 ```bash
 gis init     # fingerprint the repo, confirm, write the region
 gis sync     # re-render it, any time, as often as you like
