@@ -1,5 +1,5 @@
 # region gitignore-sync
-# stacks: core, agents, tituskirch-skills, git, node, rust, vscode, intellij
+# stacks: core, agents, tituskirch-skills, git, node, rust, nuxt, vscode, intellij
 # ─────────────────────────────────────────
 
 # region core@v1
@@ -46,6 +46,13 @@ coverage
 **/*.rs.bk
 # endregion
 
+# region nuxt@v1
+.nuxt
+.output
+.nitro
+.data
+# endregion
+
 # region vscode@v1
 .vscode/*
 !.vscode/extensions.json
@@ -62,3 +69,6 @@ coverage
 # Scratch: collected .gitignore files from the estate, used to measure
 # template coverage. Never shipped.
 tmp
+
+# `pnpm preview` in apps/www, Cloudflare's local server.
+.wrangler

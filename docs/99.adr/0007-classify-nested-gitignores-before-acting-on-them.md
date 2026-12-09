@@ -5,8 +5,6 @@ status: accepted
 date: 2026-09-01
 ---
 
-# ADR-0007 — Classify nested .gitignore files before acting on them
-
 ## Context
 
 git reads a `.gitignore` in every directory, so a repository holds more than

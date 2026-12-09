@@ -5,8 +5,6 @@ status: superseded
 date: 2026-09-01
 ---
 
-# ADR-0008 — Ship the CI gate as a composite action
-
 > **Superseded by** [ADR-0012](/adr/0012-let-the-action-download-and-verify-the-release-binary) on 2026-12-04
 
 ## Context

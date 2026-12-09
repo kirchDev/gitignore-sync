@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-04
 ---
 
-# ADR-0013 — Go online only to update, and cache outside the repository
-
 ## Context
 
 gitignore-sync never touched the network: templates ship with the binary

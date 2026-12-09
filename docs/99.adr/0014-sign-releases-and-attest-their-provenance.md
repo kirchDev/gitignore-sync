@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-04
 ---
 
-# ADR-0014 — Sign releases and attest their provenance
-
 ## Context
 
 Every install path now downloads and runs a binary: the install script,

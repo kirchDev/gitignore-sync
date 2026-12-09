@@ -1,0 +1,15 @@
+{
+  "stacks": 325,
+  "recognised": 263,
+  "menu": [
+    "general (3)",
+    "language (79)",
+    "framework (84)",
+    "game engine (6)",
+    "build tool (13)",
+    "editor and IDE (44)",
+    "tool (54)",
+    "application (35)",
+    "operating system (2)"
+  ]
+}

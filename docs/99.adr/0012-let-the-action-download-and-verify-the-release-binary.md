@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-04
 ---
 
-# ADR-0012 — Let the action download and verify the release binary
-
 > **Supersedes** [ADR-0008](/adr/0008-ship-the-ci-gate-as-a-composite-action)
 
 ## Context

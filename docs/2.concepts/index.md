@@ -2,6 +2,7 @@
 title: Concepts
 description: How the managed region, reconciliation, detection, the versioned templates and updates work, and why.
 icon: lucide:compass
+navigation: false
 ---
 
 The README shows what the commands do. These pages explain the model underneath

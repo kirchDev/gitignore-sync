@@ -15,6 +15,8 @@
 
 ---
 
+![init finds the stacks of a small Nuxt repository and writes its .gitignore, add adds vscode, check reports that the file is in sync](.github/assets/demo.gif)
+
 ```bash
 gis init     # fingerprint the repo, confirm, write the region
 gis sync     # re-render it, any time, as often as you like
@@ -107,7 +109,7 @@ Every command takes `--help`. Every command on a `.gitignore` — all but `self-
 >
 > ```
 > ℹ Found 8 stacks: core, git, node, nuxt, tauri, dotenv, vscode, linux
-> ? Use them? › Yes / No
+> Use them? [Y/n]
 > ```
 >
 > In CI it asks nothing — `--yes` or no terminal takes the committed fingerprints alone, says what it skipped, and writes. Your platform must not end up in a committed header because a pipeline ran.
@@ -273,6 +275,14 @@ The action runs releases that ship the native binary, v0.7.0 and later. A workfl
 Repos whose CI derives its task list from `package.json` need no action: add a `"check:gitignore": "gitignore-sync check"` script and call it from `check` as `pnpm check:gitignore`. A bare `gitignore-sync check` inside `check` is not enough — `kirchDev/workflows`' check runs only the named `pnpm` scripts it finds there, and would skip it.
 
 </details>
+
+## 🤖 Use with a coding agent
+
+```bash
+npx skills add kirchDev/gitignore-sync
+```
+
+Installs the `/gitignore-sync` skill for Claude Code, Codex, Cursor and other agents. The agent proposes the stacks and what to do with each leftover line, writes through this tool after your yes, and compares what git ignores before and after. [More](docs/3.guides/8.use-a-coding-agent.md).
 
 ## 📚 Documentation
 

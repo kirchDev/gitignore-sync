@@ -5,8 +5,6 @@ status: accepted
 date: 2026-08-31
 ---
 
-# ADR-0002 — Mark managed blocks with foldable region comments
-
 ## Context
 
 The tool owns part of a file that people also read and edit by hand, so the

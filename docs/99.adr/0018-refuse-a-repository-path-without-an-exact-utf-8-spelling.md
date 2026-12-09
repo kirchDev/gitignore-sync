@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-06
 ---
 
-# ADR-0018 — Refuse a repository path without an exact UTF-8 spelling
-
 ## Context
 
 On Unix a path is a string of bytes, not of text. gitignore-sync handles paths

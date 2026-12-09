@@ -5,8 +5,6 @@ status: accepted
 date: 2026-12-05
 ---
 
-# ADR-0015 — Ship github/gitignore as stacks, pinned to a commit
-
 > **Partly supersedes** [ADR-0006](/adr/0006-give-each-line-one-stack-and-keep-core-to-ds-store):
 > a line may now live in two stacks and is rendered once; `core` still holds
 > `.DS_Store` alone.
