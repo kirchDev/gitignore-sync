@@ -1,17 +1,18 @@
 ---
 title: gitignore-sync documentation
-description: How gitignore-sync keeps a .gitignore maintained rather than generated, and how to install, adopt, gate and extend it.
+description: How gitignore-sync keeps a .gitignore maintained rather than generated, and how to install, set up, gate and extend it.
 icon: lucide:book-open-text
 navigation: false
 ---
 
 gitignore-sync owns one managed region inside a repository's `.gitignore`,
-re-renders it from a declaration in the same file, and never writes outside it.
-These pages explain why it is shaped that way and how to put it to work.
+renders it again from a declaration in the same file, and never writes outside
+it. Run `gitignore-sync init` in a repository to start.
 
 ::page-cards
 ::
 
-New here? Start with the [first run](/getting-started/first-run). What is supported
-is in the [stack list](/reference/stacks), and every command documents its own
-options through `--help`.
+New here? Start with the [first run](/getting-started/first-run). The tasks are
+in the [guides](/guides), the model behind them in the [concepts](/concepts),
+and the supported stacks in the [stack list](/reference/stacks). Every command
+documents its own options through `--help`.

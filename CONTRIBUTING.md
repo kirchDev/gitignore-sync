@@ -34,9 +34,9 @@ The link points at the binary cargo actually built, in `target/release/` or unde
 
 A new curated stack needs evidence first: run `gitignore-sync audit` over real repositories, or name the tool that writes the files. The guides have the steps and a checklist:
 
-- [Add a stack](docs/3.guides/5.add-a-stack.md)
-- [Change a template](docs/3.guides/6.change-a-template.md)
-- [Import a newer github/gitignore](docs/3.guides/7.import-github-gitignore.md)
+- [Add a stack](docs/5.contributing/2.add-a-stack.md)
+- [Change a template](docs/5.contributing/3.change-a-template.md)
+- [Import a newer github/gitignore](docs/5.contributing/4.import-github-gitignore.md)
 
 For any other change, [Code boundaries](docs/5.contributing/1.code-boundaries.md) says where to start.
 
@@ -66,7 +66,7 @@ Agent rules live in [AGENTS.md](AGENTS.md). Claude Code loads it on its own from
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/5.contributing/2.releases.md).
+Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/5.contributing/5.releases.md).
 
 ## License
 

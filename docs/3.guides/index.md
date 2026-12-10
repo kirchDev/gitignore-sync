@@ -1,12 +1,13 @@
 ---
 title: Guides
-description: Adopting gitignore-sync in a grown repository, gating drift in CI, updating the binary, and extending the shipped stacks.
+description: One page per feature — set up a repository, change its stacks, keep it current, gate drift in CI, measure repositories, update and inspect the binary, and work through a coding agent.
 icon: lucide:map
 navigation: false
 ---
 
-Each page covers one task, for repositories that use the tool or for changes to
-the stacks it ships.
+Each page covers one feature of the command line: what to run, what you get, the
+variations and edge cases, and why it works that way. Changes to the stacks the
+tool ships are in [Contributing](/contributing).
 
 ::page-cards
 ::
