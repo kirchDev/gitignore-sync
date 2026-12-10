@@ -44,6 +44,8 @@ For any other change, [Code boundaries](docs/5.contributing/1.code-boundaries.md
 
 Write `#g:` for the mark and `#gitignore-sync:` for the wordmark in plain text. The blue hash and colon come from the editable `# stacks:` header. The letters use the ink color. The SVGs outline DejaVu Sans Mono Bold (700).
 
+On a color terminal, `--version` (`-V` or `-v`) prints the bold wordmark in the dark terminal palette followed by the version number, while redirected output, a nonempty `NO_COLOR`, or `TERM=dumb` gives the bare version number.
+
 | Theme | Hash and colon | Ink       | Background | ANSI truecolor    | ANSI 256  |
 | ----- | -------------- | --------- | ---------- | ----------------- | --------- |
 | Light | `#0369a1`      | `#15171e` | `#ffffff`  | `38;2;3;105;161`  | `38;5;25` |

@@ -2,6 +2,69 @@
 //! edited by hand, `--version`, the crate and the npm package would disagree.
 
 use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn piped_version_is_the_bare_number_even_with_color_forced() {
+    let expected = format!("{}\n", gitignore_sync::VERSION);
+    for flag in ["--version", "-v", "-V"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+            .arg(flag)
+            .env_remove("NO_COLOR")
+            .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
+            .env("FORCE_COLOR", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{flag}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, expected.as_bytes(), "{flag}");
+        assert!(out.stderr.is_empty(), "{flag}: {:?}", out.stderr);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn terminal_version_respects_no_color_and_dumb_terminals() {
+    let script = Path::new("/usr/bin/script");
+    if !script.exists() {
+        return;
+    }
+    let version = gitignore_sync::VERSION;
+    let plain = format!("{version}\r\n");
+    let branded = format!(
+        "\x1b[1m\x1b[38;5;75m#\x1b[39mgitignore-sync\x1b[38;5;75m:\x1b[39m\x1b[0m {version}\r\n"
+    );
+    for (term, no_color, expected) in [
+        ("dumb", "", &plain),
+        ("xterm-256color", "0", &plain),
+        ("xterm-256color", "", &branded),
+    ] {
+        let out = Command::new(script)
+            .args(["-qec", "exec \"$VERSION_BIN\" --version", "/dev/null"])
+            .env_clear()
+            .env("SHELL", "/bin/sh")
+            .env("VERSION_BIN", env!("CARGO_BIN_EXE_gitignore-sync"))
+            .env("TERM", term)
+            .env("NO_COLOR", no_color)
+            .env("FORCE_COLOR", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            out.stdout,
+            expected.as_bytes(),
+            "TERM={term} NO_COLOR={no_color}"
+        );
+    }
+}
 
 #[test]
 fn package_json_and_cargo_toml_carry_the_same_version() {

@@ -210,9 +210,9 @@ fn run() -> ExitCode {
     // is decoded by what it names (`Lossy`, `repo_dir`).
     let args: Vec<OsString> = std::env::args_os().collect();
 
-    // `gitignore-sync --version` (or `-v`) prints the bare version, as before.
-    if matches!(&args[1..], [flag] if flag == "--version" || flag == "-v") {
-        ui::log(VERSION);
+    // A standalone version flag skips command parsing and the update notice.
+    if matches!(&args[1..], [flag] if flag == "--version" || flag == "-V" || flag == "-v") {
+        ui::log_version(VERSION);
         return ExitCode::SUCCESS;
     }
 
