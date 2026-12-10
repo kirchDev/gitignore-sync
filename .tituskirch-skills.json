@@ -36,6 +36,7 @@
     "template": null
   },
   "docs": {
+    "url": "https://gitignore-sync.dev",
     "preset": "package",
     "render": "duxt"
   },
