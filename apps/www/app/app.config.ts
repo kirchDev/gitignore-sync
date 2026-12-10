@@ -3,6 +3,11 @@ import numbers from './stack-numbers.json';
 export default defineAppConfig({
   duxt: {
     title: 'gitignore-sync',
+    logo: {
+      src: '/wordmark.svg',
+      srcDark: '/wordmark-dark.svg',
+      alt: 'gitignore-sync'
+    },
     locales: ['en-GB'],
     // The answer would go nowhere: the site is static and collects nothing.
     feedback: false,

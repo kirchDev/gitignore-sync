@@ -1,13 +1,18 @@
 <div align="center">
 
-# 🧰 gitignore-sync
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_assets/brand/wordmark-dark.svg">
+    <img src="docs/_assets/brand/wordmark.svg" alt="gitignore-sync" height="48">
+  </picture>
+</h1>
 
 **Keeps your `.gitignore` maintained, not generated — curated blocks in a region the tool owns, everything else untouched**
 
-[![Release](https://img.shields.io/github/v/release/kirchDev/gitignore-sync?style=flat-square&color=4f46e5)](https://github.com/kirchDev/gitignore-sync/releases/latest)
-[![crates.io](https://img.shields.io/crates/v/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://crates.io/crates/gitignore-sync)
-[![npm Version](https://img.shields.io/npm/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
-[![Downloads](https://img.shields.io/npm/dm/@kirchdev/gitignore-sync.svg?style=flat-square&color=4f46e5)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
+[![Release](https://img.shields.io/github/v/release/kirchDev/gitignore-sync?style=flat-square&color=0369a1)](https://github.com/kirchDev/gitignore-sync/releases/latest)
+[![crates.io](https://img.shields.io/crates/v/gitignore-sync.svg?style=flat-square&color=0369a1)](https://crates.io/crates/gitignore-sync)
+[![npm Version](https://img.shields.io/npm/v/@kirchdev/gitignore-sync.svg?style=flat-square&color=0369a1)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
+[![Downloads](https://img.shields.io/npm/dm/@kirchdev/gitignore-sync.svg?style=flat-square&color=0369a1)](https://www.npmjs.com/package/@kirchdev/gitignore-sync)
 [![Tests](https://img.shields.io/github/actions/workflow/status/kirchDev/gitignore-sync/ci.yml?branch=dev&style=flat-square&label=tests)](https://github.com/kirchDev/gitignore-sync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/npm/l/@kirchdev/gitignore-sync.svg?style=flat-square&color=10b981)](LICENSE)
 
