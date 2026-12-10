@@ -10,7 +10,7 @@
 | `pnpm check:fix`                  | Fixes lint and formatting. `pnpm format` only checks                                                                                     |
 | `pnpm templates:lock`             | Run after adding a template version. A changed entry in the lock diff means a shipped version was edited                                  |
 | `pnpm docs:stacks`                | Rewrites the stack list and the README's numbers. Run after a stack, a fingerprint or the README's stack table changes                    |
-| `pnpm templates:import <clone>`   | The only way imported stacks change ([guide](docs/3.guides/7.import-github-gitignore.md))                                                |
+| `pnpm templates:import <clone>`   | The only way imported stacks change ([guide](docs/5.contributing/4.import-github-gitignore.md))                                                |
 | `pnpm run link`                   | Links a release build into `~/.local/bin`; `pnpm run unlink` removes it. Bare `pnpm link` is pnpm's own command                          |
 
 Run cargo with `--locked`.
@@ -37,7 +37,7 @@ Run cargo with `--locked`.
 - **`skills/gitignore-sync/SKILL.md` is shipped to users** and quotes commands, statuses and warnings — change it together with them; `tests/skill.rs` compares.
 - **`gitignore-sync audit` measures stack coverage** — do not reimplement it in a script.
 - **The release key and the signed comment are repeated in several files** — change them together; `tests/signing.rs` compares them.
-- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/5.contributing/3.agent-permissions.md)).
+- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/5.contributing/6.agent-permissions.md)).
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
 - **GitHub's own actions are pinned by major version, all others by commit SHA** with the version as a comment.
 - **Workflows receive one secret, `BWS_ACCESS_TOKEN`** — everything else is a Bitwarden id written in the workflow.
@@ -49,6 +49,6 @@ Run cargo with `--locked`.
 - Branches, commits, pull requests — [`CONTRIBUTING.md`](CONTRIBUTING.md). Work branches off `dev` and goes back into it.
 - How the tool behaves, and why — [`docs/2.concepts/`](docs/2.concepts/index.md)
 - Settled decisions — [`docs/99.adr/`](docs/99.adr/index.md). Change one only against its reason, as a new ADR.
-- Adding or changing a stack — [`docs/3.guides/`](docs/3.guides/index.md), with the rules in [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md)
-- Releases and signing — [`docs/5.contributing/2.releases.md`](docs/5.contributing/2.releases.md)
-- The website, gitignore-sync.dev — [`docs/5.contributing/4.website.md`](docs/5.contributing/4.website.md)
+- Adding or changing a stack — [`docs/5.contributing/`](docs/5.contributing/index.md), with the rules in [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md)
+- Releases and signing — [`docs/5.contributing/5.releases.md`](docs/5.contributing/5.releases.md)
+- The website, gitignore-sync.dev — [`docs/5.contributing/7.website.md`](docs/5.contributing/7.website.md)

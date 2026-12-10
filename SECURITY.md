@@ -2,7 +2,7 @@
 
 ## Scope
 
-`gitignore-sync` is a **CLI shipped as a native binary**, through GitHub releases, crates.io and npm. It reads and rewrites a repository's `.gitignore` on the machine it runs on. It goes online only to look up and install its own updates, and replaces no binary before the release's signature verifies ([Updates and trust](docs/2.concepts/7.updates-and-trust.md)).
+`gitignore-sync` is a **CLI shipped as a native binary**, through GitHub releases, crates.io and npm. It reads and rewrites a repository's `.gitignore` on the machine it runs on. It goes online only to look up and install its own updates, and replaces no binary before the release's signature verifies ([Update the binary](docs/3.guides/6.update-the-binary.md)).
 
 The supported version is always the **latest release**. There are no maintenance branches to back-port fixes to; upgrade to the current release.
 
