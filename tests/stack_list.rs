@@ -1,5 +1,5 @@
 //! The stack list in the docs and the numbers in the README and on the website,
-//! written from the registry and the fingerprints. `pnpm docs:stacks` writes them; without it
+//! written from the registry, the fingerprints and the curated stacks' wording below. `pnpm docs:stacks` writes them; without it
 //! these tests fail once they no longer match what the binary does.
 
 use std::path::{Path, PathBuf};
@@ -9,6 +9,110 @@ use gitignore_sync::fingerprints::{Sign, imported};
 use gitignore_sync::templates::{FAMILIES, curated_stacks, current_template, family, known_stacks};
 
 const PAGE: &str = "docs/4.reference/3.stacks.md";
+
+/// What each curated stack covers, and what `init` proposes it on, in words a
+/// reader looks for. The fingerprints of the imported stacks are read from the
+/// code instead; these are written by hand, so a new curated stack needs a row.
+const CURATED: &[(&str, &str, &str)] = &[
+    ("core", "`.DS_Store`", "always"),
+    (
+        "agents",
+        "agent working files, not their config",
+        "`.claude/`, `.codex/`, …",
+    ),
+    (
+        "tituskirch-skills",
+        "the skills' local config, `.tituskirch-skills.local.json`",
+        "`.tituskirch-skills.json`",
+    ),
+    (
+        "git",
+        "merge and backup droppings",
+        "always (it is a git repo)",
+    ),
+    (
+        "node",
+        "modules, build output, logs, caches",
+        "`package.json`",
+    ),
+    (
+        "dotenv",
+        "`.env*`, minus the committed example",
+        "`.env.example` or `.env`",
+    ),
+    (
+        "php",
+        "`/vendor`, `auth.json`, PHPUnit and PHPStan caches",
+        "`composer.json`",
+    ),
+    ("laravel", "build output, storage keys, SSR", "`artisan`"),
+    (
+        "octane",
+        "the server binaries `octane:install` adds",
+        "`config/octane.php`",
+    ),
+    ("go", "test and build droppings", "`go.mod`"),
+    (
+        "python",
+        "`__pycache__/`, `.venv/`, tool caches",
+        "`pyproject.toml`, `requirements.txt`, `setup.py`",
+    ),
+    (
+        "tofu",
+        "state, tfvars, local overrides",
+        "`*.tf` / `*.tofu`",
+    ),
+    ("helm", "vendored chart tarballs", "`Chart.yaml`"),
+    ("nuxt", "`.nuxt`, `.output`, `.nitro`", "`nuxt.config.*`"),
+    (
+        "vite",
+        "`dist-ssr`, `*.local`",
+        "`vite.config.*` beside `index.html`",
+    ),
+    (
+        "tauri",
+        "`src-tauri/target`, generated schemas",
+        "`src-tauri/`",
+    ),
+    ("rust", "`/target`", "a root `Cargo.toml`"),
+    ("turborepo", "`.turbo`", "`turbo.json`"),
+    (
+        "playwright",
+        "test-results, reports",
+        "`playwright.config.*`",
+    ),
+    ("storybook", "`storybook-static`", "`.storybook/`"),
+    (
+        "gradle",
+        "`.gradle/`, `.kotlin/`, `build/`",
+        "`build.gradle*` / `settings.gradle*`",
+    ),
+    (
+        "vscode",
+        "`.vscode/*` + the shared files",
+        "you have a `.vscode/`",
+    ),
+    ("intellij", "`.idea/*`", "you have a `.idea/`"),
+    ("vim", "swap and session files", "your `$EDITOR` is vim"),
+    (
+        "macos",
+        "AppleDouble, Spotlight, Trashes",
+        "you are on a Mac",
+    ),
+    (
+        "windows",
+        "Thumbs.db, desktop.ini, Recycle Bin",
+        "you are on Windows",
+    ),
+    ("linux", "`*~`, trash and NFS droppings", "you are on Linux"),
+];
+
+fn curated(stack: &str) -> &'static (&'static str, &'static str, &'static str) {
+    CURATED
+        .iter()
+        .find(|(name, _, _)| *name == stack)
+        .unwrap_or_else(|| panic!("CURATED in tests/stack_list.rs lacks {stack}"))
+}
 
 fn path(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
@@ -101,20 +205,11 @@ fn sign(sign: &Sign) -> String {
     }
 }
 
-/// What `init` looks for. The curated stacks' wording is the README's.
-fn evidence(stack: &str, readme: &str) -> String {
+/// What `init` looks for. The curated stacks' wording is [`CURATED`]'s.
+fn evidence(stack: &str) -> String {
     const SHOWN: usize = 3;
     if curated_stacks().contains(&stack) {
-        let row = readme
-            .lines()
-            .find(|l| l.starts_with(&format!("| `{stack}`")))
-            .unwrap_or_else(|| panic!("the README's table of curated stacks lacks {stack}"));
-        return row
-            .split('|')
-            .nth(3)
-            .expect("a third column")
-            .trim()
-            .to_owned();
+        return curated(stack).2.to_owned();
     }
     let Some((_, signs)) = imported(stack) else {
         return "—".into();
@@ -174,7 +269,6 @@ fn numbers() -> String {
 
 #[test]
 fn the_docs_list_every_stack() {
-    let readme = read("README.md");
     let all = known_stacks();
     let count = |source| all.iter().filter(|s| source_of(s) == Some(source)).count();
     let mut page = format!(
@@ -186,7 +280,9 @@ icon: lucide:list-checks
 
 gitignore-sync ships {} stacks and recognises {} of them by the files in a
 repository or by the machine it runs on. {} are curated here, the others come from
-[github/gitignore](https://github.com/github/gitignore).
+[github/gitignore](https://github.com/github/gitignore), whose templates ship
+pinned to one commit with their CC0 licence. Thanks to its maintainers and
+contributors.
 
 {}
 The last column of the tables below says what `init` does when it finds the sign:
@@ -228,6 +324,31 @@ Any stack can be declared with `gitignore-sync add <name>`. The list is generate
 from the code, so it describes the version it was published with;
 `gitignore-sync list` prints what your copy ships.
 ";
+    let curated_names = curated_stacks();
+    for (name, _, _) in CURATED {
+        assert!(
+            curated_names.contains(name),
+            "CURATED in tests/stack_list.rs names {name}, which is no curated stack"
+        );
+    }
+    let rows: Vec<Vec<String>> = curated_names
+        .iter()
+        .map(|stack| {
+            let (_, covers, proposed) = curated(stack);
+            vec![
+                format!("`{stack}`"),
+                (*covers).to_owned(),
+                (*proposed).to_owned(),
+            ]
+        })
+        .collect();
+    page += &format!(
+        "\n## Curated stacks\n\nWhat each curated stack covers, and when `init` proposes it.\n\n{}",
+        table(
+            &["Stack", "What it covers", "Proposed by `init` when"],
+            &rows
+        )
+    );
     for name in FAMILIES {
         let rows: Vec<Vec<String>> = in_family(name)
             .into_iter()
@@ -241,7 +362,7 @@ from the code, so it describes the version it was published with;
                         "github/gitignore"
                     }
                     .into(),
-                    evidence(stack, &readme),
+                    evidence(stack),
                     match source_of(stack) {
                         Some(Source::Repo) => "written",
                         Some(Source::Machine) => "proposed",
@@ -275,17 +396,15 @@ fn the_readme_states_the_current_numbers() {
     let all = known_stacks();
     let curated = curated_stacks().len();
     let headline = format!(
-        "**{} stacks on board, {} of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](docs/4.reference/3.stacks.md).\n",
+        "**{} stacks on board, {curated} curated here and {} from github/gitignore, {} of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](https://gitignore-sync.dev/reference/stacks).\n",
         all.len(),
+        all.len() - curated,
         recognised(&all),
     );
-    let table = format!(
-        "{curated} stacks are curated here, {} come from github/gitignore. The [stack list](docs/4.reference/3.stacks.md) names each one and what it is recognised by.\n\n{}",
-        all.len() - curated,
-        numbers()
+    settle(
+        "README.md",
+        &with_block(&read("README.md"), "stack-headline", &headline),
     );
-    let readme = with_block(&read("README.md"), "stack-headline", &headline);
-    settle("README.md", &with_block(&readme, "stack-numbers", &table));
 }
 
 #[test]

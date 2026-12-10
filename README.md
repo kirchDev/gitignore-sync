@@ -31,7 +31,7 @@ That's it — `gis` is the short name of `gitignore-sync`, one native binary wit
 
 <!-- stack-headline:start (pnpm docs:stacks) -->
 
-**325 stacks on board, 263 of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](docs/4.reference/3.stacks.md).
+**325 stacks on board, 27 curated here and 298 from github/gitignore, 263 of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](https://gitignore-sync.dev/reference/stacks).
 
 <!-- stack-headline:end -->
 
