@@ -8,7 +8,7 @@ use gitignore_sync::detect::{Source, source_of};
 use gitignore_sync::fingerprints::{Sign, imported};
 use gitignore_sync::templates::{FAMILIES, curated_stacks, current_template, family, known_stacks};
 
-const PAGE: &str = "docs/4.reference/3.stacks.md";
+const PAGE: &str = "docs/6.reference/3.stacks.md";
 
 /// What each curated stack covers, and what `init` proposes it on, in words a
 /// reader looks for. The fingerprints of the imported stacks are read from the

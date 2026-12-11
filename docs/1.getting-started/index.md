@@ -41,7 +41,8 @@ release, `gitignore-sync sync` brings them into the file and keeps your rules.
 
 The others change the stacks (`edit`, `add`, `remove`), measure files
 (`audit`), describe what is installed (`info`, `list`) and update the tool
-(`self-update`). Each has a page in the [guides](/guides).
+(`self-update`). Each has a page under [Manage the file](/manage/set-up-a-repository),
+[Check and measure](/check/gate-drift-in-ci) or [The binary](/binary/update-the-binary).
 
 ## Know what it does not do
 

@@ -9,10 +9,49 @@ gitignore-sync owns one managed region inside a repository's `.gitignore`,
 renders it again from a declaration in the same file, and never writes outside
 it. Run `gitignore-sync init` in a repository to start.
 
-::page-cards
+New here? Start with the [first run](/getting-started/first-run). The supported
+stacks are in the [stack list](/reference/stacks). Every command documents its
+own options through `--help`.
+
+## Getting started
+
+::page-cards{path="/getting-started"}
 ::
 
-New here? Start with the [first run](/getting-started/first-run). The tasks are
-in the [guides](/guides), the model behind them in the [concepts](/concepts),
-and the supported stacks in the [stack list](/reference/stacks). Every command
-documents its own options through `--help`.
+## Concepts
+
+The feature pages below show what each command does. These pages explain the
+model the commands share: where the seams sit, which rules make a second run
+safe, and the alternatives that were turned down on the way.
+
+::page-cards{path="/concepts"}
+::
+
+## Manage the file
+
+Each feature page covers one feature of the command line: what to run, what you
+get, the variations and edge cases, and why it works that way. Changes to the
+stacks the tool ships are in [Contributing](/contributing).
+
+::page-cards{path="/manage"}
+::
+
+## Check and measure
+
+::page-cards{path="/check"}
+::
+
+## The binary
+
+::page-cards{path="/binary"}
+::
+
+## Reference
+
+::page-cards{path="/reference"}
+::
+
+## Contributing
+
+::page-cards{path="/contributing"}
+::
