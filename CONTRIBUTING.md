@@ -1,5 +1,7 @@
 # Contributing to gitignore-sync
 
+Thanks for helping out 🙌 — this guide covers how work is done in this repository.
+
 This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Reporting issues
@@ -19,8 +21,6 @@ cd gitignore-sync
 pnpm install   # wires the husky hooks
 ```
 
-`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones that need a note are in [AGENTS.md](AGENTS.md#commands).
-
 ### Trying the CLI locally
 
 ```bash
@@ -39,6 +39,10 @@ A new curated stack needs evidence first: run `gitignore-sync audit` over real r
 - [Import a newer github/gitignore](docs/7.contributing/4.import-github-gitignore.md)
 
 For any other change, [Code boundaries](docs/7.contributing/1.code-boundaries.md) says where to start.
+
+## Running the suite
+
+`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones that need a note are in [AGENTS.md](AGENTS.md#commands).
 
 ## Brand
 
@@ -60,13 +64,17 @@ The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and 
 3. One concern per PR, with the docs it affects.
 4. Test `parse`, `render` and `reconcile` with fixture pairs in `tests/fixtures/` (`<name>.in` / `<name>.out`), never with a temporary directory.
 
-Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its message. If a hook fails, fix it and commit again — never `--no-verify`.
+## Style & quality gates
 
-Agent rules live in [AGENTS.md](AGENTS.md). Claude Code loads it on its own from v2.1.277, as long as no `CLAUDE.md` or `CLAUDE.local.md` sits in the working directory or above.
+Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its message. If a hook fails, fix it and commit again — never `--no-verify`.
 
 ## Releases
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/5.releases.md).
+
+## Agent instructions
+
+Coding agents follow [AGENTS.md](AGENTS.md); how it is loaded and what agents may run is in [Agent permissions](docs/7.contributing/6.agent-permissions.md).
 
 ## License
 
