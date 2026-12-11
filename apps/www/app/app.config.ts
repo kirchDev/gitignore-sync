@@ -30,7 +30,14 @@ export default defineAppConfig({
         icon: 'lucide:rocket'
       },
       { label: 'Concepts', to: '/concepts', icon: 'lucide:compass' },
+      // The releases up to 0.9 have this folder, and the docs after them split it
+      // into the three below. The sidebar draws only the sections an edition has,
+      // so each reader sees one set. It goes once those releases are no longer
+      // published.
       { label: 'Guides', to: '/guides', icon: 'lucide:book-open' },
+      { label: 'Manage the file', to: '/manage', icon: 'lucide:file-pen-line' },
+      { label: 'Check and measure', to: '/check', icon: 'lucide:shield-check' },
+      { label: 'The binary', to: '/binary', icon: 'lucide:package' },
       { label: 'Reference', to: '/reference', icon: 'lucide:list' },
       {
         label: 'Contributing',
