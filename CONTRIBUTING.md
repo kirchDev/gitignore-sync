@@ -68,6 +68,10 @@ The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and 
 
 Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its message. If a hook fails, fix it and commit again — never `--no-verify`.
 
+## Website
+
+gitignore-sync.dev renders the pages in `docs/` from `apps/www`, which has its own lockfile. How to run and build it, and when a docs change goes online, is in [The website](docs/7.contributing/7.website.md).
+
 ## Releases
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/5.releases.md).
