@@ -31,7 +31,7 @@ safe, and the alternatives that were turned down on the way.
 
 Each feature page covers one feature of the command line: what to run, what you
 get, the variations and edge cases, and why it works that way. Changes to the
-stacks the tool ships are in [Contributing](/contributing).
+stacks the tool ships are in [Contributing](/contributing/code-boundaries).
 
 ::page-cards{path="/manage"}
 ::
