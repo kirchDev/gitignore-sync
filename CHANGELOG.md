@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/kirchDev/gitignore-sync/compare/v0.10.0...v0.10.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* source every comparison cell and update duxt to 0.18 ([#93](https://github.com/kirchDev/gitignore-sync/issues/93)) ([4c44e42](https://github.com/kirchDev/gitignore-sync/commit/4c44e428908d381942a8f8e725106930635c4c39))
+
 ## [0.10.0](https://github.com/kirchDev/gitignore-sync/compare/v0.9.0...v0.10.0) (2026-12-11)
 
 
