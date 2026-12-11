@@ -2,7 +2,7 @@
 name = "gitignore-sync"
 # release-please owns this, together with package.json's: never hand-edit it.
 # `tests/version.rs` fails when the two disagree.
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 # The release workflow publishes only after the archives are on the GitHub
 # release, and refuses to run while the signing key is a placeholder.
