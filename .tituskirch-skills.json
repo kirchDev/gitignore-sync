@@ -15,63 +15,36 @@
     }
   ],
   "commit": {
-    "language": "en",
-    "scopes": "auto"
+    "language": "en"
   },
   "pr": {
-    "base": "dev",
-    "title": {
-      "convention": "conventional"
-    }
+    "base": "dev"
   },
   "release": {
     "promote": "auto",
-    "stages": ["dev", "main"],
-    "timeout": 600
+    "stages": ["dev", "main"]
   },
   "mergeDeps": {
     "merge": "grouped",
     "zeroMinorIsMajor": true
   },
-  "pruneBranches": {
-    "age": 90,
-    "protect": []
-  },
   "issue": {
     "tracker": "github",
-    "title": {
-      "convention": "plain"
-    },
     "labels": {
       "exclude": ["stack:*", "autorelease:*", "dependencies"]
     },
     "template": null
   },
   "docs": {
+    "url": "https://gitignore-sync.dev",
     "preset": "package",
     "render": "duxt"
   },
   "work": {
     "tracker": "github",
-    "cap": 10,
-    "branch": "branch:dev",
-    "parallel": false,
+    "parallel": true,
     "labels": {
-      "approved": "ai: ready",
-      "implementing": "ai: working",
-      "awaitingReview": "ai: review requested",
-      "reviewing": "ai: reviewing",
-      "changesRequested": "ai: changes requested",
-      "escalated": "ai: needs human",
-      "refining": "ai: refining",
-      "awaitingApproval": "ai: awaiting approval",
-      "accepted": "ai: done",
-      "blocked": "ai: blocked",
-      "needsTriage": "needs triage",
       "repo": false
-    },
-    "review": {
-      "maxRounds": 3
     },
     "priorityLabels": [
       "priority: urgent",
@@ -80,39 +53,18 @@
       "priority: low"
     ],
     "refine": {
-      "append": false
+      "append": true
     }
   },
   "triageInbox": {
     "comment": false
   },
   "maintainRepo": {
-    "schedule": false
+    "schedule": true
   },
   "profiles": {
     "unattended": {
       "attended": false
-    },
-    "parallel": {
-      "work": {
-        "concurrency": 4,
-        "parallel": true
-      }
-    },
-    "parallel-worktree": {
-      "work": {
-        "concurrency": 8,
-        "branch": "worktree",
-        "parallel": true
-      }
-    },
-    "parallel-worktree-queue": {
-      "work": {
-        "concurrency": 8,
-        "branch": "worktree",
-        "parallel": true,
-        "queueBranch": true
-      }
     }
   }
 }

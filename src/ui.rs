@@ -58,13 +58,17 @@ pub fn write_error() -> Option<String> {
         .clone()
 }
 
+fn stdout_color_enabled(disabled: bool, forced: bool) -> bool {
+    !disabled && (forced || std::io::stdout().is_terminal())
+}
+
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        if std::env::var_os("NO_COLOR").is_some() {
-            return false;
-        }
-        std::env::var_os("FORCE_COLOR").is_some() || std::io::stdout().is_terminal()
+        stdout_color_enabled(
+            std::env::var_os("NO_COLOR").is_some(),
+            std::env::var_os("FORCE_COLOR").is_some(),
+        )
     })
 }
 
@@ -107,6 +111,27 @@ pub fn print(s: &str) {
 pub fn log(s: &str) {
     line(Stream::Out, s);
 }
+
+/// Installers read the bare version from a pipe, even with `FORCE_COLOR`.
+pub fn log_version(version: &str) {
+    let disabled = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
+        || std::env::var("TERM").as_deref() == Ok("dumb");
+    if stdout_color_enabled(disabled, false) {
+        let colorterm = std::env::var("COLORTERM").ok();
+        log(&colored_version(version, colorterm.as_deref()));
+    } else {
+        log(version);
+    }
+}
+
+fn colored_version(version: &str, colorterm: Option<&str>) -> String {
+    let blue = match colorterm {
+        Some("truecolor" | "24bit") => "\x1b[38;2;56;189;248m",
+        _ => "\x1b[38;5;75m",
+    };
+    format!("\x1b[1m{blue}#\x1b[39mgitignore-sync{blue}:\x1b[39m\x1b[0m {version}")
+}
+
 pub fn info(s: &str) {
     line(Stream::Out, &format!("{} {s}", cyan("ℹ")));
 }
@@ -131,4 +156,19 @@ pub fn join_with<S: AsRef<str>>(items: &[S], paint: fn(&str) -> String, sep: &st
         .map(|s| paint(s.as_ref()))
         .collect::<Vec<_>>()
         .join(sep)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truecolor_version_colors_the_punctuation_and_resets_before_the_number() {
+        for colorterm in ["truecolor", "24bit"] {
+            assert_eq!(
+                colored_version("1.2.3", Some(colorterm)),
+                "\x1b[1m\x1b[38;2;56;189;248m#\x1b[39mgitignore-sync\x1b[38;2;56;189;248m:\x1b[39m\x1b[0m 1.2.3"
+            );
+        }
+    }
 }
