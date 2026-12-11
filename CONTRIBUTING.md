@@ -55,7 +55,7 @@ On a color terminal, `--version` (`-V` or `-v`) prints the bold wordmark in the 
 | Light | `#0369a1`      | `#15171e` | `#ffffff`  | `38;2;3;105;161`  | `38;5;25` |
 | Dark  | `#38bdf8`      | `#e8ebf2` | `#0b0f17`  | `38;2;56;189;248` | `38;5;75` |
 
-The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and their `-dark.svg` variants. Both favicons follow the reader's color scheme. Use `favicon-small.svg` at 16 px. The [theme file](docs/_assets/brand/theme.json) lists the palette, font stack and terminal colors. When updating the artwork, copy `favicon.svg` and both wordmarks to [the site's public directory](apps/www/public/).
+The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and their `-dark.svg` variants. Both favicons follow the reader's color scheme. Use `favicon-small.svg` at 16 px. The [theme file](docs/_assets/brand/theme.json) lists the palette, font stack and terminal colors. When updating the artwork, copy `favicon.svg` and both wordmarks to [the site's public directory](apps/www/public/). The whole description, with the asset table and the typeface's licence, is in [Branding](docs/7.contributing/8.branding.md).
 
 ## Branching & PRs
 
@@ -67,6 +67,10 @@ The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and 
 ## Style & quality gates
 
 Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its message. If a hook fails, fix it and commit again — never `--no-verify`.
+
+## Website
+
+gitignore-sync.dev renders the pages in `docs/` from `apps/www`, which has its own lockfile. How to run and build it, and when a docs change goes online, is in [The website](docs/7.contributing/7.website.md).
 
 ## Releases
 

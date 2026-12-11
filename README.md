@@ -80,6 +80,15 @@ pnpm add -g @kirchdev/gitignore-sync          # npm i -g / yarn global add / bun
 
 Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows has no binary. cargo puts only `gitignore-sync` on the PATH; the installer, Homebrew and npm add the short name `gis` beside it. [Installation](https://gitignore-sync.dev/getting-started/installation) compares the channels, and the [first run](https://gitignore-sync.dev/getting-started/first-run) takes it from there.
 
+## 🎨 Assets & branding
+
+The mark `#g:` and the wordmark `#gitignore-sync:` take their blue hash and colon from the `# stacks:` header line the tool writes.
+
+> [!NOTE]
+> The wordmark is **AI-assisted placeholder artwork** — a stand-in to be replaced at some point, with no fixed timeline. No image generator was involved: it is typeset, not drawn.
+
+Files, colours and the typeface are on the [Branding](https://gitignore-sync.dev/contributing/branding) page.
+
 ## 🤝 Contributing
 
 PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
