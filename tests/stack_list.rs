@@ -1,4 +1,4 @@
-//! The stack list in the docs and the numbers in the README and on the website,
+//! The stack list in the docs and the numbers on the website,
 //! written from the registry, the fingerprints and the curated stacks' wording below. `pnpm docs:stacks` writes them; without it
 //! these tests fail once they no longer match what the binary does.
 
@@ -380,31 +380,6 @@ from the code, so it describes the version it was published with;
         );
     }
     settle(PAGE, &page);
-}
-
-/// `text` with the block between the `name` markers replaced.
-fn with_block(text: &str, name: &str, block: &str) -> String {
-    let start = format!("<!-- {name}:start (pnpm docs:stacks) -->\n");
-    let end = format!("<!-- {name}:end -->\n");
-    let (before, rest) = text.split_once(&start).expect("the start marker");
-    let (_, after) = rest.split_once(&end).expect("the end marker");
-    format!("{before}{start}\n{block}\n{end}{after}")
-}
-
-#[test]
-fn the_readme_states_the_current_numbers() {
-    let all = known_stacks();
-    let curated = curated_stacks().len();
-    let headline = format!(
-        "**{} stacks on board, {curated} curated here and {} from github/gitignore, {} of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](https://gitignore-sync.dev/reference/stacks).\n",
-        all.len(),
-        all.len() - curated,
-        recognised(&all),
-    );
-    settle(
-        "README.md",
-        &with_block(&read("README.md"), "stack-headline", &headline),
-    );
 }
 
 #[test]

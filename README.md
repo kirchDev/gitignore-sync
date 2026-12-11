@@ -16,12 +16,11 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/kirchDev/gitignore-sync/ci.yml?branch=dev&style=flat-square&label=tests)](https://github.com/kirchDev/gitignore-sync/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/npm/l/@kirchdev/gitignore-sync.svg?style=flat-square&color=10b981)](LICENSE)
 
+**[📚 Documentation](https://gitignore-sync.dev)**
+
 </div>
 
 ---
-
-> [!TIP]
-> **📚 Documentation: [gitignore-sync.dev](https://gitignore-sync.dev)** — the first run, every command, CI, monorepos and how the tool works.
 
 ![init finds the stacks of a small Nuxt repository and writes its .gitignore, add adds vscode, check reports that the file is in sync](.github/assets/demo.gif)
 
@@ -32,13 +31,7 @@ gis sync     # re-render it, any time, as often as you like
 
 That's it — `gis` is the short name of `gitignore-sync`, one native binary with no runtime. Unlike fetch-and-dump tools such as `gitignore.io`, `gig` or `ignr`, it keeps the blocks it owns current, and every line you wrote yourself survives verbatim.
 
-<!-- stack-headline:start (pnpm docs:stacks) -->
-
-**325 stacks on board, 27 curated here and 298 from github/gitignore, 263 of them recognised by `init`** — from Node, Rust and Laravel to Unity, OpenTofu and TeX. [See them all](https://gitignore-sync.dev/reference/stacks).
-
-<!-- stack-headline:end -->
-
-## 📦 Installation
+## 📦 Install & run
 
 On Linux and macOS:
 
@@ -55,9 +48,9 @@ On Linux and macOS:
 It installs `gitignore-sync` and the short name `gis` into `~/.local/bin`, after checking the archive's SHA-256 and its signature. It never runs `sudo`; `--dir` picks another directory, `--version` another release. Afterwards `gitignore-sync self-update` keeps it current. The native binary and `install.sh` ship from v0.7.0 on.
 
 <details>
-<summary>What the installer checks, and how to check the script before it runs</summary>
+<summary>How to check the script before it runs</summary>
 
-The installer checks the archive's signature against the release key (with `minisign`, or `gh attestation verify` without it; `--skip-signature` settles for the SHA-256 alone and says so). The install command downloads the script whole into a private directory of its own, removed afterwards, before it runs: a cut-off transfer runs nothing, and no file of yours is overwritten.
+What the installer checks is on [Installation](https://gitignore-sync.dev/getting-started/installation). The install command downloads the script whole into a private directory of its own, removed afterwards, before it runs: a cut-off transfer runs nothing, and no file of yours is overwritten.
 
 That command takes `install.sh` from the release tag in this repository. To verify the script itself first, check it against the release key — in a private directory again, and only a signature whose signed comment names this release's `install.sh` counts:
 
@@ -73,9 +66,7 @@ That command takes `install.sh` from the release tag in this repository. To veri
 
 <!-- x-release-please-end -->
 
-The key is also in [`minisign.pub`](minisign.pub). Every archive and `SHA256SUMS` carry a signature too, whose trusted comment names the release tag, the file and its SHA-256.
-
-The macOS binaries are signed ad hoc, not notarised. Installed with `curl` as above they run as they are; one downloaded in a browser is quarantined first — clear it with `xattr -d com.apple.quarantine gitignore-sync`.
+The key is also in [`minisign.pub`](minisign.pub).
 
 </details>
 
@@ -91,7 +82,7 @@ Or run it without installing: `npx @kirchdev/gitignore-sync <command>`. Windows 
 
 ## 🤝 Contributing
 
-PRs welcome. The CLI is Rust; Node and pnpm only drive the repo's tooling. `pnpm check` runs the whole gate, and `pnpm check:fix` before pushing saves a CI round. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 🛣️ Versioning
 

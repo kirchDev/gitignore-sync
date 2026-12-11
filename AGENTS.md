@@ -9,7 +9,7 @@
 | `pnpm check`                      | **The gate**, and what CI runs: Rust and script tests, every linter and formatter, the policy check, this repo's own `.gitignore`          |
 | `pnpm check:fix`                  | Fixes lint and formatting. `pnpm format` only checks                                                                                     |
 | `pnpm templates:lock`             | Run after adding a template version. A changed entry in the lock diff means a shipped version was edited                                  |
-| `pnpm docs:stacks`                | Rewrites the stack list and the README's headline. Run after a stack, a fingerprint or `CURATED` in `tests/stack_list.rs` changes |
+| `pnpm docs:stacks`                | Rewrites the stack list and the website's stack numbers. Run after a stack, a fingerprint or `CURATED` in `tests/stack_list.rs` changes |
 | `pnpm templates:import <clone>`   | The only way imported stacks change ([guide](docs/7.contributing/4.import-github-gitignore.md))                                                |
 | `pnpm run link`                   | Links a release build into `~/.local/bin`; `pnpm run unlink` removes it. Bare `pnpm link` is pnpm's own command                          |
 
@@ -18,7 +18,7 @@ Run cargo with `--locked`.
 ## Never
 
 - **Never edit a shipped template version** — append a new one. Files out there name the old version, and `reconcile` reads it to tell template lines from hand-written ones.
-- **Never hand-edit `templates/github/`, `templates/imported.json`, `tests/templates.lock.json`, `docs/6.reference/3.stacks.md` or the README's `stack-headline` block** — the commands above write them.
+- **Never hand-edit `templates/github/`, `templates/imported.json`, `tests/templates.lock.json`, `docs/6.reference/3.stacks.md` or `apps/www/app/stack-numbers.json`** — the commands above write them.
 - **Never hand-edit a version, `CHANGELOG.md`, `.release-please-manifest.json` or an `x-release-please` block in the README or the docs** — release-please owns them, and a check refuses the PR.
 - **Never drop a hand-written line.** One found inside a managed block moves to the free zone; only exact duplicates are removed, other spellings are reported.
 - **Never let `sync` or `check` change the declared stacks.** Only `init` detects, and without a confirmation it writes `repo` signals only. Without a terminal no command may wait for input.
