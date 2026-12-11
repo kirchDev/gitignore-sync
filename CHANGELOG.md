@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/kirchDev/gitignore-sync/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### Features
+
+* introduce the #gitignore-sync: brand identity ([#87](https://github.com/kirchDev/gitignore-sync/issues/87)) ([940f0cd](https://github.com/kirchDev/gitignore-sync/commit/940f0cd561f4da0fdd1157f83bccc3e089612d80))
+
+
+### Bug Fixes
+
+* **deps:** bump the cargo-minor-patch group across 1 directory with 3 updates ([#90](https://github.com/kirchDev/gitignore-sync/issues/90)) ([27a5ca0](https://github.com/kirchDev/gitignore-sync/commit/27a5ca0942aae64d11f3bcdeacf7103be869cefb))
+
 ## [0.9.0](https://github.com/kirchDev/gitignore-sync/compare/v0.8.0...v0.9.0) (2026-12-09)
 
 
