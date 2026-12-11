@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.11.0](https://github.com/kirchDev/gitignore-sync/compare/v0.10.1...v0.11.0) (2026-12-11)
+
+
+### Features
+
+* **docs:** give each comparison area its own table ([a50f698](https://github.com/kirchDev/gitignore-sync/commit/a50f69851c5f87548cc6bcbec461ec820ab40c84))
+* **docs:** give each comparison area its own table ([#98](https://github.com/kirchDev/gitignore-sync/issues/98)) ([ebbb50c](https://github.com/kirchDev/gitignore-sync/commit/ebbb50ccfb93b1ebc30c0891f5ea54ae39831005))
+* **docs:** publish upcoming documentation on main pushes ([5be7b42](https://github.com/kirchDev/gitignore-sync/commit/5be7b42b77ed8046f780956b8619db006f01fea4))
+* **docs:** publish upcoming documentation on main pushes ([#96](https://github.com/kirchDev/gitignore-sync/issues/96)) ([f0df92a](https://github.com/kirchDev/gitignore-sync/commit/f0df92a5d2cb06497546e5b5f981c986c598e494))
+
+
+### Bug Fixes
+
+* **docs:** trim comparison notes to material differences ([4d5e5aa](https://github.com/kirchDev/gitignore-sync/commit/4d5e5aa70cd278d97bc05a17ea6dcdae1a10917d))
+
 ## [0.10.1](https://github.com/kirchDev/gitignore-sync/compare/v0.10.0...v0.10.1) (2026-12-11)
 
 
