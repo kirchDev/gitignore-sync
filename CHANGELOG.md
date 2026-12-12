@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/kirchDev/gitignore-sync/compare/v0.11.2...v0.12.0) (2026-12-12)
+
+
+### Features
+
+* **docs:** brand and version the documentation site ([#106](https://github.com/kirchDev/gitignore-sync/issues/106)) ([2d5b277](https://github.com/kirchDev/gitignore-sync/commit/2d5b277a588815d40197009f629cb9a6c8ecc93b))
+
 ## [0.11.2](https://github.com/kirchDev/gitignore-sync/compare/v0.11.1...v0.11.2) (2026-12-12)
 
 
