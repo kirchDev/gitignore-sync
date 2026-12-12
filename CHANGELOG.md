@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/kirchDev/gitignore-sync/compare/v0.11.0...v0.11.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** drop per-cell sources and most comparison notes ([0f6f128](https://github.com/kirchDev/gitignore-sync/commit/0f6f1283cc079a96224685c1546c2c7f61b7fac9))
+* **docs:** drop per-cell sources and most comparison notes ([#100](https://github.com/kirchDev/gitignore-sync/issues/100)) ([b195028](https://github.com/kirchDev/gitignore-sync/commit/b1950289cd72ad53c3c2c758716bc458077f360a))
+
 ## [0.11.0](https://github.com/kirchDev/gitignore-sync/compare/v0.10.1...v0.11.0) (2026-12-11)
 
 
