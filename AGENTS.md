@@ -36,6 +36,7 @@ Run cargo with `--locked`.
 - **Lines such as `composer.lock`, `*.jar` or `Chart.lock` are missing on purpose** — read [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md) before adding one.
 - **`skills/gitignore-sync/SKILL.md` is shipped to users** and quotes commands, statuses and warnings — change it together with them; `tests/skill.rs` compares.
 - **`gitignore-sync audit` measures stack coverage** — do not reimplement it in a script.
+- **Every `:partly` comparison cell needs a short hover note** backed by project docs or code. See [Editing a comparison](docs/7.contributing/7.website.md#edit-a-comparison).
 - **The release key and the signed comment are repeated in several files** — change them together; `tests/signing.rs` compares them.
 - **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/7.contributing/6.agent-permissions.md)).
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
