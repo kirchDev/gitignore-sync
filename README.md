@@ -39,7 +39,7 @@ On Linux and macOS:
 
 ```bash
 (set -e; d="$(mktemp -d)"; trap 'rm -rf -- "${d:?}"' EXIT; cd "${d:?}"
-  curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.11.1/install.sh
+  curl -fsSLO https://raw.githubusercontent.com/kirchDev/gitignore-sync/v0.11.2/install.sh
   sh install.sh)
 ```
 
@@ -58,9 +58,9 @@ That command takes `install.sh` from the release tag in this repository. To veri
 
 ```bash
 (set -e; d="$(mktemp -d)"; trap 'rm -rf -- "${d:?}"' EXIT; cd "${d:?}"
-  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.11.1/install.sh
-  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.11.1/install.sh.sig
-  minisign -V -P RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.11.1 file=install.sh '
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.11.2/install.sh
+  curl -fsSLO https://github.com/kirchDev/gitignore-sync/releases/download/v0.11.2/install.sh.sig
+  minisign -V -P RWR284tUOD7ful9WRVyLZ1vJNvk0zHSURT4Rv49z/infgx48VXYvZn9C -m install.sh -x install.sh.sig | grep -Fq 'tag=v0.11.2 file=install.sh '
   sh install.sh --dir "$HOME/.local/bin")
 ```
 
