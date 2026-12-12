@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.2](https://github.com/kirchDev/gitignore-sync/compare/v0.11.1...v0.11.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** explain every partial comparison mark ([226a37d](https://github.com/kirchDev/gitignore-sync/commit/226a37dd36fce3c2c2d2c17ea4d775bedfbad0e0))
+* **docs:** update duxt to 0.21.0 ([6d333e2](https://github.com/kirchDev/gitignore-sync/commit/6d333e28741ee9c6dba7a35e707bab87260c1311))
+* **docs:** update duxt to 0.21.0 ([#104](https://github.com/kirchDev/gitignore-sync/issues/104)) ([0228a36](https://github.com/kirchDev/gitignore-sync/commit/0228a3690dca27b9e6e3dd722821a5045ceb18df))
+
 ## [0.11.1](https://github.com/kirchDev/gitignore-sync/compare/v0.11.0...v0.11.1) (2026-12-12)
 
 
