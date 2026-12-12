@@ -388,7 +388,7 @@ fn replaces_itself_after_checking_checksum_and_signature() {
         "{stdout}"
     );
     assert!(stdout.ends_with("✔ Updated to 9.9.9.\n"), "{stdout}");
-    let after = run(Command::new(&bin).arg("--version"));
+    let after = run(sb.command(&bin).arg("--version"));
     assert_eq!(out(&after), "9.9.9\n");
     // Nothing staged is left beside it.
     let left: Vec<_> = std::fs::read_dir(bin.parent().unwrap())
@@ -1026,7 +1026,7 @@ fn switching_from_pnpm_installs_the_binary_before_removing_pnpms() {
         std::fs::read_to_string(pnpm).unwrap(),
         "remove -g @kirchdev/gitignore-sync\n"
     );
-    let installed = run(Command::new(target.join("gitignore-sync")).arg("--version"));
+    let installed = run(sb.command(&target.join("gitignore-sync")).arg("--version"));
     assert_eq!(out(&installed), "9.9.9\n");
     assert_eq!(
         std::fs::read_link(target.join("gis")).unwrap(),
@@ -1503,7 +1503,7 @@ fn follows_a_redirect_to_an_allowed_host() {
     let bin = sb.place(CURL);
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
-    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
+    assert_eq!(out(&run(sb.command(&bin).arg("--version"))), "9.9.9\n");
 }
 
 #[test]
@@ -1551,7 +1551,7 @@ fn updates_a_binary_whose_path_is_not_utf8() {
     copy_executable(Path::new(env!("CARGO_BIN_EXE_gitignore-sync")), &bin);
     let o = run(sb.command(&bin).args(["self-update", "--yes"]));
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
-    assert_eq!(out(&run(Command::new(&bin).arg("--version"))), "9.9.9\n");
+    assert_eq!(out(&run(sb.command(&bin).arg("--version"))), "9.9.9\n");
     assert!(!sb.root.join("bin-\u{FFFD}").exists());
 }
 

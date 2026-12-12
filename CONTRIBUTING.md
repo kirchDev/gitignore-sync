@@ -72,6 +72,8 @@ Husky runs `lint-staged` (oxlint + oxfmt) before a commit and commitlint on its 
 
 gitignore-sync.dev renders the pages in `docs/` from `apps/www`, which has its own lockfile. How to run and build it, and when a docs change goes online, is in [The website](docs/7.contributing/7.website.md).
 
+Every `:partly` comparison cell needs a short hover note backed by project docs or code. Follow [Editing a comparison](docs/7.contributing/7.website.md#edit-a-comparison) when updating comparison tables.
+
 ## Releases
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/5.releases.md).
