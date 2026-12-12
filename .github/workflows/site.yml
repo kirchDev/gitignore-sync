@@ -70,6 +70,13 @@ jobs:
           DOCS_SOURCE: ${{ github.event_name == 'pull_request' && 'checkout' || 'releases' }}
         run: pnpm generate
 
+      - name: Check published release lines
+        if: github.event_name == 'pull_request'
+        working-directory: apps/www
+        env:
+          DOCS_SOURCE: releases
+        run: pnpm generate
+
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
         with:
