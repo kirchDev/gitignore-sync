@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/kirchDev/gitignore-sync/compare/v0.12.0...v0.12.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** update duxt to 0.22.1 ([#109](https://github.com/kirchDev/gitignore-sync/issues/109)) ([527135f](https://github.com/kirchDev/gitignore-sync/commit/527135f89bdc86837444e6701941cb27e9cff246))
+
 ## [0.12.0](https://github.com/kirchDev/gitignore-sync/compare/v0.11.2...v0.12.0) (2026-12-12)
 
 
