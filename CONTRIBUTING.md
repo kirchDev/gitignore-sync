@@ -29,18 +29,9 @@ For any other change, [Code boundaries](docs/7.contributing/3.code-boundaries.md
 
 Run `pnpm check` before opening a PR. See [Run the checks](docs/7.contributing/1.development.md#run-the-checks) for what the gate covers and when the site builds run. Every script is in [`package.json`](package.json), with notes in [AGENTS.md](AGENTS.md#commands).
 
-## Brand
+## Branding
 
-Write `#g:` for the mark and `#gitignore-sync:` for the wordmark in plain text. The blue hash and colon come from the editable `# stacks:` header. The letters use the ink color. The SVGs outline DejaVu Sans Mono Bold (700).
-
-On a color terminal, `--version` (`-V` or `-v`) prints the bold wordmark in the dark terminal palette followed by the version number, while redirected output, a nonempty `NO_COLOR`, or `TERM=dumb` gives the bare version number.
-
-| Theme | Hash and colon | Ink       | Background | ANSI truecolor    | ANSI 256  |
-| ----- | -------------- | --------- | ---------- | ----------------- | --------- |
-| Light | `#0369a1`      | `#15171e` | `#ffffff`  | `38;2;3;105;161`  | `38;5;25` |
-| Dark  | `#38bdf8`      | `#e8ebf2` | `#0b0f17`  | `38;2;56;189;248` | `38;5;75` |
-
-The [brand directory](docs/_assets/brand/) holds `mark.svg`, `wordmark.svg` and their `-dark.svg` variants. Both favicons follow the reader's color scheme. Use `favicon-small.svg` at 16 px. The [theme file](docs/_assets/brand/theme.json) lists the palette, font stack and terminal colors. When updating the artwork, copy `favicon.svg` and both wordmarks to [the site's public directory](apps/www/public/). The whole description, with the asset table and the typeface's licence, is in [Branding](docs/7.contributing/9.branding.md).
+See [Branding](docs/7.contributing/9.branding.md) for the wordmark, favicon, terminal palette and rebuild instructions.
 
 ## Branching & PRs
 
