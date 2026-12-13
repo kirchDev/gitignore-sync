@@ -289,6 +289,7 @@ jobs:
           }
         }
       ],
+      featuresTitle: 'How gitignore-sync works',
       features: [
         {
           title: 'Run it again, any time',
