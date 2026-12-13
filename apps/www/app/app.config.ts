@@ -62,9 +62,10 @@ export default defineAppConfig({
     },
     landing: {
       badge: {
-        label: 'Linux and macOS',
-        to: '/getting-started/installation',
-        icon: 'lucide:download'
+        label: '{version} released',
+        icon: 'lucide:rocket',
+        variant: 'default',
+        to: '/releases'
       },
       headline: 'A .gitignore that stays up to date',
       description:
@@ -134,7 +135,7 @@ export default defineAppConfig({
         height: '20rem',
         tabs: [
           {
-            label: 'Terminal',
+            label: 'Set up and check a repository',
             // What the tool prints, in a small Nuxt repository.
             terminal: [
               { prompt: '~/web-shop $' },
@@ -175,9 +176,25 @@ export default defineAppConfig({
       },
       showcase: [
         {
+          badge: 'Managed region',
+          icon: 'lucide:layers',
           title: 'Update the managed region',
           description:
-            'Add rust to the # stacks: line and run gitignore-sync sync. The Rust rules appear inside the region and the /scratch/ rule stays below it.',
+            'Add rust to the # stacks: line and run gitignore-sync sync to apply the new rules.',
+          bullets: [
+            {
+              label: 'Each managed block records its template version.',
+              icon: 'lucide:history'
+            },
+            {
+              label: 'Your /scratch/ rule stays below the managed region.',
+              icon: 'lucide:shield-check'
+            },
+            {
+              label: 'Preview the result with gitignore-sync sync --dry-run.',
+              icon: 'lucide:eye'
+            }
+          ],
           action: {
             label: 'See how the region works',
             to: '/concepts/the-managed-region',
@@ -225,9 +242,26 @@ export default defineAppConfig({
           }
         },
         {
+          badge: 'Continuous integration',
+          icon: 'lucide:shield-check',
           title: 'Catch drift in CI',
           description:
-            'Run the GitHub Action after checkout. It runs gitignore-sync check and fails the job if the managed region is out of sync. The check leaves the file untouched.',
+            'Run the GitHub Action on pull requests to check the file against its declared stacks.',
+          bullets: [
+            {
+              label: 'A drifted file fails the job and stays untouched.',
+              icon: 'lucide:list-checks'
+            },
+            {
+              label: 'Pin the version to use the same templates in each run.',
+              icon: 'lucide:file-lock'
+            },
+            {
+              label:
+                'The action verifies the release binary before running it.',
+              icon: 'lucide:shield-check'
+            }
+          ],
           action: {
             label: 'Set up the CI check',
             to: '/check/gate-drift-in-ci',
@@ -237,12 +271,20 @@ export default defineAppConfig({
             type: 'code',
             files: [
               {
-                name: 'GitHub Actions steps',
+                name: '.github/workflows/gitignore.yml',
                 language: 'yaml',
-                code: `- uses: actions/checkout@v7
-- uses: kirchDev/gitignore-sync@v0.10.0
-  with:
-    version: '0.10.0'`
+                code: `name: Check .gitignore
+
+on: [pull_request]
+
+jobs:
+  gitignore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kirchDev/gitignore-sync@v0.10.0
+        with:
+          version: '0.10.0'`
               }
             ]
           }
@@ -274,18 +316,17 @@ export default defineAppConfig({
           icon: 'lucide:file-check'
         }
       ],
-      highlightsTitle: 'Templates, releases, and audits',
+      highlightsTitle: 'More ways to use the CLI',
       highlights: [
         {
           title: 'Works offline',
-          description:
-            'Every template is in the binary. Only self-update and the update notice go online.',
+          description: 'The binary includes every template for offline use.',
           icon: 'lucide:wifi-off'
         },
         {
           title: 'Signed releases',
           description:
-            'One native binary for Linux and macOS. self-update checks its signature before replacing anything.',
+            'Native release binaries for Linux and macOS are signed.',
           icon: 'lucide:file-lock'
         },
         {
@@ -293,6 +334,22 @@ export default defineAppConfig({
           description:
             'audit reports how many ignore rules the templates cover in each repository.',
           icon: 'lucide:folder-git-2'
+        },
+        {
+          title: 'Check nested files',
+          description:
+            'Run check --recursive to check managed files in a monorepo.',
+          icon: 'lucide:folder-tree'
+        },
+        {
+          title: 'Export audit reports',
+          description: 'Write audit results as JSON or YAML for other tools.',
+          icon: 'lucide:list-checks'
+        },
+        {
+          title: 'Manage stacks by name',
+          description: 'Use add and remove to update the stacks in the header.',
+          icon: 'lucide:layers'
         }
       ]
     }
