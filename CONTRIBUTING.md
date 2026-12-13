@@ -13,22 +13,7 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ## Development setup
 
-Rust through [rustup](https://rustup.rs/) (it installs the toolchain `rust-toolchain.toml` pins on first use), plus Node **24+**, **pnpm 12** and `git` for the repo's tooling:
-
-```bash
-git clone https://github.com/kirchDev/gitignore-sync.git
-cd gitignore-sync
-pnpm install   # wires the husky hooks
-```
-
-### Trying the CLI locally
-
-```bash
-pnpm run link         # release build, linked into ~/.local/bin as gitignore-sync and gis
-gitignore-sync info   # should print `linked / dev build`
-```
-
-The link points at the binary cargo actually built, in `target/release/` or under `CARGO_TARGET_DIR`; `gis` is linked only where no other `gis` on your PATH would be covered. `pnpm build` updates the linked binary in place. `pnpm run unlink` removes the links, and only links that point at this work tree's build. `GITIGNORE_SYNC_INSTALL_DIR` picks another directory than `~/.local/bin`.
+See [Development](docs/7.contributing/00.development.md) to set up a checkout and try the CLI locally.
 
 ## Adding or changing a stack
 
@@ -42,7 +27,7 @@ For any other change, [Code boundaries](docs/7.contributing/1.code-boundaries.md
 
 ## Running the suite
 
-`pnpm check` is the gate CI runs; `pnpm check:fix` fixes lint and format. Every script is in [`package.json`](package.json); the ones that need a note are in [AGENTS.md](AGENTS.md#commands).
+Run `pnpm check` before opening a PR. See [Run the checks](docs/7.contributing/00.development.md#run-the-checks) for what the gate covers and when the site builds run. Every script is in [`package.json`](package.json), with notes in [AGENTS.md](AGENTS.md#commands).
 
 ## Brand
 
@@ -76,7 +61,7 @@ Every `:partly` comparison cell needs a short hover note backed by project docs 
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/5.releases.md).
+Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/01.releases.md).
 
 ## Agent instructions
 
