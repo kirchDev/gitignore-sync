@@ -61,9 +61,14 @@ export default defineAppConfig({
       copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`
     },
     landing: {
+      badge: {
+        label: 'Linux and macOS',
+        to: '/getting-started/installation',
+        icon: 'lucide:download'
+      },
       headline: 'A .gitignore that stays up to date',
       description:
-        'gitignore-sync looks after one region of the file and updates it whenever you run it. Every line you wrote yourself stays.',
+        'gitignore-sync keeps the ignore rules for your stacks up to date in one managed region. Your own rules stay in the same file.',
       // The names are those of the tabs on the installation page, so that a
       // reader's pick holds there too.
       command: {
@@ -121,7 +126,7 @@ export default defineAppConfig({
         },
         {
           value: '0',
-          label: 'config files',
+          label: 'extra config files',
           icon: 'lucide:file-x'
         }
       ],
@@ -168,6 +173,81 @@ export default defineAppConfig({
           }
         ]
       },
+      showcase: [
+        {
+          title: 'Update the managed region',
+          description:
+            'Add rust to the # stacks: line and run gitignore-sync sync. The Rust rules appear inside the region and the /scratch/ rule stays below it.',
+          action: {
+            label: 'See how the region works',
+            to: '/concepts/the-managed-region',
+            icon: 'lucide:arrow-right'
+          },
+          demo: {
+            type: 'code',
+            files: [
+              {
+                name: 'Before sync',
+                language: 'gitignore',
+                code: `# region gitignore-sync
+# stacks: core, rust
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# endregion
+
+/scratch/`
+              },
+              {
+                name: 'After sync',
+                language: 'gitignore',
+                code: `# region gitignore-sync
+# stacks: core, rust
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# region rust@v1
+/target
+**/*.rs.bk
+# endregion
+
+# endregion
+
+/scratch/`
+              }
+            ]
+          }
+        },
+        {
+          title: 'Catch drift in CI',
+          description:
+            'Run the GitHub Action after checkout. It runs gitignore-sync check and fails the job if the managed region is out of sync. The check leaves the file untouched.',
+          action: {
+            label: 'Set up the CI check',
+            to: '/check/gate-drift-in-ci',
+            icon: 'lucide:arrow-right'
+          },
+          demo: {
+            type: 'code',
+            files: [
+              {
+                name: 'GitHub Actions steps',
+                language: 'yaml',
+                code: `- uses: actions/checkout@v7
+- uses: kirchDev/gitignore-sync@v0.10.0
+  with:
+    version: '0.10.0'`
+              }
+            ]
+          }
+        }
+      ],
       features: [
         {
           title: 'Run it again, any time',
@@ -184,15 +264,18 @@ export default defineAppConfig({
         {
           title: 'Finds your stacks',
           description:
-            'init reads the files in the repository, shows what it found and asks before it writes.',
+            'On a terminal, init detects stacks from the repository and asks you to confirm them.',
           icon: 'lucide:scan-search'
         },
         {
-          title: 'Fails CI on drift',
+          title: 'Configuration in the file',
           description:
-            'check writes nothing and exits non-zero when the file no longer matches its header.',
-          icon: 'lucide:circle-check-big'
-        },
+            'The # stacks: line in .gitignore declares which stacks to render.',
+          icon: 'lucide:file-check'
+        }
+      ],
+      highlightsTitle: 'Templates, releases, and audits',
+      highlights: [
         {
           title: 'Works offline',
           description:
@@ -206,15 +289,9 @@ export default defineAppConfig({
           icon: 'lucide:file-lock'
         },
         {
-          title: 'No configuration file',
+          title: 'Audit several repositories',
           description:
-            'The stacks line in the .gitignore is the configuration. Edit it and run sync.',
-          icon: 'lucide:file-check'
-        },
-        {
-          title: 'Looks at many repositories',
-          description:
-            'audit shows for each one how many lines the stacks already cover.',
+            'audit reports how many ignore rules the templates cover in each repository.',
           icon: 'lucide:folder-git-2'
         }
       ]
