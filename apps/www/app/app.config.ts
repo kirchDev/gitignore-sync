@@ -132,7 +132,6 @@ export default defineAppConfig({
         }
       ],
       demo: {
-        height: '20rem',
         tabs: [
           {
             label: 'Set up and check a repository',
@@ -290,6 +289,7 @@ jobs:
           }
         }
       ],
+      featuresTitle: 'How gitignore-sync works',
       features: [
         {
           title: 'Run it again, any time',
