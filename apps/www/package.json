@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@iconify-json/vscode-icons": "^1.2.105",
-    "wrangler": "^4.171.1"
+    "wrangler": "^4.173.1"
   },
   "engines": {
     "node": ">=24"
