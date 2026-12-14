@@ -61,9 +61,15 @@ export default defineAppConfig({
       copyright: `© ${new Date().getFullYear()} IT-Dienstleistungen Titus Kirch`
     },
     landing: {
+      badge: {
+        label: '{version} released',
+        icon: 'lucide:rocket',
+        variant: 'default',
+        to: '/releases'
+      },
       headline: 'A .gitignore that stays up to date',
       description:
-        'gitignore-sync looks after one region of the file and updates it whenever you run it. Every line you wrote yourself stays.',
+        'gitignore-sync keeps the ignore rules for your stacks up to date in one managed region. Your own rules stay in the same file.',
       // The names are those of the tabs on the installation page, so that a
       // reader's pick holds there too.
       command: {
@@ -121,53 +127,158 @@ export default defineAppConfig({
         },
         {
           value: '0',
-          label: 'config files',
+          label: 'extra config files',
           icon: 'lucide:file-x'
         }
       ],
       demo: {
-        height: '20rem',
         tabs: [
           {
-            label: 'Terminal',
-            // What the tool prints, in a small Nuxt repository.
+            label: 'Set up and check a repository',
+            // Start with a handwritten rule and show it after the managed
+            // region has been written and checked.
             terminal: [
               { prompt: '~/web-shop $' },
-              { command: 'gitignore-sync init' },
+              { command: 'cat .gitignore' },
+              { output: '/scratch/' },
+              { command: 'gitignore-sync init --stacks core,node' },
               {
                 output:
-                  '\u001B[36mℹ\u001B[39m Found 5 stacks: \u001B[36mcore\u001B[39m, \u001B[36mgit\u001B[39m, \u001B[36mnode\u001B[39m, \u001B[36mnuxt\u001B[39m, \u001B[36mlinux\u001B[39m'
-              },
-              { frames: ['Use them? [Y/n]', 'Use them? yes'], delay: 900 },
-              {
-                frames: [
-                  [
-                    'Anything else?:',
-                    '> Done — no stack picked',
-                    ...numbers.menu.map((family) => `  ${family}`)
-                  ].join('\n'),
-                  'Anything else?: Done — no stack picked'
-                ],
-                delay: 1600
-              },
-              {
-                output:
-                  '  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+                  '  \u001B[2m# stacks: core, node\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
               },
               { command: 'gitignore-sync add vscode' },
               {
                 output:
-                  '\u001B[36mℹ\u001B[39m Added \u001B[36mvscode\u001B[39m\n  \u001B[2m# stacks: core, git, node, nuxt, vscode, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+                  '\u001B[36mℹ\u001B[39m Added \u001B[36mvscode\u001B[39m\n  \u001B[2m# stacks: core, node, vscode\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
               },
               { command: 'gitignore-sync check' },
               {
                 output:
                   '\u001B[32m✔\u001B[39m /home/ada/web-shop/.gitignore is in sync.'
-              }
+              },
+              { command: 'tail -n 1 .gitignore' },
+              { output: '/scratch/' }
             ]
           }
         ]
       },
+      showcase: [
+        {
+          badge: 'Managed region',
+          icon: 'lucide:layers',
+          title: 'Update the managed region',
+          description:
+            'Add rust to the # stacks: line and run gitignore-sync sync to apply the new rules.',
+          bullets: [
+            {
+              label: 'Each managed block records its template version.',
+              icon: 'lucide:history'
+            },
+            {
+              label: 'Your /scratch/ rule stays below the managed region.',
+              icon: 'lucide:shield-check'
+            },
+            {
+              label: 'Preview the result with gitignore-sync sync --dry-run.',
+              icon: 'lucide:eye'
+            }
+          ],
+          action: {
+            label: 'See how the region works',
+            to: '/concepts/the-managed-region',
+            icon: 'lucide:arrow-right'
+          },
+          demo: {
+            type: 'code',
+            files: [
+              {
+                name: 'Before sync',
+                language: 'gitignore',
+                code: `# region gitignore-sync
+# stacks: core, rust
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# endregion
+
+/scratch/`
+              },
+              {
+                name: 'After sync',
+                language: 'gitignore',
+                code: `# region gitignore-sync
+# stacks: core, rust
+# ─────────────────────────────────────────
+
+# region core@v1
+.DS_Store
+# endregion
+
+# region rust@v1
+/target
+**/*.rs.bk
+# endregion
+
+# endregion
+
+/scratch/`
+              }
+            ]
+          }
+        },
+        {
+          badge: 'Continuous integration',
+          icon: 'lucide:shield-check',
+          title: 'Catch drift in CI',
+          description:
+            'Run the GitHub Action on pull requests to check the file against its declared stacks.',
+          bullets: [
+            {
+              label: 'A drifted file fails the job and stays untouched.',
+              icon: 'lucide:list-checks'
+            },
+            {
+              label: 'Pin the version to use the same templates in each run.',
+              icon: 'lucide:file-lock'
+            },
+            {
+              label:
+                'The action verifies the release binary before running it.',
+              icon: 'lucide:shield-check'
+            }
+          ],
+          action: {
+            label: 'Set up the CI check',
+            to: '/check/gate-drift-in-ci',
+            icon: 'lucide:arrow-right'
+          },
+          demo: {
+            type: 'code',
+            files: [
+              {
+                name: '.github/workflows/gitignore.yml',
+                language: 'yaml',
+                code: `name: Check .gitignore
+
+on: [pull_request]
+
+jobs:
+  gitignore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: kirchDev/gitignore-sync@v0.10.0
+        with:
+          version: '0.10.0'`
+              }
+            ]
+          }
+        }
+      ],
+      featuresTitle: 'How gitignore-sync works',
       features: [
         {
           title: 'Run it again, any time',
@@ -184,38 +295,37 @@ export default defineAppConfig({
         {
           title: 'Finds your stacks',
           description:
-            'init reads the files in the repository, shows what it found and asks before it writes.',
+            'In an interactive terminal, init detects stacks and asks you to confirm them.',
           icon: 'lucide:scan-search'
         },
         {
-          title: 'Fails CI on drift',
+          title: 'Configuration in the file',
           description:
-            'check writes nothing and exits non-zero when the file no longer matches its header.',
-          icon: 'lucide:circle-check-big'
+            'The # stacks: line in .gitignore declares which stacks to render.',
+          icon: 'lucide:file-check'
         },
         {
           title: 'Works offline',
-          description:
-            'Every template is in the binary. Only self-update and the update notice go online.',
+          description: 'The binary includes every template for offline use.',
           icon: 'lucide:wifi-off'
         },
         {
           title: 'Signed releases',
           description:
-            'One native binary for Linux and macOS. self-update checks its signature before replacing anything.',
+            'Native release binaries for Linux and macOS are signed.',
           icon: 'lucide:file-lock'
         },
         {
-          title: 'No configuration file',
+          title: 'Audit several repositories',
           description:
-            'The stacks line in the .gitignore is the configuration. Edit it and run sync.',
-          icon: 'lucide:file-check'
+            'Measure template coverage across repositories and export the results as JSON or YAML.',
+          icon: 'lucide:folder-git-2'
         },
         {
-          title: 'Looks at many repositories',
+          title: 'Check nested files',
           description:
-            'audit shows for each one how many lines the stacks already cover.',
-          icon: 'lucide:folder-git-2'
+            'Run check --recursive to check managed files in a monorepo.',
+          icon: 'lucide:folder-tree'
         }
       ]
     }

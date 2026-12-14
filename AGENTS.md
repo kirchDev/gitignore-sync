@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gitignore-sync` is a Rust CLI that keeps a managed region in a repository's `.gitignore` up to date and leaves every other line alone. Node and pnpm run the maintenance tooling and the website in `apps/www`, which has its own lockfile. Where a change starts is in [`docs/7.contributing/1.code-boundaries.md`](docs/7.contributing/1.code-boundaries.md).
+`gitignore-sync` is a Rust CLI that keeps a managed region in a repository's `.gitignore` up to date and leaves every other line alone. Node and pnpm run the maintenance tooling and the website in `apps/www`, which has its own lockfile. Where a change starts is in [`docs/7.contributing/3.code-boundaries.md`](docs/7.contributing/3.code-boundaries.md).
 
 ## Commands
 
@@ -10,7 +10,7 @@
 | `pnpm check:fix`                  | Fixes lint and formatting. `pnpm format` only checks                                                                                     |
 | `pnpm templates:lock`             | Run after adding a template version. A changed entry in the lock diff means a shipped version was edited                                  |
 | `pnpm docs:stacks`                | Rewrites the stack list and the website's stack numbers. Run after a stack, a fingerprint or `CURATED` in `tests/stack_list.rs` changes |
-| `pnpm templates:import <clone>`   | The only way imported stacks change ([guide](docs/7.contributing/4.import-github-gitignore.md))                                                |
+| `pnpm templates:import <clone>`   | The only way imported stacks change ([guide](docs/7.contributing/6.import-github-gitignore.md))                                                |
 | `pnpm run link`                   | Links a release build into `~/.local/bin`; `pnpm run unlink` removes it. Bare `pnpm link` is pnpm's own command                          |
 
 Run cargo with `--locked`.
@@ -36,9 +36,9 @@ Run cargo with `--locked`.
 - **Lines such as `composer.lock`, `*.jar` or `Chart.lock` are missing on purpose** — read [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md) before adding one.
 - **`skills/gitignore-sync/SKILL.md` is shipped to users** and quotes commands, statuses and warnings — change it together with them; `tests/skill.rs` compares.
 - **`gitignore-sync audit` measures stack coverage** — do not reimplement it in a script.
-- **Every `:partly` comparison cell needs a short hover note** backed by project docs or code. See [Editing a comparison](docs/7.contributing/7.website.md#edit-a-comparison).
+- **Every `:partly` comparison cell needs a short hover note** backed by project docs or code. See [Editing a comparison](docs/7.contributing/8.website.md#edit-a-comparison).
 - **The release key and the signed comment are repeated in several files** — change them together; `tests/signing.rs` compares them.
-- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/7.contributing/6.agent-permissions.md)).
+- **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/7.contributing/7.agent-permissions.md)).
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
 - **GitHub's own actions are pinned by major version, all others by commit SHA** with the version as a comment.
 - **Workflows receive one secret, `BWS_ACCESS_TOKEN`** — everything else is a Bitwarden id written in the workflow.
@@ -51,5 +51,5 @@ Run cargo with `--locked`.
 - How the tool behaves, and why — [`docs/2.concepts/`](docs/2.concepts/)
 - Settled decisions — [`docs/99.adr/`](docs/99.adr/index.md). Change one only against its reason, as a new ADR.
 - Adding or changing a stack — [`docs/7.contributing/`](docs/7.contributing/index.md), with the rules in [`docs/2.concepts/4.templates.md`](docs/2.concepts/4.templates.md)
-- Releases and signing — [`docs/7.contributing/5.releases.md`](docs/7.contributing/5.releases.md)
-- The website, gitignore-sync.dev — [`docs/7.contributing/7.website.md`](docs/7.contributing/7.website.md)
+- Releases and signing — [`docs/7.contributing/2.releases.md`](docs/7.contributing/2.releases.md)
+- The website, gitignore-sync.dev — [`docs/7.contributing/8.website.md`](docs/7.contributing/8.website.md)
