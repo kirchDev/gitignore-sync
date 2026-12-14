@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.13.0](https://github.com/kirchDev/gitignore-sync/compare/v0.12.1...v0.13.0) (2026-12-14)
+
+
+### Features
+
+* **docs:** add the generated brand assets ([#114](https://github.com/kirchDev/gitignore-sync/issues/114)) ([019c344](https://github.com/kirchDev/gitignore-sync/commit/019c3446dcbdd7bfeecbd47f7cb20a185cdca932))
+* **docs:** polish the landing page ([#117](https://github.com/kirchDev/gitignore-sync/issues/117)) ([0c54843](https://github.com/kirchDev/gitignore-sync/commit/0c5484306851b7aa4e7dc9699d88db43913756e1))
+* **docs:** show a complete landing terminal session ([#119](https://github.com/kirchDev/gitignore-sync/issues/119)) ([e2ddbfc](https://github.com/kirchDev/gitignore-sync/commit/e2ddbfc67c28855a0e97604e41cb8a642d93d8b4))
+* **docs:** showcase gitignore-sync on the landing page ([#115](https://github.com/kirchDev/gitignore-sync/issues/115)) ([63b2ae5](https://github.com/kirchDev/gitignore-sync/commit/63b2ae5a108d0b62eb41c3f513fa1c3f846f5e55))
+
+
+### Bug Fixes
+
+* **docs:** standardize contributing base pages ([#112](https://github.com/kirchDev/gitignore-sync/issues/112)) ([ca8e8b7](https://github.com/kirchDev/gitignore-sync/commit/ca8e8b7756207e86892fdeeea6788ce011ce84d0))
+* **docs:** update duxt to 0.23.0 ([#116](https://github.com/kirchDev/gitignore-sync/issues/116)) ([24c9bc3](https://github.com/kirchDev/gitignore-sync/commit/24c9bc311954ff63a12180acca17563c04ac55bd))
+* **docs:** update duxt to 0.24.0 ([#118](https://github.com/kirchDev/gitignore-sync/issues/118)) ([7fd8ea7](https://github.com/kirchDev/gitignore-sync/commit/7fd8ea70c47bce63243df4e1b4cbc7ce6c2dbf26))
+* **docs:** update duxt to 0.24.1 ([#120](https://github.com/kirchDev/gitignore-sync/issues/120)) ([df482ce](https://github.com/kirchDev/gitignore-sync/commit/df482ce83a742157cb3e644a08c0e305c65c8236))
+* **docs:** update duxt to 0.25.0 ([#121](https://github.com/kirchDev/gitignore-sync/issues/121)) ([0ab981a](https://github.com/kirchDev/gitignore-sync/commit/0ab981aaea8f62ef2de2ed84f8e54fe130f5bc9a))
+
 ## [0.12.1](https://github.com/kirchDev/gitignore-sync/compare/v0.12.0...v0.12.1) (2026-12-13)
 
 
