@@ -135,40 +135,29 @@ export default defineAppConfig({
         tabs: [
           {
             label: 'Set up and check a repository',
-            // What the tool prints, in a small Nuxt repository.
+            // Start with a handwritten rule and show it after the managed
+            // region has been written and checked.
             terminal: [
               { prompt: '~/web-shop $' },
-              { command: 'gitignore-sync init' },
+              { command: 'cat .gitignore' },
+              { output: '/scratch/' },
+              { command: 'gitignore-sync init --stacks core,node' },
               {
                 output:
-                  '\u001B[36mℹ\u001B[39m Found 5 stacks: \u001B[36mcore\u001B[39m, \u001B[36mgit\u001B[39m, \u001B[36mnode\u001B[39m, \u001B[36mnuxt\u001B[39m, \u001B[36mlinux\u001B[39m'
-              },
-              { frames: ['Use them? [Y/n]', 'Use them? yes'], delay: 900 },
-              {
-                frames: [
-                  [
-                    'Anything else?:',
-                    '> Done — no stack picked',
-                    ...numbers.menu.map((family) => `  ${family}`)
-                  ].join('\n'),
-                  'Anything else?: Done — no stack picked'
-                ],
-                delay: 1600
-              },
-              {
-                output:
-                  '  \u001B[2m# stacks: core, git, node, nuxt, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+                  '  \u001B[2m# stacks: core, node\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
               },
               { command: 'gitignore-sync add vscode' },
               {
                 output:
-                  '\u001B[36mℹ\u001B[39m Added \u001B[36mvscode\u001B[39m\n  \u001B[2m# stacks: core, git, node, nuxt, vscode, linux\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
+                  '\u001B[36mℹ\u001B[39m Added \u001B[36mvscode\u001B[39m\n  \u001B[2m# stacks: core, node, vscode\u001B[22m\n\u001B[32m✔\u001B[39m Wrote /home/ada/web-shop/.gitignore'
               },
               { command: 'gitignore-sync check' },
               {
                 output:
                   '\u001B[32m✔\u001B[39m /home/ada/web-shop/.gitignore is in sync.'
-              }
+              },
+              { command: 'tail -n 1 .gitignore' },
+              { output: '/scratch/' }
             ]
           }
         ]
@@ -306,7 +295,7 @@ jobs:
         {
           title: 'Finds your stacks',
           description:
-            'On a terminal, init detects stacks from the repository and asks you to confirm them.',
+            'In an interactive terminal, init detects stacks and asks you to confirm them.',
           icon: 'lucide:scan-search'
         },
         {
@@ -314,10 +303,7 @@ jobs:
           description:
             'The # stacks: line in .gitignore declares which stacks to render.',
           icon: 'lucide:file-check'
-        }
-      ],
-      highlightsTitle: 'More ways to use the CLI',
-      highlights: [
+        },
         {
           title: 'Works offline',
           description: 'The binary includes every template for offline use.',
@@ -332,7 +318,7 @@ jobs:
         {
           title: 'Audit several repositories',
           description:
-            'audit reports how many ignore rules the templates cover in each repository.',
+            'Measure template coverage across repositories and export the results as JSON or YAML.',
           icon: 'lucide:folder-git-2'
         },
         {
@@ -340,16 +326,6 @@ jobs:
           description:
             'Run check --recursive to check managed files in a monorepo.',
           icon: 'lucide:folder-tree'
-        },
-        {
-          title: 'Export audit reports',
-          description: 'Write audit results as JSON or YAML for other tools.',
-          icon: 'lucide:list-checks'
-        },
-        {
-          title: 'Manage stacks by name',
-          description: 'Use add and remove to update the stacks in the header.',
-          icon: 'lucide:layers'
         }
       ]
     }
