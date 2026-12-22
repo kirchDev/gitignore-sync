@@ -27,7 +27,7 @@ concurrency:
 #      site       build gitignore-sync.dev from the released docs and upload it
 #
 # A release without its signed archives is therefore never public, and a run
-# that stops (the signing key placeholder, a failed build) leaves only a
+# that stops (a missing signing key, a failed build) leaves only a
 # draft. cargo-binstall and the npm packages rely on the archives being on the
 # public release: a crate whose archive is missing makes binstall quietly
 # build from source.
@@ -43,14 +43,17 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: kirchDev/workflows/.github/workflows/_release-please.yml@3995195beb58b6c51fd5c03dea29fdf99cad488a # v0.22.0
+    uses: kirchDev/workflows/.github/workflows/_release-please.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0
     with:
       # The action is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
       # has to keep meaning "the newest v0.x.y" — but only once the release
       # is complete: the publish job below moves it, not this call.
       major-alias: false
+      environment: release
+    # From the `release` environment, which admits only `main`. GitHub hands a
+    # called workflow an environment secret only if the caller names it.
     secrets:
-      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   binaries:
     name: Build binaries
@@ -66,6 +69,10 @@ jobs:
     name: Sign and attach
     needs: [release-please, binaries]
     runs-on: ubuntu-latest
+    # Holds the signing key and admits only `main`.
+    environment:
+      name: release
+      deployment: false
     permissions:
       # `gh release upload`.
       contents: write
@@ -75,20 +82,13 @@ jobs:
       attestations: write
     env:
       TAG: ${{ needs.release-please.outputs.tag-name }}
-      # KIRCHDEV_GITIGNORE_SYNC_MINISIGN_KEY in the kirchDev-ci project: the
-      # minisign SECRET key of the release key pair (minisign.pub), both lines
-      # of the key file, without a password (`minisign -G -W`, or
-      # `rsign generate -W`, which seals it with an empty one), as the job
-      # signs unattended. kirchDev/infrastructure mirrors it from its master in
-      # the infrastructure project. It is its own secret, never the Queue
-      # App's PEM. Set back to the zero id, every release stops at
-      # the first step below and never ships unsigned.
-      MINISIGN_SECRET_KEY_BWS_ID: 03061a6e-98a9-46c4-9ec4-b51600d37193
     steps:
       - name: Refuse to release without the signing key
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
         run: |
-          if [ "$MINISIGN_SECRET_KEY_BWS_ID" = 00000000-0000-0000-0000-000000000000 ]; then
-            echo '::error::MINISIGN_SECRET_KEY_BWS_ID is still the placeholder. Create the Bitwarden secret with the minisign secret key and set its id in release.yml. Nothing was released to crates.io or npm.'
+          if [ "$HAS_SIGNING_KEY" != true ]; then
+            echo '::error::MINISIGN_SECRET_KEY is not set in the `release` environment. Nothing was released to crates.io or npm.'
             exit 1
           fi
 
@@ -110,22 +110,9 @@ jobs:
           merge-multiple: true
           path: dist/release
 
-      # Installed before the key is read, so no step that runs a package
-      # manager ever sees it.
+      # A step of its own, so no package manager runs where the key is.
       - name: Install minisign
         run: sudo apt-get update && sudo apt-get install -y minisign
-
-      # `set_env: false`: the key is a step output, handed to the signing
-      # step alone, never exported to the rest of the job.
-      - name: Read the signing key
-        id: key
-        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
-        with:
-          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
-          cloud_region: eu
-          set_env: false
-          secrets: |
-            ${{ env.MINISIGN_SECRET_KEY_BWS_ID }} > MINISIGN_SECRET_KEY
 
       # Every archive and install.sh get a `.sig` beside them (cargo-binstall
       # looks for `<url>.sig`), SHA256SUMS lists them all and is signed too.
@@ -134,7 +121,7 @@ jobs:
       - name: Sign and checksum
         working-directory: dist/release
         env:
-          MINISIGN_SECRET_KEY: ${{ steps.key.outputs.MINISIGN_SECRET_KEY }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
         run: |
           set -euo pipefail
           cp ../../install.sh .
@@ -343,14 +330,16 @@ jobs:
     name: Update the Homebrew formula
     needs: [release-please, publish]
     runs-on: ubuntu-latest
+    # Holds the Release App key and admits only `main`.
+    environment:
+      name: release
+      deployment: false
     permissions:
       contents: read
     env:
       TAG: ${{ needs.release-please.outputs.tag-name }}
-      # The kirchDev Release App and the Bitwarden item holding its key, as in
-      # _release-please.yml. Neither is a secret.
+      # The kirchDev Release App, as in _release-please.yml. Not a secret.
       RELEASE_APP_CLIENT_ID: Iv23li3hNqtsZ8fDlwqH
-      RELEASE_APP_PEM_BWS_ID: 3a3459f0-c986-4ff3-a36b-b4550012d41e
       TAP: kirchDev/homebrew-tap
       FORMULA: Formula/gitignore-sync.rb
     steps:
@@ -410,26 +399,15 @@ jobs:
           diff -u current.rb next.rb && skip "The tap already carries $TAG."
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      # From here on only: the key is a step output for the token step, and the
-      # token can write to the tap's contents and nowhere else.
-      - name: Read the Release App key
-        id: key
-        if: steps.formula.outputs.changed == 'true'
-        uses: bitwarden/sm-action@1238aae8fc64b212641190a9227c8a734ab1a793 # v3.0.1
-        with:
-          access_token: ${{ secrets.BWS_ACCESS_TOKEN }}
-          cloud_region: eu
-          set_env: false
-          secrets: |
-            ${{ env.RELEASE_APP_PEM_BWS_ID }} > RELEASE_APP_PEM
-
+      # Only this step sees the key. The token can write to the contents of the tap
+      # and nowhere else.
       - name: Mint a token for the tap
         id: token
         if: steps.formula.outputs.changed == 'true'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ env.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ steps.key.outputs.RELEASE_APP_PEM }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: kirchDev
           repositories: homebrew-tap
           permission-contents: write
@@ -455,5 +433,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/site.yml
+    # Both come from the `production` environment of the called job, which GitHub
+    # fills in only for names the caller passes.
     secrets:
-      BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

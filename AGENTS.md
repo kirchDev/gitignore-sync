@@ -41,7 +41,7 @@ Run cargo with `--locked`.
 - **`.claude/settings.json` and `.codex/rules/default.rules` forbid the same commands** — change both ([how](docs/7.contributing/7.agent-permissions.md)).
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
 - **GitHub's own actions are pinned by major version, all others by commit SHA** with the version as a comment.
-- **Workflows receive one secret, `BWS_ACCESS_TOKEN`** — everything else is a Bitwarden id written in the workflow.
+- **Workflows read their secrets from the environments `release` and `production`** — both admit only `main` and are managed in `kirchDev/infrastructure`.
 - **The promotion PR from `dev` to `main` takes a merge commit** — after a squash, release-please cuts no release.
 - **Keep the dependency tree small:** no second HTTP or TLS stack beside `ureq` with rustls.
 
