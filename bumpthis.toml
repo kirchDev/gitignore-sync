@@ -38,12 +38,6 @@ path = "Cargo.toml"
 updater = "toml"
 key = "$.package.version"
 
-# bumpthis leaves the lockfile alone when a manifest is listed by hand like above.
-[[version-files]]
-path = "Cargo.lock"
-updater = "toml"
-key = "$.package[?@.name == 'gitignore-sync'].version"
-
 [[version-files]]
 path = "package.json"
 updater = "json"
