@@ -110,12 +110,15 @@ fn the_homebrew_job_names_only_archives_signed_for_this_release() {
 
 #[test]
 fn a_release_stays_a_draft_until_it_is_signed() {
-    let config: serde_json::Value =
-        serde_json::from_str(&read("release-please-config.json")).unwrap();
-    assert_eq!(config["draft"], true);
-    assert_eq!(config["force-tag-creation"], true);
+    let config: toml::Table = toml::from_str(&read("bumpthis.toml")).unwrap();
+    assert_eq!(config["draft"].as_bool(), Some(true));
+    // `v0` moves in the publish job, not when the draft is created.
+    assert!(!config.contains_key("major-tag"));
     let workflow = read(".github/workflows/release.yml");
-    assert!(workflow.contains("major-alias: false"));
+    // A public release is never built and uploaded again.
+    assert!(
+        workflow.contains("if [ \"$draft\" = true ]; then\n            echo \"tag-name=$tag\"")
+    );
     let publish = workflow
         .find("gh release edit \"$TAG\" --draft=false")
         .unwrap();

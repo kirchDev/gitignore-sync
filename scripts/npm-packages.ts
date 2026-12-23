@@ -10,7 +10,7 @@
  * - `@kirchdev/gitignore-sync-<os>-<cpu>`, one per archive: the binary, with
  *   `os` and `cpu` set so a package manager installs only the matching one.
  *
- * The version is package.json's, which release-please keeps equal to
+ * The version is package.json's, which bumpthis keeps equal to
  * Cargo.toml's. The binaries are the release's own archives, so the npm
  * packages carry the bytes the SHA256SUMS and the signatures describe.
  */
