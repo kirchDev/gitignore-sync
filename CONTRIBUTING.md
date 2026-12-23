@@ -52,7 +52,7 @@ Every `:partly` comparison cell needs a short hover note backed by project docs 
 
 ## Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please) on `main`: work reaches it through the `dev` → `main` promotion PR, and release-please then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/2.releases.md).
+Releases are automated with [bumpthis](https://github.com/kirchDev/bumpthis) on `main`: work reaches it through the `dev` → `main` promotion PR, and bumpthis then opens the release PR that sets the version and `CHANGELOG.md`. Never hand-edit a version or the changelog. The steps after that are in [Releases and signing](docs/7.contributing/2.releases.md).
 
 ## Agent instructions
 
