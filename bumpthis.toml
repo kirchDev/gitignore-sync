@@ -1,0 +1,55 @@
+# The release stays a draft until release.yml has signed and attached its files.
+# That workflow then publishes it and moves `v0`, so there is no `major-tag` here.
+draft = true
+tag-template = "v{version}"
+breaking-as-minor-before-one = true
+feature-as-patch-before-one = false
+integration-branches = ["dev"]
+changelog-commit-links = true
+changelog-issue-references = true
+changelog-pull-request-references = true
+
+changelog-sections = [
+  { type = "breaking", section = "⚠ BREAKING CHANGES" },
+  { type = "feat", section = "Features" },
+  { type = "fix", section = "Bug Fixes" },
+  { type = "perf", section = "Performance Improvements" },
+  { type = "revert", section = "Reverts" },
+  { type = "docs", section = "Documentation", hidden = true },
+  { type = "style", section = "Styles", hidden = true },
+  { type = "refactor", section = "Code Refactoring", hidden = true },
+  { type = "test", section = "Tests", hidden = true },
+  { type = "build", section = "Build System", hidden = true },
+  { type = "ci", section = "Continuous Integration", hidden = true },
+  { type = "chore", section = "Miscellaneous Chores", hidden = true }
+]
+
+[type-bumps]
+feat = "minor"
+fix = "patch"
+perf = "patch"
+revert = "patch"
+
+[changelog-files]
+"." = "CHANGELOG.md"
+
+[[version-files]]
+path = "Cargo.toml"
+updater = "toml"
+key = "$.package.version"
+
+[[version-files]]
+path = "package.json"
+updater = "json"
+key = "$.version"
+
+# `generic` rewrites every version between the `x-release-please-start-version` and
+# `x-release-please-end` comments, the only block markers bumpthis reads. Its own
+# markers sit at the end of a line and would end up in the commands people copy.
+[[version-files]]
+path = "README.md"
+updater = "generic"
+
+[[version-files]]
+path = "docs/1.getting-started/1.installation.md"
+updater = "generic"

@@ -19,13 +19,13 @@ Run cargo with `--locked`.
 
 - **Never edit a shipped template version** — append a new one. Files out there name the old version, and `reconcile` reads it to tell template lines from hand-written ones.
 - **Never hand-edit `templates/github/`, `templates/imported.json`, `tests/templates.lock.json`, `docs/6.reference/3.stacks.md` or `apps/www/app/stack-numbers.json`** — the commands above write them.
-- **Never hand-edit a version, `CHANGELOG.md`, `.release-please-manifest.json` or an `x-release-please` block in the README or the docs** — release-please owns them, and a check refuses the PR.
+- **Never hand-edit a version, `CHANGELOG.md` or an `x-release-please` block in the README or the docs** — bumpthis owns them, and a check refuses the PR. It refuses any edit to `README.md` and `docs/1.getting-started/1.installation.md`; one outside the blocks needs the `release-please: override` label.
 - **Never drop a hand-written line.** One found inside a managed block moves to the free zone; only exact duplicates are removed, other spellings are reported.
 - **Never let `sync` or `check` change the declared stacks.** Only `init` detects, and without a confirmation it writes `repo` signals only. Without a terminal no command may wait for input.
 - **Never add a configuration file** — the `# stacks:` line is the configuration.
 - **Never reach the network outside `src/release.rs`, or a file from `src/gitignore/`.** Only `self-update` and the update notice's refresh go online.
 - **Never spell a repository path lossily** — refuse it, as `src/io.rs` does.
-- **Never weaken a signature check** or let a release go out unsigned. `install.sh --skip-signature` stays opt-in.
+- **Never weaken a signature check** or let a release go out unsigned: `draft = true` in `bumpthis.toml` hides it until its files are signed. `install.sh --skip-signature` stays opt-in.
 - **Never use `--no-verify`** unless asked to.
 
 ## Traps
@@ -42,7 +42,7 @@ Run cargo with `--locked`.
 - **`ci.yml` takes no path filter** — `CI / Gate` is a required check, and one that never reports blocks the merge.
 - **GitHub's own actions are pinned by major version, all others by commit SHA** with the version as a comment.
 - **Workflows read their secrets from the environments `release` and `production`** — both admit only `main` and are managed in `kirchDev/infrastructure`.
-- **The promotion PR from `dev` to `main` takes a merge commit** — after a squash, release-please cuts no release.
+- **The promotion PR from `dev` to `main` takes a merge commit** — after a squash, bumpthis cuts no release.
 - **Keep the dependency tree small:** no second HTTP or TLS stack beside `ureq` with rustls.
 
 ## Where it is decided

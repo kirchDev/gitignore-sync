@@ -21,5 +21,5 @@ pub mod update_check;
 pub mod update_notice;
 pub mod version;
 
-/// Cargo.toml's version, which release-please keeps equal to package.json's.
+/// Cargo.toml's version, which bumpthis keeps equal to package.json's.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

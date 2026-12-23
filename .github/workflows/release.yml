@@ -12,12 +12,13 @@ on:
 # Publishing — a cap makes the run fail at startup rather than at that step.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
+  # Keep every waiting run: only the run of the release PR's merge can release it.
+  queue: max
   cancel-in-progress: false
 
-# THE ORDER IS THE POINT. release-please cuts a DRAFT release (draft and
-# force-tag-creation in release-please-config.json): nobody sees it, and
-# `releases/latest` still names the previous one. Then, each step waiting for
-# the one before:
+# THE ORDER IS THE POINT. bumpthis creates the tag and a DRAFT release (`draft`
+# in bumpthis.toml): nobody sees it, and `releases/latest` still names the
+# previous one. Then, each step waiting for the one before:
 #
 #   1. binaries   build the four archives from the tag
 #   2. assets     sign, checksum, attest and attach them to the draft
@@ -28,46 +29,111 @@ concurrency:
 #
 # A release without its signed archives is therefore never public, and a run
 # that stops (a missing signing key, a failed build) leaves only a
-# draft. cargo-binstall and the npm packages rely on the archives being on the
-# public release: a crate whose archive is missing makes binstall quietly
+# draft. Until that draft is public, bumpthis prepares no other release and
+# later runs stop. cargo-binstall and the npm packages rely on the archives being
+# on the public release: a crate whose archive is missing makes binstall quietly
 # build from source.
 #
 # There are no npm prereleases any more: they were built from the former TypeScript
 # sources, and a binary prerelease would need its own signed archives.
 
+env:
+  # The kirchDev Release App. Not a secret.
+  RELEASE_APP_CLIENT_ID: Iv23li3hNqtsZ8fDlwqH
+
 jobs:
-  release-please:
-    name: Release Please
-    # Release-please only ever runs on the release branch.
+  # Any other merge into main opens or refreshes the release PR. The merge of
+  # that PR creates the tag and the draft. The reusable workflow of bumpthis
+  # reports no tag for a draft, so this job calls the Action itself.
+  release:
+    name: Prepare or draft the release
     if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    # Holds the Release App key and admits only `main`.
+    environment:
+      name: release
+      deployment: false
     permissions:
-      contents: write
-      pull-requests: write
-    uses: kirchDev/workflows/.github/workflows/_release-please.yml@794ad086b9cf6f31d468d3c8db3439153a351bda # v0.27.0
-    with:
-      # The action is consumed as `kirchDev/gitignore-sync@<ref>`, so `@v0`
-      # has to keep meaning "the newest v0.x.y" — but only once the release
-      # is complete: the publish job below moves it, not this call.
-      major-alias: false
-      environment: release
-    # From the `release` environment, which admits only `main`. GitHub hands a
-    # called workflow an environment secret only if the caller names it.
-    secrets:
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      contents: read
+      pull-requests: read
+    outputs:
+      # Empty unless this run has a draft to complete.
+      tag-name: ${{ steps.draft.outputs.tag-name }}
+    steps:
+      - name: Find the release PR merged at this commit
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Every push to main merges a PR, but GitHub can list it a moment later.
+          for delay in 5 10 20 40 0; do
+            pulls="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -c '.[] | select(.merged_at and .merge_commit_sha == env.GITHUB_SHA and .base.ref == "main")')"
+            [ -z "$pulls" ] || break
+            sleep "$delay"
+          done
+          if [ -z "$pulls" ]; then
+            echo "::error::No merged pull request found for $GITHUB_SHA. Re-run this job."
+            exit 1
+          fi
+          jq -r 'select(.head.repo.full_name == env.GITHUB_REPOSITORY and .head.ref == "bumpthis/release/main") | "pr=\(.number)"' <<< "$pulls" >> "$GITHUB_OUTPUT"
+
+      # The Release App opens the PR, so its checks start.
+      - name: Mint a Release App token for this repository
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ env.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: ${{ steps.merge.outputs.pr == '' && 'write' || 'read' }}
+
+      - name: Prepare the release PR, or create the tag and the draft
+        id: bumpthis
+        uses: kirchDev/bumpthis@eed2a9529184aa00c9c9586d55875d38a0f526e7 # bumpthis-v0.12.0
+        env:
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+        with:
+          # Raise this tag together with the commit above.
+          version: bumpthis-v0.12.0
+          command: >-
+            ${{ steps.merge.outputs.pr == '' && 'release-pr' || format('release --json --pr {0}', steps.merge.outputs.pr) }}
+            --write --github-release-only --github-app-signing 287319172+kirchdev-release
+            --project ${{ github.repository }} --target main
+
+      # Re-running all jobs of a finished release must not replace the files of
+      # a public release, so the tag goes on only while the release is a draft.
+      # GitHub shows drafts only to a token that can write contents.
+      - name: Hand the draft to the next jobs
+        id: draft
+        if: steps.merge.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          RESULT: ${{ steps.bumpthis.outputs.result }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -er 'if (.data.releases | length) == 1 then .data.releases[0].tag else error("Expected one release") end' <<< "$RESULT")"
+          draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$draft" = true ]; then
+            echo "tag-name=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$tag is already public. Nothing is built or uploaded again."
+          fi
 
   binaries:
     name: Build binaries
-    needs: release-please
-    if: needs.release-please.outputs.release-created == 'true'
+    needs: release
+    if: needs.release.outputs.tag-name != ''
     permissions:
       contents: read
     uses: ./.github/workflows/binaries.yml
     with:
-      tag-name: ${{ needs.release-please.outputs.tag-name }}
+      tag-name: ${{ needs.release.outputs.tag-name }}
 
   assets:
     name: Sign and attach
-    needs: [release-please, binaries]
+    needs: [release, binaries]
     runs-on: ubuntu-latest
     # Holds the signing key and admits only `main`.
     environment:
@@ -81,7 +147,7 @@ jobs:
       id-token: write
       attestations: write
     env:
-      TAG: ${{ needs.release-please.outputs.tag-name }}
+      TAG: ${{ needs.release.outputs.tag-name }}
     steps:
       - name: Refuse to release without the signing key
         env:
@@ -172,13 +238,13 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [release-please, assets]
+    needs: [release, assets]
     runs-on: ubuntu-latest
     permissions:
       # Publishing the draft and moving the `v0` tag.
       contents: write
     env:
-      TAG: ${{ needs.release-please.outputs.tag-name }}
+      TAG: ${{ needs.release.outputs.tag-name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -204,7 +270,7 @@ jobs:
 
   crate:
     name: Publish to crates.io
-    needs: [release-please, publish]
+    needs: [release, publish]
     runs-on: ubuntu-latest
     # The Trusted Publisher on crates.io is bound to this environment, which
     # kirchDev/infrastructure lets deploy from `main` only, so a branch copy
@@ -217,7 +283,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag-name }}
+          ref: ${{ needs.release.outputs.tag-name }}
           persist-credentials: false
 
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
@@ -230,7 +296,7 @@ jobs:
 
   npm:
     name: Publish to npm
-    needs: [release-please, publish]
+    needs: [release, publish]
     runs-on: ubuntu-latest
     # The Trusted Publisher on npmjs.com is bound to this environment, which
     # kirchDev/infrastructure lets deploy from `main` only — the same one
@@ -242,7 +308,7 @@ jobs:
       # NPM_TOKEN exists in this repo.
       id-token: write
     env:
-      TAG: ${{ needs.release-please.outputs.tag-name }}
+      TAG: ${{ needs.release.outputs.tag-name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -328,7 +394,7 @@ jobs:
   # takes the formula back to an older version.
   homebrew:
     name: Update the Homebrew formula
-    needs: [release-please, publish]
+    needs: [release, publish]
     runs-on: ubuntu-latest
     # Holds the Release App key and admits only `main`.
     environment:
@@ -337,9 +403,7 @@ jobs:
     permissions:
       contents: read
     env:
-      TAG: ${{ needs.release-please.outputs.tag-name }}
-      # The kirchDev Release App, as in _release-please.yml. Not a secret.
-      RELEASE_APP_CLIENT_ID: Iv23li3hNqtsZ8fDlwqH
+      TAG: ${{ needs.release.outputs.tag-name }}
       TAP: kirchDev/homebrew-tap
       FORMULA: Formula/gitignore-sync.rb
     steps:
@@ -429,7 +493,7 @@ jobs:
   # After the release is public, because the site shows the docs of the latest one.
   site:
     name: Site
-    needs: [release-please, publish]
+    needs: [release, publish]
     permissions:
       contents: read
     uses: ./.github/workflows/site.yml
