@@ -1,6 +1,6 @@
 [package]
 name = "gitignore-sync"
-# release-please owns this, together with package.json's: never hand-edit it.
+# bumpthis owns this, together with package.json's: never hand-edit it.
 # `tests/version.rs` fails when the two disagree.
 version = "0.13.0"
 edition = "2024"

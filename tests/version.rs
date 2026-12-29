@@ -1,4 +1,4 @@
-//! release-please bumps Cargo.toml and package.json together. If one is ever
+//! bumpthis bumps Cargo.toml and package.json together. If one is ever
 //! edited by hand, `--version`, the crate and the npm package would disagree.
 
 use std::path::Path;
@@ -78,7 +78,7 @@ fn package_json_and_cargo_toml_carry_the_same_version() {
     );
 }
 
-/// The README's install commands name a release tag. release-please rewrites
+/// The README's install commands name a release tag. bumpthis rewrites
 /// every version between its `x-release-please-start-version` markers.
 #[test]
 fn the_readme_installs_this_version() {
@@ -105,8 +105,8 @@ fn the_readme_installs_this_version() {
 }
 
 /// The installation page takes the install script from `main`, which installs
-/// the latest release, and pins the action to this version. release-please
-/// rewrites the pin, because the page is in its `extra-files`.
+/// the latest release, and pins the action to this version. bumpthis
+/// rewrites the pin, because the page is in its `version-files`.
 #[test]
 fn the_installation_page_installs_this_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -127,8 +127,8 @@ fn the_installation_page_installs_this_version() {
         "{path} pins another version of the action"
     );
     assert!(
-        read("release-please-config.json").contains(path),
-        "release-please does not update {path}"
+        read("bumpthis.toml").contains(&format!("path = \"{path}\"\nupdater = \"generic\"")),
+        "bumpthis does not update {path}"
     );
 }
 
