@@ -2,24 +2,20 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+mod mcp;
+use clap::Subcommand;
 use gitignore_sync::commands::{self, Format, Outcome, stacks::Mode};
 use gitignore_sync::io::repo_dir;
 use gitignore_sync::{VERSION, ui};
-
-#[derive(Parser)]
-#[command(
-    name = "gitignore-sync",
-    about = "Keep a repo's .gitignore maintained: curated blocks in a managed region, re-rendered on demand",
-    disable_version_flag = true
-)]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
+use zunder::{
+    App, Globals, Outcome as Response,
+    output::{self, Schema},
+};
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve read-only tools over MCP on stdin and stdout
+    Mcp,
     /// Fingerprint the repo, confirm the stacks in a prompt and write the managed region
     Init {
         /// Repository directory
@@ -94,8 +90,6 @@ enum Command {
         /// Measure framework stubs too, instead of listing them as skipped
         #[arg(long)]
         include_stubs: bool,
-        #[command(flatten)]
-        machine: Machine,
     },
     /// Update gitignore-sync the way it was installed — never with sudo
     SelfUpdate {
@@ -105,8 +99,6 @@ enum Command {
         /// Print the update command for this install, without going online
         #[arg(long)]
         print: bool,
-        #[command(flatten)]
-        machine: Machine,
         /// Update without asking; under npm, pnpm, yarn or bun, stay with that manager
         #[arg(short, long)]
         yes: bool,
@@ -122,44 +114,7 @@ enum Command {
         /// Repository directory
         #[arg(default_value = ".")]
         dir: OsString,
-        #[command(flatten)]
-        machine: Machine,
     },
-}
-
-/// `--format json|yaml`, and `--json` as its short form.
-#[derive(clap::Args)]
-struct Machine {
-    /// Emit a machine-readable report in this format
-    #[arg(long, value_enum, value_name = "FORMAT")]
-    format: Option<Format>,
-    /// Emit a machine-readable JSON report, the same as --format json
-    #[arg(long)]
-    json: bool,
-}
-
-impl Machine {
-    /// The format asked for, if any. `--json` with `--format yaml` asks for
-    /// two things at once: a usage error, as clap reports them.
-    fn format(&self) -> Option<Format> {
-        match (self.json, self.format) {
-            (true, Some(Format::Yaml)) => {
-                use clap::CommandFactory;
-                Cli::command()
-                    .error(
-                        clap::error::ErrorKind::ArgumentConflict,
-                        "--json is short for --format json and contradicts --format yaml",
-                    )
-                    .exit()
-            }
-            (true, _) => Some(Format::Json),
-            (false, format) => format,
-        }
-    }
-
-    fn wanted(&self) -> bool {
-        self.json || self.format.is_some()
-    }
 }
 
 #[derive(clap::Args)]
@@ -216,34 +171,84 @@ fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let command = Cli::parse_from(&args).command;
-    // Machine output, in any format, and self-update's own report carry no
-    // notice.
-    let notice = match &command {
-        Command::SelfUpdate { .. } | Command::RefreshUpdateCheck => false,
-        Command::Audit { machine, .. } | Command::Info { machine, .. } => !machine.wanted(),
-        _ => true,
+    // Keep package-manager exit codes outside App's fixed result codes.
+    let mut forwarded = None;
+    let mut app = App::new("gitignore-sync", VERSION, |command, globals| {
+        handle(command, globals, &mut forwarded)
+    })
+    .short_version();
+    for name in ["audit", "info", "self-update"] {
+        app = app.format(name, "yaml").legacy_json(name, Schema::Legacy);
+    }
+    let status = app.run_from(args, std::io::stdout(), std::io::stderr());
+    forwarded.unwrap_or(status)
+}
+
+fn handle(command: Command, globals: &Globals, forwarded: &mut Option<ExitCode>) -> Response {
+    let name = match &command {
+        Command::Check { .. } => "check",
+        Command::List { .. } => "list",
+        Command::Audit { .. } => "audit",
+        Command::Info { .. } => "info",
+        Command::SelfUpdate { .. } => "self-update",
+        _ if globals.format != "human" => {
+            return Response::Error("This command does not produce reports.\n".into());
+        }
+        _ => "",
     };
-    let outcome = dispatch(command);
-    // The command's own result, its error included, comes first; the
-    // notice follows it.
-    let code = match outcome {
-        Ok(0) => ExitCode::SUCCESS,
-        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+    let format = match globals.schema {
+        Some(Schema::V1) => Some(Format::V1(name)),
+        Some(Schema::Legacy) => Some(Format::Json),
+        None if globals.format == "yaml" => Some(Format::Yaml),
+        None => None,
+    };
+    if globals.no_input || format.is_some() {
+        commands::prompt::disable();
+    }
+    ui::configure(globals);
+    let notice = format.is_none()
+        && !globals.quiet
+        && !globals.no_input
+        && !matches!(
+            command,
+            Command::Mcp | Command::SelfUpdate { .. } | Command::RefreshUpdateCheck
+        );
+    let result = match dispatch(command, format) {
+        Ok(0) => Response::Success(String::new()),
+        Ok(code) => {
+            *forwarded = Some(ExitCode::from(u8::try_from(code).unwrap_or(1)));
+            Response::Finding(String::new())
+        }
+        Err(failure) if globals.schema == Some(Schema::V1) => {
+            let error = output::Diagnostic::new(
+                "gitignore_sync.failed",
+                failure.0,
+                "Check the command arguments and repository.",
+            );
+            match output::envelope::<()>(name, Err(error)) {
+                Ok(bytes) => ui::print(std::str::from_utf8(&bytes).expect("JSON is UTF-8")),
+                Err(error) => ui::error(&error.message),
+            }
+            Response::Error(String::new())
+        }
         Err(failure) => {
             ui::error(&failure.0);
-            ExitCode::FAILURE
+            Response::Finding(String::new())
         }
     };
     if notice {
         gitignore_sync::update_notice::after_run(commands::info::build_flags);
     }
-    code
+    result
 }
 
 /// Every repository path passes [`repo_dir`] before its command runs.
-fn dispatch(command: Command) -> Outcome {
+fn dispatch(command: Command, format: Option<Format>) -> Outcome {
     match command {
+        Command::Mcp => {
+            mcp::serve()?;
+            Ok(0)
+        }
         Command::Init {
             dir,
             stacks,
@@ -269,6 +274,10 @@ fn dispatch(command: Command) -> Outcome {
             detect,
             dry_run,
         } => commands::sync::run(&repo_dir(&dir)?, detect, dry_run),
+        Command::Check { dir, recursive } if format.is_some() => {
+            commands::check::machine(&repo_dir(&dir)?, recursive)
+        }
+        Command::List { dir } if format.is_some() => commands::list::machine(&repo_dir(&dir)?),
         Command::Check { dir, recursive } => commands::check::run(&repo_dir(&dir)?, recursive),
         Command::List { dir } => commands::list::run(&repo_dir(&dir)?),
         Command::Audit {
@@ -276,7 +285,6 @@ fn dispatch(command: Command) -> Outcome {
             min_files,
             recursive,
             include_stubs,
-            machine,
         } => commands::audit::run(commands::audit::Args {
             dirs: &dirs
                 .iter()
@@ -285,22 +293,24 @@ fn dispatch(command: Command) -> Outcome {
             min_files: &min_files,
             recursive,
             include_stubs,
-            format: machine.format(),
+            format,
         }),
+        Command::SelfUpdate { print: true, .. } if matches!(format, Some(Format::V1(_))) => {
+            Err("--print cannot produce a v1 report".into())
+        }
         Command::SelfUpdate {
             check,
             print,
-            machine,
             yes,
             force,
         } => commands::self_update::run(&commands::self_update::Options {
             check,
             print,
-            format: machine.format(),
+            format,
             yes,
             force,
         }),
-        Command::Info { dir, machine } => commands::info::run(&repo_dir(&dir)?, machine.format()),
+        Command::Info { dir } => commands::info::run(&repo_dir(&dir)?, format),
         Command::RefreshUpdateCheck => {
             gitignore_sync::update_notice::refresh(commands::info::build_flags);
             Ok(0)

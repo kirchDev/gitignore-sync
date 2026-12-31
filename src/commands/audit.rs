@@ -148,6 +148,9 @@ pub fn run(args: Args<'_>) -> Outcome {
         })
         .collect();
     if dirs.is_empty() {
+        if matches!(args.format, Some(super::Format::V1(_))) {
+            return Err("Nothing to audit.".into());
+        }
         ui::error("Nothing to audit.");
         return Ok(1);
     }
@@ -192,6 +195,9 @@ pub fn run(args: Args<'_>) -> Outcome {
         }
     }
     if targets.is_empty() {
+        if matches!(args.format, Some(super::Format::V1(_))) {
+            return Err("Nothing to audit.".into());
+        }
         ui::error("Nothing to audit.");
         return Ok(1);
     }

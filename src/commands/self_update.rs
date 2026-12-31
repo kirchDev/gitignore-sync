@@ -151,6 +151,9 @@ fn run_for(install: &Install, options: &Options) -> Outcome {
         }
         Err(e) => {
             if let Some(format) = options.format {
+                if matches!(format, super::Format::V1(_)) {
+                    return Err(e.to_string().into());
+                }
                 return print_json(install, None, Some(e.to_string()), format);
             }
             ui::error(&format!("Could not look up the latest version: {e}."));

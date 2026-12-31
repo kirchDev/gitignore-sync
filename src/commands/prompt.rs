@@ -8,10 +8,17 @@ use super::Failure;
 use crate::detect::{Detected, Source};
 use crate::templates::{FAMILIES, current_template, family, stack_order};
 
+static DISABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn disable() {
+    DISABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A prompt with no terminal to read from would hang or take its defaults,
 /// and one with no terminal to draw on could not be seen.
 pub fn can_prompt() -> bool {
-    std::io::stdin().is_terminal()
+    !DISABLED.load(std::sync::atomic::Ordering::Relaxed)
+        && std::io::stdin().is_terminal()
         && (std::io::stderr().is_terminal() || std::io::stdout().is_terminal())
 }
 
