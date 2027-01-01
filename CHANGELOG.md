@@ -1,5 +1,11 @@
 # Changelog
 
+# 0.14.0 (2027-01-01)
+
+## Features
+
+- run gitignore-sync on zunder and expose read-only MCP tools (#143, [a9982fd](https://github.com/kirchdev/gitignore-sync/commit/a9982fd5813debf6fc1e0751603f9fbf56a6ea6d))
+
 ## [0.13.0](https://github.com/kirchDev/gitignore-sync/compare/v0.12.1...v0.13.0) (2026-12-14)
 
 
