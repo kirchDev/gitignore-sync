@@ -5,23 +5,27 @@ use crate::gitignore::{parse, reconcile, render};
 use crate::io::{gitignore_path, not_utf8, read_gitignore, read_text};
 use crate::ui::{self, cyan};
 
+fn managed_files(dir: &str) -> Vec<crate::discover::Found> {
+    find_gitignores(
+        dir,
+        &Options {
+            recursive: true,
+            read_unspellable: true,
+            ..Options::default()
+        },
+    )
+    .into_iter()
+    .filter(|f| f.kind == FoundKind::Managed)
+    .collect()
+}
+
 /// Dry run for CI: report drift and duplicates, exit non-zero on deviation.
 pub fn run(dir: &str, recursive: bool) -> Outcome {
     // Recursive checks only what is already managed. A file without a region
     // is not drift — a gate that failed on every unmanaged sub-directory
     // would be unusable.
     if recursive {
-        let managed: Vec<_> = find_gitignores(
-            dir,
-            &Options {
-                recursive: true,
-                read_unspellable: true,
-                ..Options::default()
-            },
-        )
-        .into_iter()
-        .filter(|f| f.kind == FoundKind::Managed)
-        .collect();
+        let managed = managed_files(dir);
         if managed.is_empty() {
             ui::error(&format!(
                 "No managed region under {dir} — run {} first.",
@@ -100,4 +104,41 @@ pub fn run(dir: &str, recursive: bool) -> Outcome {
     }
     ui::success(&format!("{file} is in sync."));
     Ok(0)
+}
+
+fn status(text: &str) -> Result<&'static str, super::Failure> {
+    let doc = parse(text)?;
+    Ok(if !doc.has_region {
+        "unmanaged"
+    } else if !crate::gitignore::newer_markers(text).is_empty() {
+        "newer"
+    } else if render(&reconcile(&doc).document) != text {
+        "drift"
+    } else {
+        "clean"
+    })
+}
+
+pub fn machine(dir: &str, recursive: bool) -> Outcome {
+    let mut files = Vec::new();
+    if recursive {
+        for found in managed_files(dir) {
+            if found.unspellable {
+                return Err(not_utf8(&found.file).into());
+            }
+            files.push((found.relative, status(&read_text(&found.file)?)?));
+        }
+    } else {
+        files.push((gitignore_path(dir)?, status(&read_gitignore(dir)?)?));
+    }
+    let clean = !files.is_empty() && files.iter().all(|(_, state)| *state == "clean");
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|(path, status)| serde_json::json!({"path":path,"status":status}))
+        .collect();
+    super::emit(
+        &serde_json::json!({"inSync":clean,"files":files}),
+        super::Format::V1("check"),
+    )?;
+    Ok(i32::from(!clean))
 }

@@ -361,6 +361,14 @@ fn json_says_what_check_says() {
     let o = run(sb.command(&bin).args(["self-update", "--json"]));
     assert_eq!(o.status.code(), Some(1));
     let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let v1 =
+        run(sb
+            .command(&bin)
+            .args(["self-update", "--json", "--output-schema=v1", "--no-input"]));
+    assert_eq!(v1.status.code(), Some(1));
+    let envelope: serde_json::Value = serde_json::from_slice(&v1.stdout).unwrap();
+    assert_eq!(envelope["ok"], true);
+    assert_eq!(envelope["data"], json);
     assert_eq!(json["current"], VERSION);
     assert_eq!(json["latest"], "9.9.9");
     assert_eq!(json["outdated"], true);

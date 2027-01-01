@@ -11,6 +11,7 @@
 use std::io::Read;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 /// The release key, as committed in minisign.pub.
@@ -329,28 +330,29 @@ pub fn verify(
     signature: &str,
     key: &minisign_verify::PublicKey,
 ) -> Result<(), Failure> {
-    let digest: String = Sha256::digest(archive)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    use zunder::update::{AssetError, verify_asset};
     let listed = sums.lines().find_map(|line| {
         let (hash, file) = line.split_once(char::is_whitespace)?;
         let file = file.trim_start();
         let file = file.strip_prefix('*').unwrap_or(file);
         (file == name).then(|| hash.to_ascii_lowercase())
     });
-    if listed.as_deref() != Some(digest.as_str()) {
-        return Err(Failure::Checksum);
-    }
-    let signature =
-        minisign_verify::Signature::decode(signature).map_err(|_| Failure::Signature)?;
-    key.verify(archive, &signature, false)
-        .map_err(|_| Failure::Signature)?;
-    let signed = signature.trusted_comment();
-    if signed != trusted_comment(tag, name, &digest) {
-        return Err(Failure::OtherRelease(signed.to_owned()));
-    }
-    Ok(())
+    let digest = listed.ok_or(Failure::Checksum)?;
+    verify_asset(
+        key,
+        "gitignore-sync",
+        tag,
+        name,
+        archive,
+        signature.as_bytes(),
+        Some(&digest),
+    )
+    .map(|_| ())
+    .map_err(|error| match error {
+        AssetError::Checksum => Failure::Checksum,
+        AssetError::Signature => Failure::Signature,
+        AssetError::OtherRelease(comment) => Failure::OtherRelease(comment),
+    })
 }
 
 /// The `gitignore-sync` executable inside a release archive.

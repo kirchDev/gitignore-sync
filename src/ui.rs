@@ -62,8 +62,17 @@ fn stdout_color_enabled(disabled: bool, forced: bool) -> bool {
     !disabled && (forced || std::io::stdout().is_terminal())
 }
 
+static ON: OnceLock<bool> = OnceLock::new();
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+pub fn configure(globals: &zunder::Globals) {
+    QUIET.store(globals.quiet, Ordering::Relaxed);
+    if globals.format != "human" || globals.color != clap::ColorChoice::Auto {
+        let _ = ON.set(globals.format == "human" && globals.color == clap::ColorChoice::Always);
+    }
+}
+
 fn enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         stdout_color_enabled(
             std::env::var_os("NO_COLOR").is_some(),
@@ -133,12 +142,21 @@ fn colored_version(version: &str, colorterm: Option<&str>) -> String {
 }
 
 pub fn info(s: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     line(Stream::Out, &format!("{} {s}", cyan("ℹ")));
 }
 pub fn success(s: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     line(Stream::Out, &format!("{} {s}", green("✔")));
 }
 pub fn warn(s: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     line(Stream::Err, &format!("{} {s}", yellow("⚠")));
 }
 pub fn error(s: &str) {
@@ -147,6 +165,9 @@ pub fn error(s: &str) {
 
 /// An indented follow-up line under a warning or an error, on stderr with it.
 pub fn detail(s: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     line(Stream::Err, &format!("  {s}"));
 }
 
