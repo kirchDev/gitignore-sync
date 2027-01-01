@@ -1454,8 +1454,9 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zunder"
-version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02dab6528420d186b6a9ac2a71728f43dea8070134d56fd1ebfd39f72bd10206"
 dependencies = [
  "clap",
  "clap_lex",
@@ -1472,7 +1473,8 @@ dependencies = [
 [[package]]
 name = "zunder-config"
 version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b632d94790079da90ce085565d6526e7e6ce9b5b57239da03b43e4199f82f840"
 dependencies = [
  "schemars",
  "serde",
@@ -1486,7 +1488,8 @@ dependencies = [
 [[package]]
 name = "zunder-diagnostic"
 version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1334c2b6662d2b66a4c0ec57e2d0ad70bd4f8ba687961c3bbd41f1bf2855b2cd"
 
 [[package]]
 name = "zunder-mcp"
@@ -1498,13 +1501,14 @@ dependencies = [
  "serde_json",
  "struson",
  "tempfile",
- "zunder-platform 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "zunder-platform",
 ]
 
 [[package]]
 name = "zunder-output"
-version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a837ffc81d2e31bc405ca9106bf922814284b4d775f004c15867304037ccf80"
 dependencies = [
  "clap",
  "serde",
@@ -1524,26 +1528,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "zunder-platform"
-version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
-dependencies = [
- "rustix",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "zunder-term"
 version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21de9078e4dd25d02790e26e8214d008c2cdd731c0ee54ad0e6488f93f6307e4"
 dependencies = [
- "zunder-platform 0.1.0 (git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173)",
+ "zunder-platform",
 ]
 
 [[package]]
 name = "zunder-update"
-version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e6fbcce5000fe7c1223059ac1c518cbb675a55f6f5407221434ceed6bd1ce60"
 dependencies = [
  "flate2",
  "minisign-verify",
@@ -1553,11 +1550,12 @@ dependencies = [
  "sha2 0.11.3",
  "tar",
  "tempfile",
- "zunder-platform 0.1.0 (git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173)",
+ "zunder-platform",
  "zunder-version",
 ]
 
 [[package]]
 name = "zunder-version"
 version = "0.1.0"
-source = "git+https://github.com/kirchDev/zunder.git?rev=3844e9416b030e00a2152df9df9fce9471f33173#3844e9416b030e00a2152df9df9fce9471f33173"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8837ce803bc08c36ce3a258e05206151dc4f10790182affe8c067494a3fc743"
