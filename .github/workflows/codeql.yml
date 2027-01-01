@@ -20,7 +20,7 @@ jobs:
       packages: read
       actions: read
       contents: read
-    uses: kirchDev/workflows/.github/workflows/_codeql.yml@3995195beb58b6c51fd5c03dea29fdf99cad488a # v0.22.0
+    uses: kirchDev/workflows/.github/workflows/_codeql.yml@0a717ed55ff19ce24c100bf33d61e99d1392c9ab # v0.28.0
     with:
       # The CLI is Rust; the scripts and the npm launcher are still JavaScript.
       languages: '["actions", "javascript-typescript", "rust"]'
