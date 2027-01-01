@@ -87,3 +87,12 @@ pub fn run(dir: &str) -> Outcome {
     }
     Ok(0)
 }
+
+pub fn machine(dir: &str) -> Outcome {
+    let declared = read_stacks(&parse(&read_gitignore(dir)?)?);
+    super::emit(
+        &serde_json::json!({"declared":declared,"available":known_stacks()}),
+        super::Format::V1("list"),
+    )?;
+    Ok(0)
+}

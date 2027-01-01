@@ -529,8 +529,7 @@ fn json_and_format_yaml_together_are_a_usage_error() {
         );
         assert_eq!(out.status.code(), Some(2), "{command:?}");
         assert!(
-            stderr(&out)
-                .contains("--json is short for --format json and contradicts --format yaml"),
+            stderr(&out).contains("Conflicting output selections"),
             "{}",
             stderr(&out)
         );
@@ -1403,4 +1402,145 @@ fn names_a_hint_and_writes_it_only_when_it_is_asked_for() {
     assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
     let sync = bin(dir.path(), &["sync", "--detect"]);
     assert!(!stdout(&sync).contains("Possible"), "{}", stdout(&sync));
+}
+
+#[test]
+fn legacy_reports_are_the_default_until_the_next_minor_release() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".gitignore"), "node_modules/\n").unwrap();
+    for command in ["audit", "info"] {
+        let old = bin(dir.path(), &[command, "--json"]);
+        let legacy = bin(dir.path(), &["--output-schema=legacy", command, "--json"]);
+        assert!(legacy.status.success(), "{}", stderr(&legacy));
+        assert_eq!(old.stdout, legacy.stdout);
+        let v1 = bin(
+            dir.path(),
+            &["--format=json", command, "--output-schema", "v1"],
+        );
+        assert!(v1.status.success(), "{}", stderr(&v1));
+        let report: serde_json::Value = serde_json::from_slice(&v1.stdout).unwrap();
+        assert_eq!(report["command"], command);
+        assert_eq!(report["schemaVersion"], 1);
+        assert_eq!(
+            report["data"],
+            serde_json::from_slice::<serde_json::Value>(&old.stdout).unwrap()
+        );
+    }
+}
+
+#[test]
+fn machine_checks_are_read_only_and_distinguish_findings_from_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".gitignore");
+    assert_eq!(bin(dir.path(), &["init", "--json"]).status.code(), Some(2));
+    assert!(!path.exists());
+    assert!(bin(dir.path(), &["init", "--stacks=core"]).status.success());
+    let original = fs::read_to_string(&path).unwrap();
+    for (text, state, code) in [
+        (original.clone(), "clean", 0),
+        (original.replace(".DS_Store\n", ""), "drift", 1),
+        ("local.txt\n".into(), "unmanaged", 1),
+    ] {
+        fs::write(&path, &text).unwrap();
+        let out = bin(dir.path(), &["check", "--json", "--no-input"]);
+        assert_eq!(out.status.code(), Some(code), "{}", stderr(&out));
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["ok"], true);
+        assert_eq!(doc["data"]["files"][0]["status"], state);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let out = bin(dir.path(), &["check", "--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let err: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(err["ok"], false);
+    assert!(err["error"]["code"].is_string());
+}
+
+#[test]
+fn mcp_exposes_only_read_only_tools_and_runs_the_binary() {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    assert!(bin(dir.path(), &["init", "--stacks=core"]).status.success());
+    let path = dir.path().join(".gitignore");
+    let before = fs::read(&path).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gitignore-sync"))
+        .current_dir(dir.path())
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut request = |id: u8, method: &str, params: Value| {
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+        )
+        .unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], id);
+        reply["result"].clone()
+    };
+    request(1, "initialize", json!({"protocolVersion":"2025-11-25"}));
+    let list = request(2, "tools/list", json!({}));
+    let tools = list["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    for (id, name, key) in [
+        (3, "check_gitignore", "inSync"),
+        (4, "list_stacks", "available"),
+    ] {
+        assert!(
+            tools
+                .iter()
+                .any(|t| t["name"] == name && t["annotations"]["readOnlyHint"] == true)
+        );
+        let reply = request(
+            id,
+            "tools/call",
+            json!({"name":name,"arguments":{"dir":"."}}),
+        );
+        let doc = &reply["structuredContent"];
+        assert_eq!(doc["ok"], true, "{reply:.300}");
+        assert!(!doc["data"][key].is_null());
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(before, fs::read(&path).unwrap());
+}
+
+#[test]
+fn recursive_json_checks_match_the_human_gate_and_skip_unmanaged_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    fs::write(path.join(".gitignore"), "mine\n").unwrap();
+    for managed in [false, true] {
+        if managed {
+            fs::create_dir(path.join("nested")).unwrap();
+            assert!(
+                bin(path, &["init", "nested", "--stacks=core"])
+                    .status
+                    .success()
+            );
+        }
+        let human = bin(path, &["check", "-r"]);
+        let json = bin(path, &["check", "-r", "--json"]);
+        assert_eq!(json.status.code(), human.status.code());
+        let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(doc["data"]["inSync"], managed);
+        assert_eq!(
+            doc["data"]["files"].as_array().unwrap().len(),
+            usize::from(managed)
+        );
+    }
+    let unsupported = bin(path, &["check", "--json", "--output-schema=legacy"]);
+    assert_eq!(unsupported.status.code(), Some(2));
+    assert!(unsupported.stdout.is_empty());
 }

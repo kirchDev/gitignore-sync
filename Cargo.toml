@@ -39,7 +39,7 @@ flate2 = "1.1.11"
 # geteuid and access: who owns a directory, and whether this user may
 # write it, without creating a file to find out.
 libc = "0.2.191"
-minisign-verify = "0.3.0"
+minisign-verify = "0.3.2"
 serde = { version = "1.0.229", features = ["derive"] }
 # YAML output only: the reader is a dev-dependency, for the round-trip tests.
 serde-saphyr = { version = "2.2.0", default-features = false, features = [
@@ -53,6 +53,8 @@ toml = { version = "1.2.3", default-features = false, features = [
   "serde"
 ] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+zunder = { version = "=0.1.1", features = ["update"] }
+zunder-mcp = "=0.1.0"
 
 [dev-dependencies]
 minisign = "0.10.0"

@@ -28,8 +28,9 @@ pub type Outcome = Result<i32, Failure>;
 
 /// A machine-readable report format: `--format json|yaml`, with `--json`
 /// short for `--format json`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
+    V1(&'static str),
     Json,
     Yaml,
 }
@@ -40,6 +41,11 @@ pub enum Format {
 /// `on`, `~`, `123`, `: x`, `# x`, the empty string).
 pub fn render<T: serde::Serialize>(value: &T, format: Format) -> Result<String, Failure> {
     let text = match format {
+        Format::V1(name) => {
+            return Ok(String::from_utf8(
+                zunder::output::envelope(name, Ok(value)).map_err(|e| Failure(e.message))?,
+            )?);
+        }
         Format::Json => serde_json::to_string_pretty(value)?,
         Format::Yaml => serde_saphyr::to_string(value)?,
     };
